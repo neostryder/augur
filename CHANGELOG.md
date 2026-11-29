@@ -4,6 +4,10 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ## [Unreleased]
 
+### Fixed
+
+- [Visible] [Alerts] **Repeated route failures now page once per reason until the route succeeds.** Failure alerts ignore changing digits when comparing reasons. Plain nonzero exits now include the last diagnostic line when available, with credential patterns redacted.
+
 ## [1.21.0] - 2026-11-20
 
 ### Added

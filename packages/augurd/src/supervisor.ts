@@ -143,7 +143,7 @@ function removeWorkspaceLinks(path: string): number {
 
 const CONVERSATION_NAME = /^[A-Za-z0-9._-]{1,64}$/;
 
-interface RunnerResult { exitCode: number | null; signal?: string | null; killedBy: 'cancel' | 'timeout' | null; endedAt: number; spawnError?: string; endedAfterDone?: boolean }
+interface RunnerResult { exitCode: number | null; signal?: string | null; killedBy: 'cancel' | 'timeout' | null; endedAt: number; spawnError?: string; endedAfterDone?: boolean; stderrDetail?: string }
 interface JobFile { command: string; args: string[]; cwd: string; stdin: 'prompt' | 'none'; timeoutS: number | null; jobhost: string | null; env: Record<string, string>;
   files: NonNullable<LaunchPlan['files']>; promptArgs: number[]; redact: boolean; replayInputs?: string[]; inputFiles?: string[]; scope?: string | null; scopeEnv?: Record<string, string>; doneMarker?: string }
 
@@ -1234,7 +1234,7 @@ export class Supervisor {
     if (res.killedBy === 'cancel') store.transition(rec.id, 'cancelled', { ...patch, reason: 'cancelled' }, at);
     else if (res.killedBy === 'timeout') store.transition(rec.id, 'killed', { ...patch, reason: `stopped after ${inner?.timeoutS}s of inactivity` }, at);
     else if (res.spawnError) store.transition(rec.id, 'failed', { ...patch, reason: res.spawnError }, at);
-    else if (res.exitCode !== 0) store.transition(rec.id, 'failed', { ...patch, reason: engineReason ?? `exit ${res.exitCode}`, ...(failureCode ? { failureCode } : {}) }, at);
+    else if (res.exitCode !== 0) store.transition(rec.id, 'failed', { ...patch, reason: engineReason ?? failureLine(`exit ${res.exitCode}${res.stderrDetail ? `: ${res.stderrDetail}` : ''}`), ...(failureCode ? { failureCode } : {}) }, at);
     else if (!answer) store.transition(rec.id, 'failed', { ...patch, reason: failure ?? 'exited cleanly but produced no answer', ...(failureCode ? { failureCode } : {}) }, at);
     else if (failure) store.transition(rec.id, 'failed', { ...patch, reason: failure, ...(failureCode ? { failureCode } : {}) }, at);
     else if (expectProblem) store.transition(rec.id, 'artifact_validation_failed', { ...patch, reason: expectProblem }, at);
