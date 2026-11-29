@@ -11,7 +11,7 @@ import { inferStamp, pipePeer, readPipePeer, readProcess } from '../src/job-stam
 import { fillJobSummary, LocalJobSummarizer } from '../src/job-summary.js';
 import { cogitatorHeaders } from '../src/adapters/api.js';
 import { stampFromHeaders } from '@augur/dispatch-protocol';
-import { makeEnv, request, ROUTES } from './harness.js';
+import { makeEnv, request, ROUTES, submitOk, terminal } from './harness.js';
 import { Supervisor } from '../src/supervisor.js';
 import { enabledAdapters } from '../src/adapters/index.js';
 import type { PolicyFile } from '@augur/core';
@@ -317,8 +317,36 @@ describe('the durable ledger', () => {
   });
   it('does not alert on failures that ended long ago, such as history read on a first start', () => {
     const { ledger } = fixture();
-    ledger.ingest('eru', page([failedAgo('old', 2 * 3600000), failedAgo('recent', 60000)]));
+    ledger.ingest('eru', page([{ ...failedAgo('old', 2 * 3600000), failureReason: 'Connection refused' }, failedAgo('recent', 60000)]));
     expect(ledger.checkAlerts().map(a => a.jobId)).toEqual(['eru:recent']);
+  });
+  it('uses completion order and suppresses repeated reasons across restarts and alert windows', () => {
+    vi.useFakeTimers();
+    const { dir, store, ledger } = fixture();
+    const first = { ...failedAgo('first', 3000), failureReason: 'Timed out after 4 seconds on attempt 12' };
+    const repeat = { ...failedAgo('repeat', 2000), failureReason: 'Timed out after 120 seconds on attempt 8' };
+    ledger.ingest('eru', page([repeat, first]));
+    expect(ledger.checkAlerts().map(a => a.id)).toEqual(['eru:first:job.failed']);
+    store.close();
+    const reopened = new Store(dir);
+    cleanup.push(() => reopened.close());
+    reopened.ledger.ingest('eru', page([{ ...failedAgo('again', 1000), failureReason: first.failureReason }], 2));
+    expect(reopened.ledger.checkAlerts()).toEqual([]);
+    expect(reopened.ledger.alerts().map(a => a.id)).toEqual(['eru:first:job.failed']);
+    vi.setSystemTime(Date.now() + 2 * 3600000);
+    reopened.ledger.ingest('eru', page([{ ...failedAgo('later', 1000), failureReason: first.failureReason }], 3));
+    expect(reopened.ledger.checkAlerts()).toEqual([]);
+  });
+  it('alerts on a different reason and resets the route after a success', () => {
+    const { ledger } = fixture();
+    const first = { ...failedAgo('first', 4000), failureReason: 'Connection refused' };
+    const other = { ...failedAgo('other', 3000), failureReason: 'Request rejected' };
+    const success = { ...failedAgo('success', 2000), state: 'done' as const };
+    const again = { ...failedAgo('again', 1000), failureReason: first.failureReason };
+    ledger.ingest('eru', page([first, other]));
+    expect(ledger.checkAlerts().map(a => a.jobId)).toEqual(['eru:first', 'eru:other']);
+    ledger.ingest('eru', page([again, success], 2));
+    expect(ledger.checkAlerts().map(a => a.jobId)).toEqual(['eru:again']);
   });
   it('does not alert on a failure that failover moved to another route, but does when the retry fails too', () => {
     const { ledger } = fixture();
@@ -334,6 +362,18 @@ describe('the durable ledger', () => {
     ledger.ingest('eru', page([job('sample2', { state: 'done', endedAt: 30002, durationMs: 30000 })], 4));
     expect(ledger.checkAlerts({ ...settings, overUsualTime: true })).toMatchObject([{ type: 'job.over-usual-time', usualMs: 30000, samples: 2 }]);
     expect(ledger.checkAlerts({ ...settings, failed: true, stalled: true }).map(event => event.type).sort()).toEqual(['job.failed', 'job.stalled']);
+  });
+  it.each([
+    ['keeps the last diagnostic after redaction', `process.stderr.write(${JSON.stringify('earlier message\r\n  HTTP 401: \x1b[31mdenied\x1b[0m\x07 sk-example Bearer example.token ' + 'YWFh'.repeat(12) + '== ' + 'detail.'.repeat(50) + '\r\n  \r\n')})`, ('exit 2: HTTP 401: denied [redacted] [redacted] [redacted] ' + 'detail.'.repeat(50)).slice(0, 300)],
+    ['omits echoed job input', "process.stderr.write('Invalid input: ' + JSON.stringify(require('node:fs').readFileSync(0, 'utf8')))", 'exit 2'],
+    ['omits a truncated input echo', "process.stderr.write('Invalid input: ' + require('node:fs').readFileSync(0, 'utf8').slice(0, 32))", 'exit 2'],
+  ])('%s in the failure reason', async (_label, stderr, reason) => {
+    const env = makeEnv({ persistPrompts: false });
+    cleanup.push(() => env.dispose());
+    env.writeRoutes({ raw: { ...ROUTES.raw, options: { command: process.execPath, argsJson: JSON.stringify(['-e', `${stderr}; process.exitCode = 2;`]) } } });
+    const id = submitOk(env.sup, request({ route: 'raw', text: 'Private "request" text with more than 32 characters', tools: 'write' }, env.root));
+    expect(await terminal(env.sup, env.store, id)).toMatchObject({ state: 'failed', reason });
+    expect(env.store.ledger.get(id)?.job.failureReason).toBe(reason);
   });
 });
 

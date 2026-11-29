@@ -818,7 +818,7 @@ describe('an API connector', () => {
     const e = setup({ adapters: ['openai-api'] }, { ...process.env, AUGUR_TEST_API_KEY: 'nope' });
     e.writeRoutes({ chat: { model: 'test/text', adapter: 'openai-api', options: { baseUrl: m.url, model: 'x', apiKeyEnv: 'AUGUR_TEST_API_KEY' } } });
     const id = submitOk(e.sup, { ...textReq('chat'), cwd: e.root });
-    expect(await terminal(e.sup, e.store, id)).toMatchObject({ state: 'failed', reason: 'exit 2' });
+    expect(await terminal(e.sup, e.store, id)).toMatchObject({ state: 'failed', reason: 'exit 2: HTTP 401: {"error":"bad key"}' });
     expect(e.sup.logs(id, 'stderr')!.text).toContain('HTTP 401');
     expect(e.sup.submit({ ...request({ route: 'chat', activity: 'research' }, e.root), tools: 'write' })).toMatchObject({ rejected: { code: expect.stringMatching(/bad_request|text_only/) } });
     const unset = setup({ adapters: ['openai-api'] }, { ...process.env });

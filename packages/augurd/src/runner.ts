@@ -1,12 +1,13 @@
 // One supervisor unit per job, started detached by the service and run with plain node. It owns the child's process tree,
 // sends output to files (so a dead parent cannot break it) and leaves result.json when the child ends. Erasable TypeScript only.
 import { spawn, spawnSync } from 'node:child_process';
-import { closeSync, existsSync, openSync, readFileSync, readSync, renameSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, renameSync, statSync, unlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { StringDecoder } from 'node:string_decoder';
+import { stripVTControlCharacters } from 'node:util';
 import { lookEveryMs, parseJobAccounting, parsePsRows, sampleTree, wasActive, type TreeSample } from './job-activity.ts';
 
-interface JobFile { command: string; args: string[]; cwd: string; stdin: 'prompt' | 'none'; timeoutS: number | null; jobhost: string | null; files?: unknown[]; promptArgs?: number[]; redact?: boolean;
+interface JobFile { command: string; args: string[]; cwd: string; stdin: 'prompt' | 'none'; timeoutS: number | null; jobhost: string | null; files?: { name: string; inWorkspace?: boolean; content: string }[]; promptArgs?: number[]; redact?: boolean;
   scope?: string | null; scopeEnv?: Record<string, string>; doneMarker?: string }
 
 const dir = process.argv[2];
@@ -16,14 +17,14 @@ const atomic = (name: string, value: unknown) => { const tmp = join(dir, name + 
 
 // The stored plan holds the command line, which for some harnesses carries the prompt. It is scrubbed before anything can fail, so a spawn error leaves no prompt behind.
 if (job.redact) atomic('job.json', { ...job, args: job.args.map((a, i) => (job.promptArgs ?? []).includes(i) ? '<prompt>' : a),
-  files: (job.files ?? []).map(f => ({ name: (f as { name: string }).name, inWorkspace: (f as { inWorkspace?: boolean }).inWorkspace, content: '' })) });
+  files: (job.files ?? []).map(f => ({ name: f.name, inWorkspace: f.inWorkspace, content: '' })) });
 
 // A discarded prompt leaves disk before the child starts.
 let prompt: string | null = null;
 const promptFile = join(dir, 'prompt.in');
 if (job.stdin === 'prompt' && existsSync(promptFile)) { prompt = readFileSync(promptFile, 'utf8'); if (job.redact !== false) { try { unlinkSync(promptFile); } catch { /* left for the service to remove */ } } }
 
-const out = openSync(join(dir, 'stdout.log'), 'a'), err = openSync(join(dir, 'stderr.log'), 'a');
+const out = openSync(join(dir, 'stdout.log'), 'a'), err = openSync(join(dir, 'stderr.log'), 'a+');
 const win = process.platform === 'win32';
 const viaHost = win && job.jobhost && existsSync(job.jobhost);
 // Without the Job Object launcher a Windows job could leave detached descendants behind, so it does not start.
@@ -81,7 +82,7 @@ const child = spawn(argv[0] as string, argv.slice(1), {
 child.on('error', e => { atomic('result.json', { exitCode: null, spawnError: e.message, killedBy, endedAt: Date.now() }); process.exit(0); });
 if (child.pid === undefined) { /* the error handler reports it */ } else {
   atomic('state.json', { runnerPid: process.pid, childPid: child.pid, contained: !!viaHost || !!scope, startedAt: Date.now() });
-  if (prompt !== null && child.stdin) { child.stdin.on('error', () => {}); child.stdin.end(prompt); prompt = null; }
+  if (prompt !== null && child.stdin) { child.stdin.on('error', () => {}); child.stdin.end(prompt); }
 }
 
 const beat = () => { const now = new Date(); try { utimesSync(join(dir, 'heartbeat'), now, now); } catch { /* next beat */ } };
@@ -166,6 +167,27 @@ const lookForWork = async () => {
 };
 const timer = setInterval(() => { void lookForWork(); }, lookEveryMs(job.timeoutS ?? 60));
 
+function stderrDetail(): string | undefined {
+  const clean = (text: string) => stripVTControlCharacters(text).replace(/[\t\v\f]/g, ' ').replace(/[\x00-\x1f\x7f-\x9f]/g, '').trim();
+  try {
+    const size = fstatSync(err).size, offset = Math.max(0, size - 1024 * 1024);
+    const bytes = Buffer.alloc(size - offset);
+    const tail = bytes.toString('utf8', 0, readSync(err, bytes, 0, bytes.length, offset));
+    const lines = tail.split(/\r\n?|\n/);
+    if (offset) lines.shift();
+    const line = lines.map(clean).findLast(Boolean);
+    if (!line) return;
+    // The runner still has the job input after the launch files have been scrubbed.
+    const inputs = [prompt ?? '', ...(job.promptArgs ?? []).map(i => job.args[i] ?? ''), ...(job.files ?? []).map(f => f.content)];
+    for (const input of inputs) for (const part of input.split(/\r\n?|\n/).map(clean)) {
+      if (!part) continue;
+      const prefix = part.slice(0, 32);
+      if (line.includes(prefix) || line.includes(JSON.stringify(prefix).slice(1, -1)) || part.includes(line)) return;
+    }
+    return line.replace(/\b(?:bearer +[\w.+/~=-]+|sk-[\w-]+)|[A-Za-z0-9+/_-]{32,}={0,2}/gi, '[redacted]').slice(0, 300);
+  } catch { /* A missing diagnostic must not delay completion. */ }
+}
+
 child.on('exit', (code, signal) => {
   clearInterval(heartbeat); clearInterval(cancelPoll); if (watcher) clearInterval(watcher); clearInterval(timer);
   if (donePoll) clearInterval(donePoll); if (doneGrace) clearTimeout(doneGrace); if (doneOut !== null) closeSync(doneOut);
@@ -175,7 +197,8 @@ child.on('exit', (code, signal) => {
     stopScope();
     endFollowed();
   }
+  const endedAt = Date.now(), detail = code !== 0 && !killedBy && !endedAfterDone ? stderrDetail() : undefined;
   try { closeSync(out); closeSync(err); } catch { /* already closed */ }
-  atomic('result.json', { exitCode: endedAfterDone ? 0 : code, signal, killedBy, endedAt: Date.now(), ...(endedAfterDone ? { endedAfterDone: true } : {}) });
+  atomic('result.json', { exitCode: endedAfterDone ? 0 : code, signal, killedBy, endedAt, ...(endedAfterDone ? { endedAfterDone: true } : {}), ...(detail ? { stderrDetail: detail } : {}) });
   process.exit(0);
 });

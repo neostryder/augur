@@ -55,6 +55,8 @@ The settings folder is `%APPDATA%\com.neostryder.augur` on Windows, `~/Library/A
 
 Job alert settings live under `ledgerAlerts` in the service's `config.json`, where `stallMinutes` sets the local inactivity threshold. In Settings, the Job alerts section shows the switches, duration thresholds, optional webhook URL, and secret-store reference. Per-sink delivery failures appear on the Service page. The [job ledger guide](job-ledger.md#job-alert-settings) lists the defaults, delivery recovery, outbox rotation, and the public alert JSON contract. Because these settings control service behavior, they add no balance rules or adapter options.
 
+Failure alerts page once per reason on each node and route until a job on that route succeeds. The ledger treats reasons that differ only in digit sequences as the same reason, and the first failure must fall within the one-hour alert window to page.
+
 `ledgerAlerts.webhookFormat` defaults to `augur`. To send the [Cresset event format](job-ledger.md#cresset-webhook-format), select `cresset` in Alerts, use an intake URL ending in `/v1/events`, and store the per-source bearer token under the webhook key reference. The outbox keeps its format in either case.
 ### Laya machines
 
