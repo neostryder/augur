@@ -292,6 +292,39 @@ describe('command lines', () => {
     expect(held.args).not.toContain('--disable-builtin-mcps');
     expect(held.args).toContain('--reasoning-effort');
   });
+  it('codex: passes a configured service tier on first and resumed turns', () => {
+    const options = { command: 'C:/c/codex.exe', effort: 'low' };
+    const first = ctx('hi');
+    const resumed = { ...first, resume: { id: 'thread-1', fresh: false, name: 'feat' } };
+    for (const context of [first, resumed]) {
+      const plain = codexExec.plan(req(), route('codex-exec', options), context);
+      expect(plain.args.slice(-3)).toEqual(['-c', 'model_reasoning_effort=low', '-']);
+      expect(plain.args.some(arg => arg.startsWith('service_tier='))).toBe(false);
+      const tiered = codexExec.plan(req(), route('codex-exec', { ...options, serviceTier: 'fast' }), context);
+      expect(tiered.args).toEqual([...plain.args.slice(0, -1), '-c', 'service_tier=fast', '-']);
+    }
+  });
+  it('codex: applies the service tier through the last local day', () => {
+    const r = route('codex-exec', { command: 'C:/c/codex.exe', serviceTier: 'fast', serviceTierUntil: '2026-12-31' });
+    const first = ctx('hi');
+    const resumed = { ...first, resume: { id: 'thread-1', fresh: false, name: 'feat' } };
+    vi.useFakeTimers({ toFake: ['Date'] });
+    try {
+      vi.setSystemTime(new Date(2026, 11, 31, 23, 59, 59, 999));
+      for (const context of [first, resumed]) expect(codexExec.plan(req(), r, context).args.slice(-3)).toEqual(['-c', 'service_tier=fast', '-']);
+      vi.setSystemTime(new Date(2027, 0, 1));
+      for (const context of [first, resumed]) expect(codexExec.plan(req(), r, context).args.some(arg => arg.startsWith('service_tier='))).toBe(false);
+    } finally { vi.useRealTimers(); }
+  });
+  it('codex: validates the service tier and its end date', () => {
+    for (const serviceTier of ['', 'fast tier', 'fast_tier', 'a'.repeat(17), 1]) {
+      expect(codexExec.validate(route('codex-exec', { serviceTier }))).toBe('serviceTier must use 1 to 16 letters, digits, or hyphens');
+    }
+    for (const serviceTierUntil of ['', '2026-2-09', '2026-02-29', '2026-04-31', '2026-13-01', '2026-12-31T00:00:00Z', 20261231]) {
+      expect(codexExec.validate(route('codex-exec', { serviceTierUntil }))).toBe('serviceTierUntil must be a real date in YYYY-MM-DD form');
+    }
+    expect(codexExec.validate(route('codex-exec', { serviceTier: 'Fast-1', serviceTierUntil: '2028-02-29' }))).toBeNull();
+  });
   it('copilot: all tools allowed, tier stated in the prompt, prompt marked for redaction', () => {
     const p = copilotExec.plan(req({ tools: 'read' }), route('copilot-exec', { model: 'gpt-5-mini', command: 'C:/c/copilot.exe' }), ctx('hi'));
     expect(p.args.slice(0, 2)).toEqual(['-p', expect.stringMatching(/^READ-ONLY TASK\.[\s\S]*hi$/)]);
