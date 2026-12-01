@@ -351,6 +351,8 @@ Runs codex exec. A read-only job is stated in the prompt, and Codex is not held 
 | `model` | text | Passed to codex as its model. Leave empty for the model codex chooses. |
 | `effort` | text | Passed to the harness as its effort setting. Leave empty for its default. |
 | `command` | text | Full path to the harness, for when it is not on the search path. |
+| `serviceTier` | text | Sets service_tier on first and resumed turns. Takes 1 to 16 letters, digits, or hyphens. Leave empty to use the default. |
+| `serviceTierUntil` | text | Last local calendar date to apply the service tier, in YYYY-MM-DD form. Leave empty to apply the tier without an end date. |
 | `sandbox` | read-only, workspace-write, danger-full-access | The sandbox codex runs in. On Windows the stricter ones can fail to start, which is why the default is danger-full-access. |
 | `prefixArgsJson` | json | A JSON array of arguments placed before exec, for wrappers. |
 | `ambient` | keep, trim | Whether the harness loads its own extra instructions, tools and plugins on this route. trim turns them off, keep leaves them on, and Default follows the service's Harness context setting. |

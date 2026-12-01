@@ -35,10 +35,16 @@ export function codexToolkitArgs(kit: Toolkit | undefined): string[] {
 
 interface TurnUsage { input_tokens?: number; cached_input_tokens?: number; cache_write_input_tokens?: number; output_tokens?: number; reasoning_output_tokens?: number }
 
+export function serviceTierActive(until: string | undefined, now: Date): boolean {
+  if (until === undefined) return true;
+  const today = now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate();
+  return today <= Number(until.replaceAll('-', ''));
+}
+
 /**
  * `codex exec`: the prompt goes in on standard input, events come out as JSON lines and the final message is written to a file.
  * A later turn of a named conversation uses `exec resume`. Resume cannot set the sandbox again, so that turn keeps the first turn's tool tier.
- * Route options: `model`, `effort`, `command`, `prefixArgsJson` (arguments placed before `exec`, for wrappers), `sandbox`.
+ * Route options: `model`, `effort`, `command`, `prefixArgsJson` (arguments placed before `exec`, for wrappers), `sandbox`, `serviceTier`, and `serviceTierUntil`.
  */
 export const codexExec: Adapter = {
   id: 'codex-exec', charterEngine: 'codex', transport: 'exec', toolkit: 'inject',
@@ -48,10 +54,21 @@ export const codexExec: Adapter = {
     const sb = route.options?.sandbox;
     if (sb !== undefined && !SANDBOXES.includes(String(sb))) return `sandbox must be one of ${SANDBOXES.join(', ')}`;
     if (route.options?.prefixArgsJson !== undefined) { try { if (!Array.isArray(JSON.parse(String(route.options.prefixArgsJson)))) return 'prefixArgsJson must be an array'; } catch { return 'prefixArgsJson is not valid JSON'; } }
+    const { serviceTier, serviceTierUntil } = route.options ?? {};
+    if (serviceTier !== undefined && (typeof serviceTier !== 'string' || !/^[A-Za-z0-9-]{1,16}$/.test(serviceTier))) return 'serviceTier must use 1 to 16 letters, digits, or hyphens';
+    if (serviceTierUntil !== undefined) {
+      const error = 'serviceTierUntil must be a real date in YYYY-MM-DD form';
+      if (typeof serviceTierUntil !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(serviceTierUntil)) return error;
+      const date = new Date(`${serviceTierUntil}T00:00:00Z`);
+      if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 10) !== serviceTierUntil) return error;
+    }
     return null;
   },
   plan(request: JobRequest, route: RouteConfig, ctx: PlanContext): LaunchPlan {
     const o = route.options ?? {}, effort = request.effort ?? o.effort;
+    const configArgs: string[] = [];
+    if (typeof effort === 'string') configArgs.push('-c', `model_reasoning_effort=${effort}`);
+    if (typeof o.serviceTier === 'string' && serviceTierActive(typeof o.serviceTierUntil === 'string' ? o.serviceTierUntil : undefined, new Date())) configArgs.push('-c', `service_tier=${o.serviceTier}`);
     const files = request.schema ? [{ name: 'output-schema.json', content: JSON.stringify(request.schema) }] : [];
     const schemaArgs = request.schema ? ['--output-schema', join(ctx.jobDir, 'output-schema.json')] : [];
     const command = typeof o.command === 'string' ? o.command : findMaintainedCodex() ?? resolveExecutable('codex')?.command ?? 'codex';
@@ -60,8 +77,7 @@ export const codexExec: Adapter = {
       // Resume keeps the sandbox from the first turn, so it sets no sandbox or model. It still takes --json and -o, so the answer and usage come back as on a first turn.
       if (!ctx.resume.id) throw new Error(`conversation ${ctx.resume.name} has no session id to resume`);
       const resumeArgs = [...prefix, 'exec', 'resume', '--skip-git-repo-check', '--json', '-o', join(ctx.jobDir, 'last-message.txt'), ctx.resume.id];
-      if (typeof effort === 'string') resumeArgs.push('-c', `model_reasoning_effort=${effort}`);
-      resumeArgs.push(...schemaArgs);
+      resumeArgs.push(...configArgs, ...schemaArgs);
       resumeArgs.push(...codexToolkitArgs(ctx.toolkit));
       // `-` reads the prompt from standard input, so a long one stays under the command-line limit.
       resumeArgs.push('-');
@@ -71,8 +87,7 @@ export const codexExec: Adapter = {
     const args = [...prefix, 'exec', '--skip-git-repo-check', '--json', '-o', join(ctx.jobDir, 'last-message.txt'), '--sandbox', sandbox];
     if (resolveAmbient(o.ambient, ctx.ambient) === 'trim') for (const feature of CODEX_AMBIENT_OFF) args.push('--disable', feature);
     if (typeof o.model === 'string') args.push('-m', o.model);
-    if (typeof effort === 'string') args.push('-c', `model_reasoning_effort=${effort}`);
-    args.push(...schemaArgs);
+    args.push(...configArgs, ...schemaArgs);
     args.push(...codexToolkitArgs(ctx.toolkit));
     args.push('-');
     return { command, args, cwd: request.cwd, env: {}, files, stdin: tierNote(request.tools, ctx.prompt), doneMarker: 'turn.completed' };

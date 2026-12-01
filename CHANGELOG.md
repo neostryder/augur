@@ -4,6 +4,10 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ## [Unreleased]
 
+### Added
+
+- [Visible] [Providers] `codex-exec` routes can request a service tier on first and resumed turns with `serviceTier` and set its last local calendar date with `serviceTierUntil`.
+
 ### Fixed
 
 - [Visible] [Alerts] **Repeated route failures now page once per reason until the route succeeds.** Failure alerts ignore changing digits when comparing reasons. Plain nonzero exits now include the last diagnostic line when available, with credential patterns redacted.
