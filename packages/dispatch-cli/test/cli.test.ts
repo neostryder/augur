@@ -822,6 +822,7 @@ describe('ledger commands', () => {
     e.store.insert({ id: 'three', route: 'raw', adapter: 'exec', activity: 'research', dataTier: 'public', tools: 'read', output: 'text_only', cwd: e.root, createdAt: at, rootJobId: 'three', parentJobId: null, depth: 0, caller: { kind: 'cli' }, named: false, expectFile: null, timeoutS: null, harnessVersion: null, workspace: null });
     e.store.transition('three', 'running', { startedAt: at + 1 }, at + 1);
     e.store.transition('three', 'failed', { endedAt: at + 1000 }, at + 1000);
+    e.store.db.prepare('update jobs set reason=? where id=?').run('copying the working directory failed', 'three');
     e.store.ledger.setLocalMetadata('three', { stamp: { sessionId: 's2', sessionTitle: 'Review', origin: 'cli' }, attribution: { session: 'stamped', origin: 'stamped', process: 'unknown', host: 'unknown' }, summary: 'Read notes three', summarySource: 'caller', model: 'test/raw', compacted: false });
     e.store.ledger.unreachable('eru'); e.store.ledger.checkAlerts();
     expect((await run(['nodes'])).out).toContain('unreachable since');
