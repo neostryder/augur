@@ -19,6 +19,32 @@ it('classifies every rejection code as exactly one backlog result category', () 
   for (const code of REJECTION_CODES) expect(Number(REJECTION_CATEGORIES.transient.includes(code as never)) + Number(REJECTION_CATEGORIES.permanent.includes(code as never))).toBe(1);
 });
 
+describe('Hermes provider pins on read jobs', () => {
+  it.each([
+    { pinnedHost: 'DeepInfra', readMode: undefined, flag: null },
+    { pinnedHost: 'DeepInfra', readMode: 'safe', flag: null },
+    { pinnedHost: 'DeepInfra', readMode: 'keep', flag: '--ignore-rules' },
+    { pinnedHost: null, readMode: 'safe', flag: '--safe-mode' },
+  ])('plans a read job with pin $pinnedHost and readMode $readMode', ({ pinnedHost, readMode, flag }) => {
+    const e = setup({ adapters: ['hermes-exec'] });
+    const policyPath = join(e.home, 'policy.json'), policy = JSON.parse(readFileSync(policyPath, 'utf8'));
+    if (pinnedHost) policy.providers.test.models['test/fake'].dataHandling = { pinnedHost };
+    writeFileSync(policyPath, JSON.stringify(policy));
+    e.writeRoutes({ hermes: { model: 'test/fake', adapter: 'hermes-exec', options: { model: 'fake-1', command: process.execPath, readMode } } });
+    vi.spyOn(e.sup, 'tick').mockImplementation(() => {});
+    const req = request({ route: 'hermes', tools: 'read', output: 'text_only', cwd: e.root });
+    if (flag === null) {
+      expect(e.sup.submit(req)).toEqual({ rejected: { code: 'bad_request', reason: 'Hermes safe mode ignores provider pins, so set readMode to keep for this read job.' } });
+      expect(e.store.list()).toEqual([]);
+    } else {
+      const id = submitOk(e.sup, req);
+      const plan = JSON.parse(readFileSync(join(e.dir, 'jobs', id, 'job.json'), 'utf8'));
+      expect(plan.args).toContain(flag);
+      expect(plan.args).not.toContain(flag === '--safe-mode' ? '--ignore-rules' : '--safe-mode');
+    }
+  });
+});
+
 describe('engine failure causes', () => {
   it.each([0, 7])('preserves the error and code on exit %i through storage and the ledger', async exitCode => {
     const adapter: Adapter = { ...genericExec, id: 'failure-exec', extract: () => ({ answer: 'partial output', usage: null, failureReason: 'Request rejected.\n' + 'x'.repeat(400), failureCode: 'cyber_policy' }) };
