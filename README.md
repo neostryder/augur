@@ -290,6 +290,10 @@ Model rules has List and Visual views. Visual previews one activity as a donut w
 
 Copy and suggest each make a single undo step. Copy skips levels missing from the source. Adding an entry from the catalog keeps any level the activity already has and does not add entries the rules refuse.
 
+### Cogitator shares
+
+Run `augur share join <code>` to use a Cogitator share from your own machine. Augur saves the credentials in the system key store and adds routes for the grants. Use `augur share status` to see what is serving and `augur share sync` to refresh the routes. The owner's machines process the prompts. [Cogitator shares](docs/sharing.md) lists the commands and shows how to run a job.
+
 ### Who classifies tasks
 
 `augur pick --task "..."` can work out the activity and data tier from a description. The setup screen and the Service page ask who does that.

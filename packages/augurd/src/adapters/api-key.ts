@@ -34,5 +34,18 @@ export function resolveApiKey(s: KeySource, env: NodeJS.ProcessEnv = process.env
   return own || (s.fallbackKeyName ? storedKey(s.fallbackKeyName, s.keyFile, s.fileOnly === true) : null);
 }
 
+export function resolveAccessHeaders(idName: string | undefined, secretName: string | undefined, source: KeySource): Record<string, string> | null {
+  if (!idName && !secretName) return {};
+  const id = idName ? storedKey(idName, source.keyFile, source.fileOnly === true) : null;
+  const secret = secretName ? storedKey(secretName, source.keyFile, source.fileOnly === true) : null;
+  if (!id || !secret || !/^[!-~]+$/.test(id) || !/^[!-~]+$/.test(secret)) return null;
+  return { 'CF-Access-Client-Id': id, 'CF-Access-Client-Secret': secret };
+}
+
+export function redactKeys(text: string, keys: string[]): string {
+  for (const key of keys) if (key) text = text.replaceAll(key, '[redacted]');
+  return text;
+}
+
 /** The standard message when no key was found, for the script to print and exit with. */
 export const missingKeyMessage = (s: KeySource): string => `Key ${s.keyName ?? s.keyEnv} is not set. Add it to the route or the environment.${s.fallbackKeyName ? ` A Claude API route can also use the provider key ${s.fallbackKeyName} saved in Settings.` : ''}`;

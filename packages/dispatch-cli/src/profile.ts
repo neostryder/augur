@@ -5,7 +5,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { dirname, join, resolve } from 'node:path';
 import { appendPolicyEdits, augurHome, routeFile } from '@augur/augurd';
 import type { ProviderAdded, ProviderAddition } from '@augur/core';
-import { EXIT_CODES, balanceLeaves } from '@augur/dispatch-protocol';
+import { EXIT_CODES, balanceLeaves, headerProblem } from '@augur/dispatch-protocol';
 import { PROFILE_KIND, PROFILE_SECRET_OPTION, modelsSection, parseRoutesText, planProfileFile } from '@augur/view-model';
 import type { ProfileModelAdd, ProfileModelRef } from '@augur/view-model';
 
@@ -17,8 +17,6 @@ export interface ProfileIo { err(text: string): void; env: NodeJS.ProcessEnv; cw
 
 type Raw = Record<string, unknown>;
 const isObj = (v: unknown): v is Raw => typeof v === 'object' && v !== null && !Array.isArray(v);
-// A route holds the name of an environment variable or a store, never a key, but a hand-edited file could. These option names are never exported.
-const SECRET_OPTION = PROFILE_SECRET_OPTION;
 
 export const routesPath = (env: NodeJS.ProcessEnv): string => env.AUGURD_ROUTES ?? join(augurHome(env), 'dispatch', 'routes.json');
 export const readText = (path: string): string | null => { try { return readFileSync(path, 'utf8'); } catch { return null; } };
@@ -41,7 +39,12 @@ export function buildProfile(env: NodeJS.ProcessEnv, now = new Date()): { profil
   const routes: Raw = {}, dropped: string[] = [];
   for (const r of parsed.file.routes) {
     const raw = (parsed.file.raw.routes as Raw)[r.name] as Raw;
-    const options = isObj(raw.options) ? Object.fromEntries(Object.entries(raw.options).filter(([k]) => { const secret = SECRET_OPTION.test(k); if (secret) dropped.push(`${r.name}.${k}`); return !secret; })) : {};
+    if (raw.shareOwner !== undefined) continue;
+    const options = isObj(raw.options) ? Object.fromEntries(Object.entries(raw.options).filter(([key, value]) => {
+      const bad = PROFILE_SECRET_OPTION.test(key) || (key === 'headersJson' && typeof value === 'string' && headerProblem(value));
+      if (bad) dropped.push(r.name + '.' + key);
+      return !bad;
+    })) : {};
     routes[r.name] = { ...raw, options };
   }
   const profile: Raw = { kind: PROFILE_KIND, schema: 1, exportedAt: now.toISOString(), balance, routes };

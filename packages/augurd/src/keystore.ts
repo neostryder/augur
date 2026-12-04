@@ -5,7 +5,7 @@
 import { spawn } from 'node:child_process';
 import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { credentialTarget } from '@augur/dispatch-protocol';
+import { SECRET_NAME, credentialTarget } from '@augur/dispatch-protocol';
 import { credreadPath } from './secrets.js';
 
 export type KeyStoreKind = 'windows' | 'keychain' | 'secret-service' | 'file';
@@ -22,7 +22,7 @@ const SERVICE = 'augur';
 
 /** The names the window app accepts too: `provider.field`, lower-case provider, a plain field. */
 export function checkSecretName(name: string): void {
-  if (!/^[a-z0-9_-]+\.[A-Za-z0-9_]+$/.test(name)) throw new Error('Invalid secret name');
+  if (!SECRET_NAME.test(name)) throw new Error('Invalid secret name');
 }
 
 interface Ran { code: number; stdout: string; stderr: string }
@@ -51,6 +51,7 @@ export interface KeyStoreOptions {
   dir: string;
   /** Forces one store; AUGUR_KEYSTORE=file does the same from the environment. */
   kind?: KeyStoreKind;
+  nativeOnly?: boolean;
   credread?: string | null;
   run?: typeof runHelper;
 }
@@ -58,10 +59,10 @@ export interface KeyStoreOptions {
 export function createKeyStore(opts: KeyStoreOptions): KeyStore {
   const platform = opts.platform ?? process.platform, run = opts.run ?? runHelper;
   const forced = opts.kind ?? (process.env.AUGUR_KEYSTORE === 'file' ? 'file' : undefined);
-  if (forced === 'file') return fileStore(join(opts.dir, 'secrets.json'));
+  if (forced === 'file' && !opts.nativeOnly) return fileStore(join(opts.dir, 'secrets.json'));
   if (platform === 'win32') return windowsStore(opts.credread === undefined ? credreadPath() : opts.credread, run);
   if (platform === 'darwin') return keychainStore(run);
-  return linuxStore(run, fileStore(join(opts.dir, 'secrets.json')));
+  return linuxStore(run, opts.nativeOnly ? null : fileStore(join(opts.dir, 'secrets.json')));
 }
 
 function windowsStore(helper: string | null, run: typeof runHelper): KeyStore {
@@ -123,7 +124,7 @@ function keychainStore(run: typeof runHelper): KeyStore {
  * secret-tool talks to whatever Secret Service is running (GNOME Keyring, KeePassXC, KWallet's bridge), and the first call probes reads and a throwaway write that is read back and cleared.
  * When the service can be read but cannot save, reads prefer the file because it holds newer values written while the service refused writes. When no service answers, all calls use the file.
  */
-function linuxStore(run: typeof runHelper, file: KeyStore): KeyStore {
+function linuxStore(run: typeof runHelper, file: KeyStore | null): KeyStore {
   let capabilities: Promise<{ readable: boolean; writable: boolean }> | null = null;
   const attrs = (name: string) => ['service', SERVICE, 'username', name];
   const probe = () => capabilities ??= (async () => {
@@ -142,26 +143,36 @@ function linuxStore(run: typeof runHelper, file: KeyStore): KeyStore {
     get kind(): KeyStoreKind { return 'secret-service'; },
     async get(name) {
       checkSecretName(name);
-      const available = await probe();
-      if (!available.readable) return file.get(name);
-      if (!available.writable) { const value = await file.get(name); if (value !== null) return value; }
+      if (file) {
+        const available = await probe();
+        if (!available.readable) return file.get(name);
+        if (!available.writable) { const value = await file.get(name); if (value !== null) return value; }
+      }
       const r = await run('secret-tool', ['lookup', ...attrs(name)]);
       if (r.code === 0) return r.stdout || null;
-      return file.get(name);
+      return file?.get(name) ?? null;
     },
     async set(name, value) {
       checkSecretName(name);
-      const available = await probe();
-      if (!available.writable) return file.set(name, value);
+      const available = file ? await probe() : null;
+      if (file && !available?.writable) return file.set(name, value);
       const r = await run('secret-tool', ['store', `--label=Augur ${name}`, ...attrs(name)], value);
       // A service that stops accepting writes leaves older entries behind, so later reads must prefer the file too.
-      if (r.code !== 0) { available.writable = false; return file.set(name, value); }
-      await file.delete(name);
+      if (r.code !== 0) {
+        if (file && available) { available.writable = false; return file.set(name, value); }
+        throw new Error('The Secret Service could not save the share credentials. Unlock it and try again.');
+      }
+      await file?.delete(name);
     },
     async delete(name) {
       checkSecretName(name);
-      if ((await probe()).readable) await run('secret-tool', ['clear', ...attrs(name)]);
-      await file.delete(name);
+      if (file) {
+        if ((await probe()).readable) await run('secret-tool', ['clear', ...attrs(name)]);
+        await file.delete(name);
+      } else {
+        const result = await run('secret-tool', ['clear', ...attrs(name)]);
+        if (result.code !== 0 && !(result.code === 1 && result.stderr.trim() === '')) throw new Error('The Secret Service could not remove the share credentials. Unlock it and try again.');
+      }
     },
     async has(name) { return (await store.get(name)) !== null; },
   };

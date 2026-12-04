@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -67,6 +67,13 @@ describe('the key store', () => {
     await keys.set('openai.apiKey', 'sk-"q"');
     expect(calls[1]!.args).toEqual(['-i']);
     expect(calls[1]!.input).toBe('add-generic-password -U -s augur -a "openai.apiKey" -w "sk-\\"q\\""\n');
+  });
+
+  it('keeps native-only credentials out of the file when the Secret Service refuses a write', async () => {
+    const dir = temp(), locked = fakeRun(() => ({ code: 1, stderr: 'locked' }));
+    const keys = createKeyStore({ platform: 'linux', dir, run: locked.run, nativeOnly: true });
+    await expect(keys.set('share.device', 'fixture-value')).rejects.toThrow('The Secret Service could not save the share credentials.');
+    expect(existsSync(join(dir, 'secrets.json'))).toBe(false);
   });
 
   it('on Linux probes a write once, clears the probe key, and prefers a writable service', async () => {

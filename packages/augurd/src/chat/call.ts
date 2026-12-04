@@ -6,7 +6,7 @@
 // A failure prints { t: 'error', message } and exits non-zero. --mode capabilities instead fetches Cogitator's capabilities document and prints it as one line.
 
 import { readFileSync } from 'node:fs';
-import { missingKeyMessage, resolveApiKey } from '../adapters/api-key.ts';
+import { missingKeyMessage, redactKeys, resolveAccessHeaders, resolveApiKey } from '../adapters/api-key.ts';
 
 const args = process.argv.slice(2);
 const opt = (name: string): string | undefined => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
@@ -15,12 +15,17 @@ const keyName = opt('--key-name'), keyFile = opt('--key-file'), fileOnly = args.
 const extraHeaders = opt('--headers-json'), timeoutS = Number(opt('--timeout-s') ?? '600');
 
 const out = (v: unknown): void => { process.stdout.write(JSON.stringify(v) + '\n'); };
-const fail = (message: string, code = 2): never => { out({ t: 'error', message }); process.exit(code); };
+const accessSecrets: string[] = [];
+const redact = (value: string): string => redactKeys(value, accessSecrets);
+const fail = (message: string, code = 2): never => { out({ t: 'error', message: redact(message) }); process.exit(code); };
 
 if (!shape || !url || (mode === 'chat' && !model) || (!keyEnv && !keyName)) fail('missing --shape, --url, --model or a key source', 64);
 const keySource = { ...(keyEnv ? { keyEnv } : {}), ...(keyName ? { keyName } : {}), ...(keyFile ? { keyFile } : {}), fileOnly };
 const key = resolveApiKey(keySource);
 if (!key) fail(missingKeyMessage(keySource), 65);
+const access = resolveAccessHeaders(opt('--access-id-key'), opt('--access-secret-key'), keySource);
+if (!access) fail('The Access client ID or secret is missing or invalid in the key store.', 65);
+accessSecrets.push(...Object.values(access ?? {}));
 
 const anthropic = shape === 'anthropic';
 const base = (url as string).replace(/\/+$/, '');
@@ -28,6 +33,8 @@ const headers: Record<string, string> = anthropic
   ? { 'x-api-key': key as string, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }
   : { authorization: `Bearer ${key}`, 'content-type': 'application/json' };
 if (extraHeaders) { try { for (const [k, v] of Object.entries(JSON.parse(extraHeaders) as Record<string, unknown>)) if (typeof v === 'string') headers[k] = v; } catch { fail('the headers option is not JSON', 64); } }
+
+Object.assign(headers, access);
 
 const abort = new AbortController();
 const timer = setTimeout(() => abort.abort(), timeoutS * 1000);
@@ -39,7 +46,7 @@ if (mode === 'capabilities') {
     const res = await fetch(`${base}/cogitator/capabilities`, { headers, signal: abort.signal, redirect: 'manual' });
     const text = await res.text();
     if (!res.ok) fail(`HTTP ${res.status}`, 2);
-    process.stdout.write(JSON.stringify(JSON.parse(text)) + '\n');
+    process.stdout.write(JSON.stringify(JSON.parse(redact(text))) + '\n');
   } catch (e) { fail(`request failed: ${(e as Error).message}`, 66); }
   process.exit(0);
 }
@@ -93,15 +100,15 @@ for (let attempt = 1; ; attempt++) {
   catch (e) { fail(`request failed: ${(e as Error).message}`, 66); }
   if (res.status !== 503) break;
   const text = await res.text();
-  if (!preempted(res, text) || attempt >= 3) fail(`HTTP 503: ${text.slice(0, 200)}`, 2);
+  if (!preempted(res, text) || attempt >= 3) fail(`HTTP 503: ${redact(text).slice(0, 200)}`, 2);
   const wait = Number(res.headers.get('retry-after'));
   await new Promise(done => setTimeout(done, (Number.isFinite(wait) && wait > 0 ? Math.min(wait, 60) : 15) * 1000));
 }
 if (res.status >= 300 && res.status < 400) fail(`HTTP ${res.status}: the endpoint redirected the request, and Augur does not follow a redirect with a key attached.`, 2);
-if (!res.ok) fail(`HTTP ${res.status}: ${(await res.text()).slice(0, 300)}`, 2);
+if (!res.ok) fail(`HTTP ${res.status}: ${redact(await res.text()).slice(0, 300)}`, 2);
 
 const served: Record<string, string> = {};
-res.headers.forEach((v, k) => { if (k.startsWith('x-cogitator-')) served[k.slice('x-cogitator-'.length)] = v; });
+res.headers.forEach((v, k) => { if (k.startsWith('x-cogitator-')) served[k.slice('x-cogitator-'.length)] = redact(v); });
 if (Object.keys(served).length) out({ t: 'served', served });
 
 // Some local models write their reasoning inline between <think> tags. It is routed to the reasoning stream, tags split across chunks included.
@@ -113,7 +120,7 @@ function emit(text: string): void {
     const tag = inThink ? '</think>' : '<think>', at = s.indexOf(tag);
     if (at >= 0) {
       const before = s.slice(0, at);
-      if (before) out({ t: inThink ? 'think' : 'delta', text: before });
+      if (before) out({ t: inThink ? 'think' : 'delta', text: redact(before) });
       inThink = !inThink;
       s = s.slice(at + tag.length);
       continue;
@@ -122,7 +129,7 @@ function emit(text: string): void {
     let hold = 0;
     for (let n = Math.min(tag.length - 1, s.length); n > 0; n--) if (tag.startsWith(s.slice(-n))) { hold = n; break; }
     const send = s.slice(0, s.length - hold);
-    if (send) out({ t: inThink ? 'think' : 'delta', text: send });
+    if (send) out({ t: inThink ? 'think' : 'delta', text: redact(send) });
     carry = s.slice(s.length - hold);
     s = '';
   }
@@ -139,7 +146,7 @@ function handle(data: Record<string, unknown>): void {
     else if (type === 'content_block_delta') {
       const d = obj(data.delta);
       if (d.type === 'text_delta' && typeof d.text === 'string') emit(d.text);
-      else if (d.type === 'thinking_delta' && typeof d.thinking === 'string') out({ t: 'think', text: d.thinking });
+      else if (d.type === 'thinking_delta' && typeof d.thinking === 'string') out({ t: 'think', text: redact(d.thinking) });
     } else if (type === 'message_delta') { const u = obj(data.usage); if (u.output_tokens !== undefined) { outTokens = num(u.output_tokens); sawUsage = true; } }
     else if (type === 'error') fail(String(obj(data.error).message ?? 'the API reported an error'), 2);
     return;
@@ -149,7 +156,7 @@ function handle(data: Record<string, unknown>): void {
   if (data.error) fail(String(obj(data.error).message ?? 'the API reported an error'), 2);
   const delta = obj(obj((Array.isArray(data.choices) ? data.choices : [])[0]).delta);
   const reasoning = delta.reasoning_content ?? delta.reasoning;
-  if (typeof reasoning === 'string' && reasoning) out({ t: 'think', text: reasoning });
+  if (typeof reasoning === 'string' && reasoning) out({ t: 'think', text: redact(reasoning) });
   if (typeof delta.content === 'string' && delta.content) emit(delta.content);
 }
 
@@ -171,6 +178,6 @@ try {
   }
 } catch (e) { if ((e as Error).name === 'AbortError') fail('the reply was stopped or timed out', 70); fail(`the stream broke: ${(e as Error).message}`, 71); }
 clearTimeout(timer);
-if (carry) out({ t: inThink ? 'think' : 'delta', text: carry });
+if (carry) out({ t: inThink ? 'think' : 'delta', text: redact(carry) });
 if (sawUsage) out({ t: 'usage', usage: { inputTokens: inTokens, outputTokens: outTokens, ...(cost !== undefined ? { costUsd: cost } : {}) } });
 out({ t: 'done' });

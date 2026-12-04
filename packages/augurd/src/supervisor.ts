@@ -11,6 +11,7 @@ import { BRIEF_RESULTS, GRADE_LABELS, STUDENT_RE, classifyDepth, classifyTask, d
 import type { BriefResult, DecisionBackend, GradeVerdictLabel } from '@augur/decision';
 import { BUDGET_WINDOW_MS, NAMED_PROMPT_WINDOW, PICK_WINDOW_MIN, TOOL_TIERS, account, agreement, attachmentKind, balanceReport, budgetStatus, calibrateRoutes, copilotSpend, checkLineage, routeSecretName, checkNamed, checkPick, evaluate, failureLine, isTerminal, learnedShares, learnedTilt, lookup, matchNamedModels, pressure, propose, rank, resolveBalance, surplusWindowStatus, trainingKey, usageFactors, schemaPrompt, validateRunOptions, validateSchemaAnswer } from '@augur/dispatch-protocol';
 import type { Adapter, BalanceReport, BudgetStatus, Conversation, Depth, GradeAnswer, GradeParams, GradeReport, JobRecord, JobRequest, LaunchPlan, PickAnswer, PickParams, RateCard, Rejection, ResolvedAttachment, RouteCapabilities, RouteConfig, UsageSnapshot } from '@augur/dispatch-protocol';
+import { openaiApi } from './adapters/api.js';
 import { MAX_COMMAND_LINE, optNum, optStr } from './adapters/util.js';
 import { atomicWrite } from './home-files.js';
 import { realInside, realInsideAny, realOf } from './real-paths.js';
@@ -55,6 +56,7 @@ export const REPLAY_TEXT = {
 
 export interface SupervisorDeps {
   summarizer?: JobSummarizer;
+  syncShare?: (keyName: string) => Promise<void>;
   store: Store; config: ServiceConfig; dir: string; adapters: Map<string, Adapter>;
   /** Augur home. The charter folder is `<home>/charter` unless `runner.charterDir` is set. */
   home?: string;
@@ -249,6 +251,10 @@ export class Supervisor {
   jobDir(id: string): string { return join(this.d.dir, 'jobs', id); }
 
   /** Adapter ids this service can run. */
+  private adapterFor(route: RouteConfig): Adapter | undefined {
+    return this.d.adapters.get(route.adapter) ?? (route.share && route.adapter === openaiApi.id ? openaiApi : undefined);
+  }
+
   knownAdapters(): readonly string[] { return [...this.d.adapters.keys()]; }
 
   // ------------------------------------------------------------------ submit
@@ -256,14 +262,14 @@ export class Supervisor {
   /** Why a route cannot start a job right now, in the words a job would be refused with, or null when it can. */
   /** Why a route cannot run, or null. `name` is the route's name in routes.json; a route whose key is kept in the key store needs it to look the key up. */
   routeProblem(route: RouteConfig, name?: string): string | null {
-    const adapter = this.d.adapters.get(route.adapter);
+    const adapter = this.adapterFor(route);
     if (!adapter) return `Adapter ${route.adapter} is not enabled.`;
     return adapter.validate(route) ?? this.keyProblem(route, name);
   }
 
   /** What the route takes, from its adapter and options. A route whose adapter is not enabled takes nothing. */
   routeCapabilities(route: RouteConfig): RouteCapabilities {
-    const attachments = this.d.adapters.get(route.adapter)?.attachmentKinds?.(route) ?? [];
+    const attachments = this.adapterFor(route)?.attachmentKinds?.(route) ?? [];
     const mode = optStr(route.options, 'mode');
     const embed = mode === 'embeddings', maxInput = optNum(route.options, 'maxInput');
     const dimensions = optNum(route.options, 'dimensions');
@@ -277,7 +283,7 @@ export class Supervisor {
   }
 
   private keyProblem(route: RouteConfig, name?: string): string | null {
-    if (route.options?.keySource !== 'store' || !name) return null;
+    if (route.share || route.options?.keySource !== 'store' || !name) return null;
     return hasStoredKey(routeSecretName(name)) ? null : 'No key is stored for this route. Add it on the Routes page.';
   }
 
@@ -359,7 +365,7 @@ export class Supervisor {
         }
       }
     }
-    const adapter = this.d.adapters.get(route.adapter);
+    const adapter = this.adapterFor(route);
     if (!adapter) return reject('adapter_unavailable', `Adapter ${route.adapter} is not enabled.`);
     const invalid = this.routeProblem(route, req.route);
     if (invalid) return reject('adapter_unavailable', `Route ${req.route}: ${invalid}`);
@@ -433,7 +439,7 @@ export class Supervisor {
     // The charter is prefixed before the adapter plans, so every transport receives it. The stored prompt length stays the caller's text.
     const ambient = resolveAmbient(route.options?.ambient, this.d.config.runner.ambient);
     // A resumed conversation already carries the charter from its first turn.
-    const skipCharter = req.noCharter === true || adapter.charterEngine === null || conv.resume?.fresh === false;
+    const skipCharter = !!route.share || req.noCharter === true || adapter.charterEngine === null || conv.resume?.fresh === false;
     // The activity's toolkit adds its pack to the charter and its MCP servers to a harness that can carry them for one job.
     const toolkits = loadToolkits(this.d.home ?? augurHome(this.d.env)), kit = toolkits.kits[req.activity];
     for (const note of toolkits.notes) warnings.push(note);
@@ -611,7 +617,7 @@ export class Supervisor {
       }
     }
     const routes: Record<string, string[]> = {};
-    for (const [name, r] of Object.entries(this.d.routes() ?? {})) if (this.d.adapters.has(r.adapter)) (routes[r.model] ??= []).push(name);
+    for (const [name, r] of Object.entries(this.d.routes() ?? {})) if (this.adapterFor(r)) (routes[r.model] ??= []).push(name);
     if (preview) return { ...result, routes, activity, dataTier, ...(backend ? { decision: { backend: backend.primary.id, ...(classified ? { classified } : {}), ...(fitError ? { fitError } : {}) } } : {}) };
     this.proseKeep(result.proseSwitch.on);
     const picked = result.ranking.find(r => r.model === result.pick);
@@ -1079,8 +1085,14 @@ export class Supervisor {
   private launch(id: string): void {
     const rec = this.d.store.get(id);
     if (!rec || rec.state !== 'queued') return;
-    const dir = this.jobDir(id), adapter = this.d.adapters.get(rec.adapter);
+    const dir = this.jobDir(id), route = this.d.routes()?.[rec.route];
     const file = readJobFile(join(dir, 'job.json'));
+    const share = file && rec.adapter === openaiApi.id && file.args.includes('--share');
+    if (share && (!route?.share || file.args[file.args.indexOf('--key-name') + 1] !== route.share.keyName)) {
+      this.d.store.transition(id, 'failed', { reason: 'The share route changed before the job started.' }, this.now());
+      return;
+    }
+    const adapter = route?.share ? this.adapterFor(route) : this.d.adapters.get(rec.adapter);
     if (!adapter || !file) { if (this.d.store.transition(id, 'failed', { reason: 'job files missing at launch' }, this.now())) this.settleConversation(rec, false, null); return; }
     if (rec.workspace) {
       const problem = this.prepareWorkspace(rec, rec.workspace);
@@ -1090,7 +1102,6 @@ export class Supervisor {
       const target = f.inWorkspace && rec.workspace ? join(rec.workspace, f.name) : join(dir, f.name);
       try { mkdirSync(dirname(target), { recursive: true }); writeFileSync(target, f.content); } catch (e) { if (this.d.store.transition(id, 'failed', { reason: `could not write ${f.name}: ${(e as Error).message}` }, this.now())) this.settleConversation(rec, false, null); return; }
     }
-    const route = this.d.routes()?.[rec.route];
     const extra: Record<string, string> = { ...file.env, ...(rec.ledger?.stamp.sessionId ? { AUGUR_SESSION: rec.ledger.stamp.sessionId } : {}), ...(rec.ledger?.stamp.sessionTitle ? { AUGUR_SESSION_TITLE: rec.ledger.stamp.sessionTitle } : {}), AUGUR_JOB_ID: id, AUGUR_ROOT_JOB_ID: rec.rootJobId, AUGUR_CALLER: rec.caller.intent ?? 'interactive', AUGUR_IN_JOB: '1' };
     if (!route?.delegation) { delete extra.AUGUR_JOB_ID; delete extra.AUGUR_ROOT_JOB_ID; }
     const more = typeof route?.options?.envAllow === 'string' ? route.options.envAllow.split(',').map(n => n.trim()).filter(Boolean) : [];
@@ -1200,7 +1211,8 @@ export class Supervisor {
   }
 
   private finalize(rec: JobRecord, res: RunnerResult): void {
-    const store = this.d.store, adapter = this.d.adapters.get(rec.adapter), inner = store.internal(rec.id), at = this.now(), dir = this.jobDir(rec.id);
+    const store = this.d.store, inner = store.internal(rec.id), at = this.now(), dir = this.jobDir(rec.id);
+    const adapter = this.d.adapters.get(rec.adapter) ?? (rec.adapter === openaiApi.id ? openaiApi : undefined);
     // submitTo ticks again while a retry is launched, and that tick may already have finalized this job.
     if (isTerminal(store.get(rec.id)?.state ?? rec.state)) return;
     if (this.adopted.delete(rec.id)) store.event(rec.id, 'reconciled', 'finished while the service was not watching', at);
@@ -1215,6 +1227,12 @@ export class Supervisor {
       const x = adapter.extract({ stdout: this.tail(stdoutPath, 4 * 1024 * 1024), stdoutPath, stderr, exitCode: res.exitCode, jobDir: dir, workspace: rec.workspace });
       answer = x.answer?.trim() ? x.answer : null; engineReason = x.failureReason ? failureLine(x.failureReason) || undefined : undefined; failure = engineReason ?? x.failure; failureCode = x.failureCode; sessionId = x.sessionId?.trim() ? x.sessionId.trim() : null;
       if (answer) { writeFileSync(join(dir, 'answer.txt'), answer); store.setChars(rec.id, { answer: answer.length }); }
+      if (x.notice) store.setWarnings(rec.id, [...(rec.warnings ?? []), x.notice]);
+      if (failureCode === 'model_not_shared') {
+        const args = readJobFile(join(dir, 'job.json'))?.args;
+        const keyName = args?.[args.indexOf('--key-name') + 1];
+        if (args?.includes('--share') && keyName) void this.d.syncShare?.(keyName);
+      }
       if (x.served && Object.keys(x.served).length) store.setServed(rec.id, x.served);
       if (x.usage) { store.setUsage(rec.id, x.usage); store.event(rec.id, 'usage_recorded', `${x.usage.inputTokens} in, ${x.usage.outputTokens} out`, at); }
     }

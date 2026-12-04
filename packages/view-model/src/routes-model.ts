@@ -1,6 +1,6 @@
 // The Routes page's data handling, kept free of the DOM so it can be tested. routes.json is a file people also edit by hand,
 // so everything in it that the page does not manage (unknown keys, entries the service ignores) is carried through a save untouched.
-import { adapterInfo } from '@augur/dispatch-protocol';
+import { adapterInfo, headerProblem } from '@augur/dispatch-protocol';
 import type { OptionSpec } from '@augur/dispatch-protocol';
 
 export const ROUTES_PATH = '.augur/dispatch/routes.json';
@@ -94,6 +94,7 @@ export const fallbackNames = (d: RouteDraft): string[] => d.fallback.split(',').
 function checkOption(spec: OptionSpec, value: string): string | null {
   if (spec.kind === 'number' && !(Number.isFinite(Number(value)) && Number(value) > 0)) return `${spec.label} must be a number above zero.`;
   if (spec.kind === 'choice' && !(spec.choices ?? []).includes(value)) return `${spec.label} must be one of ${(spec.choices ?? []).join(', ')}.`;
+  if (spec.key === 'headersJson') return headerProblem(value);
   if (spec.kind === 'json') { try { if (!Array.isArray(JSON.parse(value))) return `${spec.label} must be a JSON array.`; } catch { return `${spec.label} is not valid JSON.`; } }
   return null;
 }

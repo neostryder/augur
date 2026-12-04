@@ -7,7 +7,7 @@
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { basename, extname, join } from 'node:path';
-import { missingKeyMessage, resolveApiKey } from './api-key.ts';
+import { missingKeyMessage, redactKeys, resolveAccessHeaders, resolveApiKey } from './api-key.ts';
 
 const args = process.argv.slice(2);
 const opt = (name: string): string | undefined => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
@@ -23,10 +23,14 @@ const maxTokens = Number(opt('--max-tokens') ?? '4096'), timeoutS = Number(opt('
 if (!shape || !url || !model || (!keyEnv && !keyName)) { console.error('missing --shape, --url, --model or --key-env'); process.exit(64); }
 if (mode === 'images' && (!resultDir || !['png', 'jpeg', 'webp'].includes(imageFormat))) { console.error('images needs --result-dir and an image format of png, jpeg or webp'); process.exit(64); }
 
-const fallbackKeyName = opt('--fallback-key-name');
+const fallbackKeyName = opt('--fallback-key-name'), share = args.includes('--share');
 const keySource = { ...(keyEnv ? { keyEnv } : {}), ...(keyName ? { keyName } : {}), ...(keyFile ? { keyFile } : {}), ...(fallbackKeyName ? { fallbackKeyName } : {}), fileOnly };
 const key = resolveApiKey(keySource);
-if (!key) { console.error(missingKeyMessage(keySource)); process.exit(65); }
+if (!key) { console.error(share ? 'The share device key is missing. Join the share again with --replace.' : missingKeyMessage(keySource)); process.exit(65); }
+const access = resolveAccessHeaders(opt('--access-id-key'), opt('--access-secret-key'), keySource);
+if (!access) { console.error('The Access client ID or secret is missing or invalid in the key store.'); process.exit(65); }
+const secrets = share || Object.keys(access).length ? [key, ...Object.values(access)] : [];
+const redact = (value: string): string => redactKeys(value, secrets);
 
 let promptText = '';
 process.stdin.setEncoding('utf8');
@@ -34,11 +38,13 @@ for await (const chunk of process.stdin) promptText += chunk;
 
 const anthropic = shape === 'anthropic';
 const base = url.replace(/\/+$/, '');
-const endpoint = mode === 'images' ? `${base}/images/${attachments.some(a => a.kind === 'image') ? 'edits' : 'generations'}` : mode === 'embeddings' ? `${base}/embeddings` : mode === 'transcribe' ? `${base}/audio/transcriptions` : mode === 'moderation' ? `${base}/moderations` : anthropic ? `${base.replace(/\/v1$/, '')}/v1/messages` : `${base}/chat/completions`;
+const endpoint = mode === 'images' ? `${base}/images/${attachments.some(a => a.kind === 'image') ? 'edits' : 'generations'}` : mode === 'embeddings' ? `${base}/embeddings` : mode === 'transcribe' ? `${base}/audio/transcriptions` : mode === 'speak' ? `${base}/audio/speech` : mode === 'moderation' ? `${base}/moderations` : anthropic ? `${base.replace(/\/v1$/, '')}/v1/messages` : `${base}/chat/completions`;
 const headers: Record<string, string> = anthropic
   ? { 'x-api-key': key, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' }
   : { authorization: `Bearer ${key}`, 'content-type': 'application/json' };
 if (extraHeaders) { try { for (const [k, v] of Object.entries(JSON.parse(extraHeaders) as Record<string, unknown>)) if (typeof v === 'string') headers[k] = v; } catch { console.error('the headers option is not JSON'); process.exit(64); } }
+
+Object.assign(headers, access);
 
 const MEDIA: Record<string, string> = { '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.bmp': 'image/bmp',
   '.wav': 'audio/wav', '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.ogg': 'audio/ogg', '.oga': 'audio/ogg', '.opus': 'audio/ogg', '.flac': 'audio/flac', '.webm': 'audio/webm', '.aac': 'audio/aac' };
@@ -77,6 +83,8 @@ if (mode === 'images') {
     ...images.map(i => ({ type: 'image_url', image_url: { url: `data:${i.media};base64,${i.data}` } }))];
   if (!input.length) { console.error('there is nothing to moderate'); process.exit(64); }
   body = JSON.stringify({ model, input });
+} else if (mode === 'speak') {
+  body = JSON.stringify({ model, input: promptText, response_format: 'wav' });
 } else if (mode === 'transcribe') {
   const audio = attachments.find(a => a.kind === 'audio');
   if (!audio) { console.error('there is no audio to transcribe'); process.exit(64); }
@@ -102,10 +110,10 @@ if (mode === 'images') {
 // A chat answer is text and an embedding batch is a few thousand numbers per input; 64 MiB covers the largest real batch and stops a runaway reply.
 const MAX_RESPONSE_BYTES = (mode === 'images' ? 128 : 64) * 1024 * 1024;
 /** The body of a response as text, refused once it passes `max` bytes (by its declared length or by what has streamed in), so one oversized answer cannot fill memory. */
-async function readCapped(res: Response, max: number): Promise<string> {
+async function readCapped(res: Response, max: number): Promise<Buffer> {
   const declared = Number(res.headers.get('content-length'));
   if (Number.isFinite(declared) && declared > max) { await res.body?.cancel().catch(() => {}); throw new Error('response too large'); }
-  if (!res.body) return '';
+  if (!res.body) return Buffer.alloc(0);
   const reader = res.body.getReader(), chunks: Uint8Array[] = [];
   let total = 0;
   for (;;) {
@@ -115,7 +123,7 @@ async function readCapped(res: Response, max: number): Promise<string> {
     if (total > max) { await reader.cancel().catch(() => {}); throw new Error('response too large'); }
     chunks.push(value);
   }
-  return new TextDecoder().decode(Buffer.concat(chunks));
+  return Buffer.concat(chunks);
 }
 
 const abort = new AbortController();
@@ -135,12 +143,13 @@ const lostConnection = (e: unknown): boolean => {
   const err = e as { message?: string; cause?: { code?: string; message?: string } };
   return /fetch failed|econn|enotfound|eai_again|etimedout|enetunreach|ehostunreach|enetdown|und_err_(?:socket|connect)|socket hang up|terminated|other side closed/i.test(`${err.message ?? ''} ${err.cause?.code ?? ''} ${err.cause?.message ?? ''}`);
 };
-let res!: Response, text = '', preemptTries = 0, netTries = 0;
+let res!: Response, bytes: Buffer, text = '', preemptTries = 0, netTries = 0;
 for (;;) {
   // A redirect is never followed: the key rides in a header that a cross-origin redirect would carry to the new host.
-  try { res = await fetch(endpoint, { method: 'POST', headers, body, signal: abort.signal, redirect: 'manual' }); text = await readCapped(res, MAX_RESPONSE_BYTES); }
+  try { res = await fetch(endpoint, { method: 'POST', headers, body, signal: abort.signal, redirect: 'manual' }); bytes = await readCapped(res, MAX_RESPONSE_BYTES); text = mode === 'speak' && res.ok ? '' : bytes.toString('utf8'); }
   catch (e) {
-    const err = e as Error & { cause?: { code?: string } }, message = `${err.message}${err.cause?.code ? ` (${err.cause.code})` : ''}`;
+    const err = e as Error & { cause?: { code?: string } }, message = redact(`${err.message}${err.cause?.code ? ` (${err.cause.code})` : ''}`);
+    if (share) { console.error('The share endpoint is unreachable.'); process.exit(71); }
     if (!lostConnection(e)) { console.error(`request failed: ${message}`); process.exit(66); }
     netTries++;
     const pause = Math.min(NET_WAIT_MAX_S, 2 ** netTries);
@@ -151,16 +160,37 @@ for (;;) {
   if (!preempted(res, text)) break;
   const wait = waitS(res);
   preemptTries++;
-  if (preemptTries >= PREEMPT_TRIES || Date.now() + wait * 1000 >= deadline) { console.error(`preempted: the gateway gave the model to another request and asked for a retry elsewhere. ${mode === 'images' ? '' : text.slice(0, 200)}`); process.exit(69); }
+  if (preemptTries >= PREEMPT_TRIES || Date.now() + wait * 1000 >= deadline) {
+    if (share) { console.error("The owner's machines are busy."); process.exit(71); }
+    console.error(`preempted: the gateway gave the model to another request and asked for a retry elsewhere. ${mode === 'images' ? '' : redact(text).slice(0, 200)}`);
+    process.exit(69);
+  }
   await new Promise(done => setTimeout(done, wait * 1000));
 }
 clearTimeout(timer);
+if (share && res.status >= 300 && res.status < 400) { console.error('This share device was revoked or its credentials were refused.'); process.exit(71); }
 if (res.status >= 300 && res.status < 400) { console.error(`HTTP ${res.status}: the endpoint redirected the request, and Augur does not follow a redirect with a key attached. Set the route's base URL to the address the redirect points to.`); process.exit(2); }
-if (!res.ok) { console.error(`HTTP ${res.status}: ${mode === 'images' ? 'the image request failed' : text.slice(0, 300)}`); process.exit(2); }
+if (share && !res.ok) {
+  let code: unknown;
+  try { const body = JSON.parse(text); code = body.error?.code ?? body.code; } catch { /* Access can return HTML. */ }
+  if (res.status === 403 && code === 'model_not_shared') {
+    const want = redact(model);
+    const argument = /^[A-Za-z0-9_@.:/-]+$/.test(want) ? want : "'" + want.replaceAll("'", "'\\''") + "'";
+    console.error(`The model is not granted. Run augur share request ${argument} to ask for it.`);
+    process.exit(72);
+  }
+  const message = code === 'share_paused' ? 'The share is paused.'
+    : res.status === 401 || res.status === 403 ? 'This share device was revoked or its credentials were refused.'
+    : res.status === 429 || res.status === 503 ? "The owner's machines are busy."
+    : 'The share endpoint could not serve this request.';
+  console.error(message);
+  process.exit(71);
+}
+if (!res.ok) { console.error(`HTTP ${res.status}: ${mode === 'images' ? 'the image request failed' : redact(text).slice(0, 300)}`); process.exit(2); }
 
 interface Json { [k: string]: unknown }
 let data: Json;
-try { data = JSON.parse(text) as Json; } catch { console.error('the response was not JSON'); process.exit(67); }
+try { data = mode === 'speak' ? {} : JSON.parse(text) as Json; } catch { console.error('the response was not JSON'); process.exit(67); }
 const num = (v: unknown): number => typeof v === 'number' && Number.isFinite(v) ? v : 0;
 const obj = (v: unknown): Json => (typeof v === 'object' && v !== null ? v as Json : {});
 
@@ -180,7 +210,7 @@ if (mode === 'images') {
 } else if (mode === 'embeddings') {
   const rows = (Array.isArray(data.data) ? data.data as Json[] : []).map(r => Array.isArray(r.embedding) ? r.embedding as number[] : []);
   if (!rows.length || !rows[0]!.length) { console.error('the response held no embeddings'); process.exit(68); }
-  const vectors = JSON.stringify({ model: String(data.model ?? model), dimensions: rows[0]!.length, vectors: rows });
+  const vectors = JSON.stringify({ model: redact(String(data.model ?? model)), dimensions: rows[0]!.length, vectors: rows });
   if (resultFile) writeFileSync(resultFile, vectors);
   answer = vectors;
   const u = obj(data.usage);
@@ -191,6 +221,14 @@ if (mode === 'images') {
   // The multimodal request answers with one result; flags and scores are kept as the endpoint names them, with the raw scores beside the flags.
   const r = obj(results[0]);
   answer = JSON.stringify({ model: String(data.model ?? model), flagged: results.some(x => obj(x).flagged === true), categories: obj(r.categories), scores: obj(r.category_scores), appliedTo: obj(r.category_applied_input_types) });
+} else if (mode === 'speak') {
+  if (!resultFile || bytes.toString('ascii', 0, 4) !== 'RIFF' || bytes.toString('ascii', 8, 12) !== 'WAVE') {
+    console.error('The response held no WAV audio.');
+    process.exit(68);
+  }
+  try { writeFileSync(resultFile, bytes); }
+  catch { console.error('The speech file could not be saved.'); process.exit(68); }
+  answer = basename(resultFile);
 } else if (mode === 'transcribe') {
   answer = String(data.text ?? '');
   const u = obj(data.usage);
@@ -219,5 +257,7 @@ if (outputLimitReached) {
 }
 // What the gateway says about where the answer came from, such as the machine and the link of the chain that served it.
 const served: Record<string, string> = {};
-res.headers.forEach((v, k) => { if (k.startsWith('x-cogitator-')) served[k.slice('x-cogitator-'.length)] = v; });
-process.stdout.write(JSON.stringify({ answer, usage, ...(Object.keys(served).length ? { served } : {}) }));
+res.headers.forEach((v, k) => {
+  if (k.startsWith('x-cogitator-') && (!share || k !== 'x-cogitator-host')) served[k.slice('x-cogitator-'.length)] = redact(v);
+});
+process.stdout.write(JSON.stringify({ answer: redact(answer), usage, ...(share ? { share: true } : {}), ...(Object.keys(served).length ? { served } : {}) }));

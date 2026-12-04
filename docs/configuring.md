@@ -267,6 +267,10 @@ A provider that reports usage from a JSON endpoint is a short definition in Sett
 
 Reading a provider's usage and running its models are separate. A provider added for its usage still needs a route before an agent can run work on it.
 
+### Cogitator Share
+
+Use `augur share join <code>` to add a remote Cogitator Share provider and its granted routes. The provider and its route ownership markers live in `dispatch/routes.json`. The device key and any Cloudflare Access credentials live in the system key store. [Cogitator shares](sharing.md) lists the commands and describes how grant sync works.
+
 ### A provider of a standard shape
 
 Many APIs copy the OpenAI chat format or the Anthropic messages format. For those, the Add provider button on the Routes page and the `augur provider add` command each take a base URL, a model and a key and set up the rest, so you don't have to edit `routes.json` and write a custom definition by hand. The two run the same checks and make the same changes, and the command is described first below.
@@ -332,6 +336,10 @@ export AUGUR_KEYSTORE=file
 augur key set my_route    # the key goes to secrets.json
 augur key status my_route # my_route: a key is stored
 ```
+
+A Cogitator share requires the system key store. Its credentials stay out of the file store even when `AUGUR_KEYSTORE=file` is set.
+
+To use Cloudflare Access on an API route, save the service token's client ID and client secret with `augur key set <provider.field>`. Set the two saved names as `accessClientIdKey` and `accessClientSecretKey` in the route's options. The request sends `CF-Access-Client-Id`, `CF-Access-Client-Secret`, and the route's API key. Keep credential headers out of `headersJson`.
 
 The key is in plain text, so the file's mode is the only thing keeping it private. A key in the file store is not encrypted, and it is not protected by the operating system's credential store. Keep the file out of backups and out of any folder another user can read, and remember that `secrets.json` in the settings folder is the store, so it is as sensitive as the keys it holds.
 
@@ -435,7 +443,7 @@ Sends one prompt to a chat completions, embeddings, or transcription endpoint an
 | `model` (required) | text | The model id the endpoint expects. |
 | `keySource` | env, store | Pick env to read the key from an environment variable you name, or store to keep it in this computer's key store. A stored key is saved on the Routes page or with `augur key set <route>`. |
 | `apiKeyEnv` (required) | text | The name of the environment variable that holds the API key, when Key kept in is set to env. The key itself is never stored in a route. |
-| `mode` | chat, embeddings, transcribe, moderation, images | chat, the default, sends the prompt as a chat. embeddings sends the prompt and any text files to the embeddings endpoint, up to 256 inputs. A prompt that is a JSON array of strings counts as one input per string. The answer is a JSON object with the model, the vector length, and the vectors in input order, and the job folder keeps a copy. transcribe sends an audio file to the transcription endpoint. moderation sends the prompt and any text or image files to the moderations endpoint and answers with a JSON object holding the overall verdict, the per-category flags, and the raw per-category scores. images takes generate_images without attachments or image_to_image with image attachments, saves images in the job folder, and answers with their file names. |
+| `mode` | chat, embeddings, transcribe, speak, moderation, images | chat, the default, sends the prompt as a chat. embeddings sends the prompt and any text files to the embeddings endpoint, up to 256 inputs. A prompt that is a JSON array of strings counts as one input per string. The answer is a JSON object with the model, the vector length, and the vectors in input order, and the job folder keeps a copy. transcribe sends an audio file to the transcription endpoint. speak takes the speech activity and saves a WAV file in the job folder. moderation sends the prompt and any text or image files to the moderations endpoint and answers with a JSON object holding the overall verdict, the per-category flags, and the raw per-category scores. images takes generate_images without attachments or image_to_image with image attachments, saves images in the job folder, and answers with their file names. |
 | `imageSize` | text | For images, auto or WIDTHxHEIGHT. Defaults to 1024x1024. |
 | `imageQuality` | low, medium, high, xhigh, max, auto | For images, the output quality. xhigh and max work only on the newest image models. Defaults to auto. |
 | `imageCount` | number | For images, a whole number from 1 to 4. Defaults to 1. |
@@ -443,6 +451,8 @@ Sends one prompt to a chat completions, embeddings, or transcription endpoint an
 | `dimensions` | number | For an embeddings route, the number of values in each vector. Callers read it from the route so they can tell when stored vectors no longer match. |
 | `maxTokens` | number | Most tokens the answer may use. Defaults to 4096. |
 | `timeoutS` | number | Defaults to 300 for images and 900 for other request types. |
+| `accessClientIdKey` | text | The key store name for the Cloudflare Access client ID. Set both Access key names together. |
+| `accessClientSecretKey` | text | The key store name for the Cloudflare Access client secret. The API key is still required. |
 | `headersJson` | json | A JSON object of request headers sent with every call. Credentials do not belong here; keep keys in the key store. |
 | `requestClass` | none, cogitator | none sends nothing. cogitator sends x-cogitator-source (augur), x-augur-route, x-cogitator-activity and x-cogitator-class with every call. The class is low for background jobs, normal for a person typing at a terminal or a job marked urgent. |
 | `maxInput` | number | The most characters of prompt, with any text attachments, the route takes. A bigger job is refused and goes to the route fallback, and is never cut. Leave empty for no limit. |
@@ -466,6 +476,8 @@ Sends one prompt to a messages endpoint and returns the text. No tools. Text fil
 | `maxTokens` | number | Most tokens the answer may use. Defaults to 4096. |
 | `cacheTtl` | 5m, 1h | How long the provider keeps the part of a prompt above the `<!-- augur:cache-break -->` line. 5m is the default and costs 1.25 times the input price to write, and 1h costs 2 times. Pick 1h when jobs that share that text arrive more than five minutes apart. |
 | `timeoutS` | number | Defaults to 900. |
+| `accessClientIdKey` | text | The key store name for the Cloudflare Access client ID. Set both Access key names together. |
+| `accessClientSecretKey` | text | The key store name for the Cloudflare Access client secret. The API key is still required. |
 | `headersJson` | json | A JSON object of request headers sent with every call. Credentials do not belong here; keep keys in the key store. |
 | `requestClass` | none, cogitator | none sends nothing. cogitator sends x-cogitator-source (augur), x-augur-route, x-cogitator-activity and x-cogitator-class with every call. The class is low for background jobs, normal for a person typing at a terminal or a job marked urgent. |
 | `maxInput` | number | The most characters of prompt, with any text attachments, the route takes. A bigger job is refused and goes to the route fallback, and is never cut. Leave empty for no limit. |
