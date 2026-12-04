@@ -14,7 +14,7 @@ The two chips under the message box show the model and the chat's data level. Cl
 
 Every chat has a data level: public, internal, sensitive, or regulated. Pick the level of the most sensitive thing you plan to put in the chat. The model list then greys out every model your rules in Augur do not clear for that level, and a model that is paused or blocked for another reason says why. A new chat starts at the level you used last, which is internal the first time.
 
-A chat's level can go up at any time, but once the chat has messages it cannot come back down. The whole history goes to whichever model answers next, and a lower level would let a model cleared only for internal text read the sensitive things already in it. Augur checks each message against your rules as you send it, so a model you paused after the chat started cannot answer. You can switch models partway through a chat when the new one is cleared for the chat's level, and it gets the whole history.
+A chat's level can go up at any time, but once the chat has messages it cannot come back down. The whole history goes to whichever model answers next, and a lower level would let a model cleared only for internal text read the sensitive things already in it. Augur checks the chat's current data level against the current rules after checking the route's capabilities and before sending the message and history. You can switch models partway through a chat when the new one is cleared for the chat's level, and it gets the whole history.
 
 ## Saved and temporary chats
 
@@ -46,7 +46,7 @@ Replies render Markdown: headings, lists, task boxes, tables, links, and code bl
 
 Ctrl+, opens the settings drawer for the current chat. It holds a system prompt and the settings the picked model offers, such as temperature, top P, and the reply length limit, with the rarer ones under Advanced. A model served through Cogitator shows the settings Cogitator reports for it. The info button beside each setting explains what it changes and shows the model's own default.
 
-The settings belong to the chat and are saved with it. Only the values you change are sent, so everything else stays at the model's default. Reset next to a setting clears that one, and Reset all clears the system prompt and every setting. If you switch a chat to a model that does not offer a setting you changed, that setting is not sent.
+The settings belong to the chat and are saved with it. Only the values you change are sent, except that a route's positive `maxTokens` sets the reply length limit when the chat leaves it blank. Augur clamps a saved reply length limit to the route's ceiling and applies the lower limit to each request. Reset next to a setting clears that one, and Reset all clears the system prompt and every setting. If you switch a chat to a model that does not offer a setting you changed, that setting is not sent.
 
 ## Preferences
 

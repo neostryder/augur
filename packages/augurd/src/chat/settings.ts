@@ -83,6 +83,16 @@ export function cleanValue(def: ChatSettingDef, value: unknown): unknown {
   }
 }
 
+export function replyTokenCeiling(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isFinite(value) && value > 0 ? value : undefined;
+}
+
+export function clampReplySetting(settings: Record<string, unknown>, maxTokens: unknown): Record<string, unknown> {
+  const max = replyTokenCeiling(maxTokens);
+  if (max === undefined || settings.max_tokens === undefined) return settings;
+  return { ...settings, max_tokens: cleanValue({ ...MAX_TOKENS, max }, settings.max_tokens) };
+}
+
 /** Keeps the keys the model offers, with checked values. A key the model does not offer is dropped. */
 export function cleanSettings(defs: ChatSettingDef[], settings: Record<string, unknown>): Record<string, unknown> {
   const out: Record<string, unknown> = {};
