@@ -51,6 +51,8 @@ On Anthropic-style routes, a prompt may hold one `<!-- augur:cache-break -->` li
 
 The settings folder is `%APPDATA%\com.neostryder.augur` on Windows, `~/Library/Application Support/com.neostryder.augur` on macOS and `~/.config/com.neostryder.augur` on Linux. `AUGUR_APP_DIR` moves it and `AUGUR_HOME` moves `~/.augur`. Both the app and the service write `config.json`, so close the app and run `augur service stop` before you edit it. A hand edit to `policy.json` is overwritten the next time a rule is saved.
 
+The `trayUpdatePulse` boolean in `config.json` defaults to `true`. "Pulse the tray arrow" under This computer in Settings changes it. The amber update arrow stays steady when the setting is `false`. The desktop also keeps it steady when the system requests reduced motion.
+
 ### Limit reset settings
 
 Limit reset settings live under the provider's `settings` in `config.json`. Claude uses refill resets. Codex and other providers that report resets use restart resets. Each restart reset gives pacing a fresh weekly window. During a refill reset week, one unused reset gives pacing one additional window of weekly allowance. The weekly clock keeps its regular reset time. Outside that week, a refill reset adds no allowance.

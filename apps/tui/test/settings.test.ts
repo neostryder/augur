@@ -53,6 +53,14 @@ describe('settings page', () => {
     expect(settings({}, s).draw(120, 200)).toContain('Version 1.4.0 is available.');
   });
 
+  it('starts with the tray pulse on and saves it when toggled off', async () => {
+    const { app, page, saved, draw } = settings();
+    expect(draw(120, 200)).toMatch(/Pulse the tray arrow +\[x\] On/);
+    page.form.focus = 'trayupdatepulse';
+    await app.key(ch(' '));
+    expect(saved()[0]!.trayUpdatePulse).toBe(false);
+  });
+
   it('names the system column after the platform and adds Phone once paired', () => {
     const s = state();
     s.config.sync = { relay: 'https://r', channel: 'c1', pwaUrl: 'https://p' };

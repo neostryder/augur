@@ -314,6 +314,7 @@ export function updateRows(m: Pick<SettingsModel, 'update' | 'config'>): string 
   const channels = `<option value="stable" ${m.config.updateChannel !== 'early' ? 'selected' : ''}>${COMPUTER_TEXT.stableChannel}</option><option value="early" ${m.config.updateChannel === 'early' ? 'selected' : ''}>${COMPUTER_TEXT.earlyChannel}</option>`;
   return `<div class="row"><label class="name">${u.version ? esc(COMPUTER_TEXT.version(u.version)) : COMPUTER_TEXT.updates}${status ? `<span class="desc">${esc(status)}</span>` : ''}</label>${button}</div>
       <div class="row"><label class="name">Install updates automatically<span class="desc">Augur installs each new version while the panel is closed, then restarts.</span></label>${toggle('autoupdate', m.config.autoUpdate !== false, 'Install updates automatically')}</div>
+      <div class="row"><label class="name">${COMPUTER_TEXT.trayUpdatePulse}</label>${toggle('trayupdatepulse', m.config.trayUpdatePulse !== false, COMPUTER_TEXT.trayUpdatePulse)}</div>
       <div class="row"><label class="name">${COMPUTER_TEXT.updateChannel}<span class="desc">${COMPUTER_TEXT.updateChannelHelp}</span></label><select data-update-channel>${channels}</select></div>`;
 }
 

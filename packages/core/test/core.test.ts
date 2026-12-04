@@ -329,6 +329,14 @@ describe('engine, pace, history and alerts', () => {
     expect(migrateConfig({ updateChannel: 'early' }).updateChannel).toBe('early');
     expect(migrateConfig({ updateChannel: 'unknown' }).updateChannel).toBe('stable');
   });
+
+  it('defaults the tray update pulse on and preserves an explicit off setting', () => {
+    expect(migrateConfig({}).trayUpdatePulse).toBe(true);
+    expect(migrateConfig({ trayUpdatePulse: 'false' }).trayUpdatePulse).toBe(true);
+    const config = migrateConfig({ trayUpdatePulse: false });
+    expect(migrateConfig(JSON.parse(JSON.stringify(config))).trayUpdatePulse).toBe(false);
+  });
+
 });
 
 describe('changelog', () => {

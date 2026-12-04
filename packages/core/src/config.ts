@@ -55,6 +55,7 @@ export function migrateConfig(value: unknown): AppConfig {
     exportPath: typeof source.exportPath === 'string' ? source.exportPath : null,
     hotkey: source.hotkey === null || source.hotkey === '' ? null : typeof source.hotkey === 'string' ? source.hotkey : DEFAULT_HOTKEY,
     autoUpdate: source.autoUpdate !== false,
+    trayUpdatePulse: source.trayUpdatePulse !== false,
     updateChannel: source.updateChannel === 'early' ? 'early' : 'stable',
     openOnLaunch: source.openOnLaunch !== false,
     sync: syncConfig(source.sync), secretSources: secretSources(source.secretSources),

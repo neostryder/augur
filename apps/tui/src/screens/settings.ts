@@ -311,6 +311,8 @@ export class SettingsPage implements Page {
     out.push({ kind: 'choice', id: 'update-channel', label: COMPUTER_TEXT.updateChannel, desc: COMPUTER_TEXT.updateChannelHelp, value: config.updateChannel ?? 'stable',
       options: [['stable', COMPUTER_TEXT.stableChannel], ['early', COMPUTER_TEXT.earlyChannel]],
       set: (value) => this.save(ctx, (c) => { c.updateChannel = value === 'early' ? 'early' : 'stable'; }, SETTINGS_TEXT.saved) });
+    out.push({ kind: 'toggle', id: 'trayupdatepulse', label: COMPUTER_TEXT.trayUpdatePulse, on: config.trayUpdatePulse !== false,
+      set: (on) => this.save(ctx, (c) => { c.trayUpdatePulse = on; }, SETTINGS_TEXT.saved) });
     const login = this.deps.login?.state();
     if (this.deps.login && login?.supported) {
       const control = this.deps.login;
