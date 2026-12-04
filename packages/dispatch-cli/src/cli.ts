@@ -800,16 +800,16 @@ async function pickCmd(io: Io, opts: Opts, say: (h: string, d: unknown) => void,
   }
   const caller = runsInsideJob(io) ? 'automated' : opt('caller') ?? io.env.AUGUR_CALLER ?? 'interactive';
   if (caller !== 'interactive' && caller !== 'automated') { io.err('--caller is interactive or automated.' + String.fromCharCode(10)); return EXIT_CODES.usage; }
+  const role = opt('role'), model = opt('model'), named = role && model ? opt('named') : model ?? opt('named');
   const r = await call('pick', { caller, ...(activity ? { activity: activity as ActivityId } : {}), ...(dataTier ? { dataTier: dataTier as DataTier } : {}), ...(task ? { task } : {}),
-    ...(opt('role') ? { role: opt('role') } : {}),
-    ...((opt('model') ?? opt('named')) ? { named: (opt('model') ?? opt('named')) as string } : {}), ...(depth ? { depth: depth as Depth } : {}), fits, ...(flag('best') ? { best: true } : {}), ...(flag('snippet') ? { snippet: true } : {}), ...(preview ? { preview: true } : {}), ...((opts.stamp?.sessionId ?? io.env.CLAUDE_CODE_SESSION_ID) ? { session: opts.stamp?.sessionId ?? io.env.CLAUDE_CODE_SESSION_ID } : {}) }, opts);
+    ...(role ? { role } : {}), ...(role && model ? { choice: model } : {}), ...(named ? { named } : {}), ...(depth ? { depth: depth as Depth } : {}), fits, ...(flag('best') ? { best: true } : {}), ...(flag('snippet') ? { snippet: true } : {}), ...(preview ? { preview: true } : {}), ...((opts.stamp?.sessionId ?? io.env.CLAUDE_CODE_SESSION_ID) ? { session: opts.stamp?.sessionId ?? io.env.CLAUDE_CODE_SESSION_ID } : {}) }, opts);
   if ('error' in r) { io.err(r.error + String.fromCharCode(10)); return EXIT_CODES.failed; }
   const lines = r.ranking.map(x => `  ${x.model.padEnd(22)} ${x.score.toFixed(2)}   fit ${x.fit.toFixed(2)} x ${x.level} ${x.weight.toFixed(2)} x usage ${x.usage.toFixed(2)}   odds ${Math.round((x.odds ?? 0) * 100)}%   routes ${(r.routes[x.model] ?? []).join(', ') || 'none'}`);
   for (const b of r.blocked) lines.push(`  ${b.model.padEnd(22)} --     ${b.why}`);
   const nl = String.fromCharCode(10);
   const note = preview ? `${nl}preview: no draw made` : '';
   const ask = r.proposal && r.proposal.mode !== 'auto' ? `${nl}Proposal ${r.pickId ?? ''}: ${r.proposal.reason}. No job can run on this pick yet. Ask the person which route to use, then record it with augur pick-answer <pick id> --model <route>.` : '';
-  const callerChoice = opt('role') && !opt('model') && !opt('named') ? `This role is caller-chosen. Choose one with --model from: ${r.ranking.map(x => x.model).join(', ') || 'no permitted candidates'}.` : '';
+  const callerChoice = role && !model && !named ? `This role is caller-chosen. Choose one with --model from: ${r.ranking.map(x => x.model).join(', ') || 'no permitted candidates'}.` : '';
   say(r.pick ? `Pick: ${r.pick}   (${r.activity}, ${r.dataTier} data; scarcity ${r.scarcity}${r.decision ? `; ${r.decision.backend}` : ''})${note}${ask}${nl}${[r.reason, ...seatLines(r.seats)].join(nl)}${nl}${lines.join(nl)}` : callerChoice || `No model is permitted ${r.activity} on ${r.dataTier} data.${note}${nl}${lines.join(nl)}`, r);
   return r.pick ? 0 : EXIT_CODES.rejected;
 }

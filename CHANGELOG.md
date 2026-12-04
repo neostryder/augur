@@ -21,6 +21,7 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 - [Internal] [Security] Dependabot auto-merge requires the pull request head to match the commit SHA from the completed check run.
 - [Visible] [Security] Hermes read jobs require `readMode` set to `keep` when policy records a provider pin.
+- [Visible] [Security] The service drops named pick claims from restricted tokens and applies eligibility rules, balance exclusions, pick caps, and training requirements to caller-selected role candidates.
 - [Visible] [Providers] Claude refill resets add weekly room only during a reset week and only while an unused reset is in hand. The regular reset time stays fixed. Codex restart resets begin a fresh weekly window.
 - [Visible] [Alerts] **Repeated route failures now page once per reason until the route succeeds.** Failure alerts ignore changing digits when comparing reasons. Plain nonzero exits now include the last diagnostic line when available, with credential patterns redacted.
 
