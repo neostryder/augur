@@ -11,10 +11,10 @@ vi.setConfig({ testTimeout: 90000 });
 const cleanup: Array<() => Promise<void> | void> = [];
 afterEach(async () => { while (cleanup.length) await cleanup.pop()!(); });
 
-async function boot() {
+async function boot(requirePick = false) {
   const e: Env = makeEnv();
   const pipe = process.platform === 'win32' ? `\\\\.\\pipe\\augurd-test-${Date.now()}-${Math.floor(Math.random() * 1e6)}` : join(e.root, 'test.sock');
-  writeFileSync(join(e.dir, 'config.json'), JSON.stringify({ requirePick: false, verifyNamed: 'record', adapters: ['codex-exec', 'exec'], jobhostPath: existsSync(JOBHOST) ? JOBHOST : null }));
+  writeFileSync(join(e.dir, 'config.json'), JSON.stringify({ requirePick, verifyNamed: 'record', adapters: ['codex-exec', 'exec'], jobhostPath: existsSync(JOBHOST) ? JOBHOST : null }));
   const svc = await startService({ dir: e.dir, home: e.home, pipe, routesPath: e.routesPath, engine: false });
   cleanup.push(async () => { await svc.stop().catch(() => {}); e.dispose(); });
   const o = { dir: e.dir, pipe };
@@ -149,6 +149,53 @@ describe('the control endpoint', () => {
     for (const method of ['alias_accept', 'alias_reject']) await expect(call(method as never, undefined as never, o)).rejects.toMatchObject({ message: expect.stringContaining('unknown method') });
     await expect(call('ping', undefined, { ...o, token: readToken(e.dir, 'agent'), role: undefined })).resolves.toBeTruthy();
     await expect(call('human_prompt', { session: 's', text: 'x' }, o)).resolves.toBeTruthy();
+  });
+
+  it.each([
+    ['an exclusion', { exclude: ['test/fake'] }, /excluded/],
+    ['a daily cap', { caps: { 'test/fake': { perDay: 1 } } }, /last 24 hours/],
+    ['a session cap', { caps: { 'test/fake': { perSession: 1 } } }, /this session/],
+  ])('applies %s to an automated pick with a naming claim', async (_limit, balance, why) => {
+    const { o, e, svc } = await boot(true), agent = { ...o, role: 'agent' as const };
+    const path = join(e.home, 'policy.json'), policy = JSON.parse(readFileSync(path, 'utf8'));
+    writeFileSync(path, JSON.stringify({ ...policy, balance }));
+    const params = { activity: 'write_code', dataTier: 'internal', session: 's1', best: true } as const;
+    const now = Date.now();
+    svc.store.addPick({ ...params, at: now - 2 * 3600000, model: 'test/fake', named: null, cleared: [] });
+
+    const result = await call('pick', { ...params, named: 'test/fake' }, agent);
+    expect(result).toMatchObject({ pick: 'test/sandboxed', blocked: expect.arrayContaining([{ model: 'test/fake', why: expect.stringMatching(why) }]) });
+    const [stored] = svc.store.picksSince(now);
+    expect(stored).toMatchObject({ model: 'test/sandboxed', named: null });
+    expect(stored?.cleared).not.toContain('test/fake');
+    const job = request({ caller: { kind: 'mcp', session: params.session } }, e.root);
+    await expect(call('submit', job, agent)).resolves.toMatchObject({ rejected: { code: 'not_picked' } });
+  });
+
+  it('checks role choice permission and keeps training and caps on role choices', async () => {
+    const { o, e, svc } = await boot(true), agent = { ...o, role: 'agent' as const };
+    const path = join(e.home, 'policy.json'), policy = JSON.parse(readFileSync(path, 'utf8'));
+    const role = { activity: 'write_code', candidates: ['test/fake'] };
+    const balance = { caps: { 'test/fake': { perSession: 1 } }, tiers: { 'test/fake': 'strong' }, training: { enabled: true, min: 2, spot: 0, askDepths: [] } };
+    writeFileSync(path, JSON.stringify({ ...policy, balance, roles: { fixed: { ...role, callerChooses: false }, selectable: { ...role, callerChooses: true } } }));
+    const params = { activity: 'write_code', dataTier: 'internal', session: 's1', role: 'selectable' } as const;
+    const choice = { choice: 'test/fake' };
+
+    await expect(call('pick', { ...params, ...choice, role: 'fixed' }, agent)).resolves.toHaveProperty('error');
+    const outside = { choice: 'test/sandboxed' };
+    await expect(call('pick', { ...params, ...outside }, agent)).resolves.toHaveProperty('error');
+    await expect(call('pick', { ...params, named: 'test/fake' }, agent)).resolves.toMatchObject({ pick: null });
+    const result = await call('pick', { ...params, ...choice }, agent);
+    expect(result).toMatchObject({ pick: 'test/fake', proposal: { pending: true } });
+    expect(svc.store.picksSince(0)).toEqual([]);
+    const job = request({ caller: { kind: 'mcp', session: params.session } }, e.root);
+    await expect(call('submit', job, agent)).resolves.toMatchObject({ rejected: { code: 'not_picked' } });
+
+    expect('error' in result ? result : result.pickId).toBeTypeOf('string');
+    if ('error' in result || !result.pickId) throw new Error('Missing pick ID.');
+    await expect(call('pick_answer', { id: result.pickId, model: 'test/fake' }, o)).resolves.toMatchObject({ ok: true });
+    expect(svc.store.picksSince(0)).toMatchObject([{ model: 'test/fake', named: null }]);
+    await expect(call('pick', { ...params, ...choice }, agent)).resolves.toMatchObject({ pick: null, blocked: expect.arrayContaining([{ model: 'test/fake', why: expect.stringContaining('capped') }]) });
   });
 
   it('keeps gate status and balance read only for agent tokens across a usage change', async () => {

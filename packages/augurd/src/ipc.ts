@@ -176,7 +176,12 @@ export class IpcServer {
       case 'result': return this.sup.result(String(p.id));
       case 'cancel': return this.sup.cancel(String(p.id));
       case 'apply': return this.sup.apply(String(p.id), p.check === true);
-      case 'pick': return this.sup.pick(role === 'agent' ? { ...(params as object), caller: 'automated' } as never : params as never);
+      case 'pick': {
+        const request = p as Methods['pick']['params'];
+        if (role === 'owner') return this.sup.pick(request);
+        const { named: _named, ...rest } = request;
+        return this.sup.pick({ ...rest, caller: 'automated' });
+      }
       case 'human_prompt': return this.sup.humanPrompt(String(p.session ?? ''), String(p.text ?? ''));
       case 'pressure': return this.sup.pressure();
       case 'resets': return resetLedger(this.needEngine().api.state.resets, p);

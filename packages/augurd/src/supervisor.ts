@@ -9,7 +9,7 @@ import { ACTIVITIES, DATA_TIERS, OUTPUT_MODES } from '@augur/core';
 import type { PolicyFile } from '@augur/core';
 import { BRIEF_RESULTS, GRADE_LABELS, STUDENT_RE, classifyDepth, classifyTask, decide as decideGrade, fitScores, grade as gradeText, gradeStats, gradeTier } from '@augur/decision';
 import type { BriefResult, DecisionBackend, GradeVerdictLabel } from '@augur/decision';
-import { BUDGET_WINDOW_MS, NAMED_PROMPT_WINDOW, PICK_WINDOW_MIN, TOOL_TIERS, account, agreement, attachmentKind, balanceReport, budgetStatus, calibrateRoutes, copilotSpend, checkLineage, routeSecretName, checkNamed, checkPick, evaluate, failureLine, isTerminal, learnedShares, learnedTilt, lookup, matchNamedModels, pressure, propose, rank, resolveBalance, surplusWindowStatus, trainingKey, usageFactors, schemaPrompt, validateRunOptions, validateSchemaAnswer } from '@augur/dispatch-protocol';
+import { BUDGET_WINDOW_MS, NAMED_PROMPT_WINDOW, PICK_WINDOW_MIN, TOOL_TIERS, account, agreement, attachmentKind, balanceReport, budgetStatus, calibrateRoutes, copilotSpend, checkLineage, routeSecretName, checkNamed, checkPick, evaluate, failureLine, isTerminal, learnedShares, learnedTilt, lookup, matchNamedModels, pressure, propose, rank, resolveBalance, resolveLabel, surplusWindowStatus, trainingKey, usageFactors, schemaPrompt, validateRunOptions, validateSchemaAnswer } from '@augur/dispatch-protocol';
 import type { Adapter, BalanceReport, BudgetStatus, Conversation, Depth, GradeAnswer, GradeParams, GradeReport, JobRecord, JobRequest, LaunchPlan, PickAnswer, PickParams, RateCard, Rejection, ResolvedAttachment, RouteCapabilities, RouteConfig, UsageSnapshot } from '@augur/dispatch-protocol';
 import { openaiApi } from './adapters/api.js';
 import { MAX_COMMAND_LINE, optNum, optStr } from './adapters/util.js';
@@ -556,9 +556,14 @@ export class Supervisor {
   async pick(req: PickParams): Promise<PickAnswer> {
     const policy = this.d.policy();
     if (!policy) return { error: 'policy.json was not found. Augur writes it when a rule is saved.' };
+    const role = req.role ? policy.roles?.[req.role] : undefined;
+    if (req.role && !role) return { error: `Unknown role ${req.role}.` };
+    const choice = typeof req.choice === 'string' ? resolveLabel(policy, req.choice) : null;
+    if (req.choice !== undefined && (req.named || role?.callerChooses !== true || !choice || !role.candidates.includes(choice))) {
+      return { error: 'Choose a candidate from a role that allows caller selection, or use a named pick.' };
+    }
     const declared = { activity: !!req.activity, dataTier: !!req.dataTier }, descriptions: Record<string, string> = {};
-    let activity = req.activity ?? (req.role ? policy.roles?.[req.role]?.activity : undefined), dataTier = req.dataTier, classified: unknown, fitError: string | undefined, weight = req.depth;
-    if (req.role && !policy.roles?.[req.role]) return { error: `Unknown role ${req.role}.` };
+    let activity = req.activity ?? role?.activity, dataTier = req.dataTier, classified: unknown, fitError: string | undefined, weight = req.depth;
     const fits = { ...(req.fits ?? {}) };
     const backend = this.d.decision;
     if (req.task && backend && (!activity || !dataTier)) {
@@ -572,7 +577,7 @@ export class Supervisor {
     if (!activity) return { error: req.task ? 'The task could not be classified. Pass the activity, or configure a decision backend.' : 'Give an activity and data tier, or a task description.' };
     dataTier ??= 'sensitive';
     if (!ACTIVITIES.includes(activity) || !DATA_TIERS.includes(dataTier)) return { error: 'Unknown activity or data tier.' };
-    const preview = req.preview === true || !!(req.role && policy.roles?.[req.role]?.callerChooses && !req.named);
+    const preview = req.preview === true || !!(role?.callerChooses && !req.named && !choice);
     const snippet = req.snippet === true ? { snippet: true as const } : {};
     const depth = weight ? { depth: weight } : {};
     const spent = this.spentPicks(req.session ?? null);
@@ -597,7 +602,7 @@ export class Supervisor {
     }
     const result = rank(policy, this.d.usage(), {
       activity, dataTier, caller: req.caller ?? 'interactive', ...(req.role ? { role: req.role } : {}), gateState: this.gateRead(), surplusState: this.surplusRead(), ...(req.named ? { named: req.named } : {}), ...depth, fits, proseSwitched: this.proseWas(), ...snippet,
-      spent, draw: !preview && req.best !== true, ...(req.best === true ? { best: true } : {}), ...(req.seed !== undefined ? { seed: req.seed } : {}),
+      spent, ...(choice ? { choice } : {}), draw: !preview && req.best !== true, ...(req.best === true ? { best: true } : {}), ...(req.seed !== undefined ? { seed: req.seed } : {}),
     }, new Date(this.now()));
     if (!preview && req.caller !== 'automated') this.gateKeep(result.gateState, result.surplus);
     const newId = randomBytes(6).toString('hex');

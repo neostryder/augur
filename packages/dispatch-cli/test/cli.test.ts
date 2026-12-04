@@ -82,6 +82,23 @@ async function boot(extra: Record<string, unknown> = {}) {
   return { e, run, pipe };
 }
 
+describe('pick', () => {
+  it('honors explicit owner naming and applies exclusions to role choices', async () => {
+    const { e, run } = await boot();
+    const path = join(e.home, 'policy.json'), policy = JSON.parse(readFileSync(path, 'utf8'));
+    const roles = { writer: { activity: 'write_code', candidates: ['test/fake'], callerChooses: true } };
+    writeFileSync(path, JSON.stringify({ ...policy, roles, balance: { exclude: ['test/fake'] } }));
+    const args = ['pick', '--activity', 'write_code', '--data', 'internal', '--json'];
+    const named = await run([...args, '--named', 'test/fake']);
+    expect(named.code).toBe(0);
+    expect(JSON.parse(named.out)).toMatchObject({ pick: 'test/fake' });
+    expect(e.store.picksSince(0)).toMatchObject([{ model: 'test/fake', named: 'test/fake' }]);
+    const choice = await run([...args, '--role', 'writer', '--model', 'test/fake']);
+    expect(choice.code).toBe(2);
+    expect(JSON.parse(choice.out)).toMatchObject({ pick: null });
+  });
+});
+
 describe('run attribution', () => {
   it('takes stamp flags over the four environment fallbacks and stores no other environment field', async () => {
     const { e, run } = await boot({ maxConcurrent: 1 });

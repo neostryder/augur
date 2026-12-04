@@ -18,6 +18,7 @@ export interface PickRequest {
   /** The model the person named for this task. It is the only way an ask-first model becomes a candidate. */
   named?: string;
   role?: string;
+  choice?: string;
   /** How well each model fits the task, 0 to 1, judged by the caller. A model with no figure counts as 0.5. */
   fits?: Record<string, number>;
   /** How much the task weighs: routine, everyday, deep, or core. Left out, the activity decides. */
@@ -229,9 +230,10 @@ export function rank(policy: PolicyFile, usage: UsageSnapshot | null, request: P
   }).sort((a, b) => b.score - a.score);
   const pool = applyOdds(ranking, rules.draw.tail);
   const top = ranking[0];
-  const named = req.named && ranking.some(r => r.model === req.named) ? req.named : null;
-  const canDraw = req.draw === true && req.best !== true && rules.draw.enabled && !role?.callerChooses && !named && !!top && top.score > 0 && pool.length > 0;
-  let pick = role?.callerChooses && !named ? null : named ?? top?.model ?? null;
+  const selection = role?.callerChooses ? req.choice ?? req.named : req.named;
+  const selected = selection && ranking.some(r => r.model === selection) ? selection : null;
+  const canDraw = req.draw === true && req.best !== true && rules.draw.enabled && !role?.callerChooses && !selected && !!top && top.score > 0 && pool.length > 0;
+  let pick = role?.callerChooses ? selected : selected ?? top?.model ?? null;
   let drawn = false, seed: string | null = null;
   if (canDraw) {
     // node:crypto is not visible to the browser packages that compile this file.
