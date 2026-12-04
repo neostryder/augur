@@ -152,6 +152,12 @@ describe('pick', () => {
     expect(r.text).toContain('needs role too');
     expect(calls).toEqual([]);
   });
+  it('sends a role choice separately from a named pick', async () => {
+    const calls: Calls[] = [];
+    await createTools(deps({ pick: { pick: 'codex/luna', activity: 'write_code', dataTier: 'internal', ranking: [], routes: {} } }, calls))
+      .pick({ activity: 'write_code', data_tier: 'internal', role: 'writer', model: 'codex/luna' });
+    expect(calls[0]).toEqual({ method: 'pick', params: { caller: 'interactive', activity: 'write_code', dataTier: 'internal', role: 'writer', choice: 'codex/luna', session: 'mcp-test' } });
+  });
   it('passes best_only and snippet, and prints each route odds', async () => {
     const calls: Calls[] = [];
     const r = await createTools(deps({ pick: { pick: 'codex/luna', activity: 'write_code', dataTier: 'internal', ranking: [{ model: 'codex/luna', score: 0.8, odds: 0.71 }], routes: {}, reason: 'codex/luna for deep write code.', seats: {} } }, calls))
