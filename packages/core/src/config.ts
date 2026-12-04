@@ -29,7 +29,13 @@ export function migrateConfig(value: unknown): AppConfig {
     const item = obj(row);
     if (typeof item.id !== 'string' || !known.has(item.id) || providers.some(provider => provider.id === item.id)) continue;
     const refreshSeconds = typeof item.refreshSeconds === 'number' && item.refreshSeconds >= MIN_REFRESH_SECONDS ? item.refreshSeconds : null;
-    providers.push({ id: item.id, enabled: item.enabled !== false, refreshSeconds, settings: Object.fromEntries(Object.entries(obj(item.settings)).filter(([, setting]) => typeof setting === 'string' || typeof setting === 'boolean')) });
+    const settings = Object.fromEntries(Object.entries(obj(item.settings)).flatMap(([key, setting]) => {
+      if (typeof setting === 'string' || typeof setting === 'boolean') return [[key, setting] as const];
+      if (key === 'resets' && Array.isArray(setting)) return [[key, JSON.stringify(setting)] as const];
+      if (['resets', 'resetMarginDays', 'resetLeadDays'].includes(key) && typeof setting === 'number') return [[key, String(setting)] as const];
+      return [];
+    }));
+    providers.push({ id: item.id, enabled: item.enabled !== false, refreshSeconds, settings });
   }
   // A provider added after the config was first saved starts off, so it never shows a missing-key error unasked.
   for (const provider of defaults.providers) if (!providers.some(row => row.id === provider.id)) providers.push({ ...provider, enabled: rows.length === 0 });

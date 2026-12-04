@@ -283,7 +283,7 @@ describe('spending a provider in full before the models that wait on it', () => 
     expect(only(['codex/luna', 'chatgpt/web'])).toBe(only(['codex/luna']));
   });
 
-  it('counts each limit reset in hand as another full weekly window for a provider that is paced', () => {
+  it('counts each restart reset in hand as another weekly window because it starts a new week', () => {
     const at = (resets: number) => pressure(policy(), { providers: { codex: fresh({ meters: [weekly(70, 0.8)], notes: { resets_available: resets } }) } }, now).codex as { headroom: number; why: string };
     expect(at(0).headroom).toBeCloseTo(0.375, 3);
     expect(at(1).headroom).toBe(1);
@@ -291,6 +291,21 @@ describe('spending a provider in full before the models that wait on it', () => 
     const spent = pressure(policy(), { providers: { codex: fresh({ meters: [weekly(99, 0.8)], notes: { resets_available: 1 } }) } }, now).codex;
     expect(spent).toMatchObject({ headroom: 0, spent: true, resets: 1 });
     expect(spent?.why).toMatch(/1 limit reset in hand/);
+  });
+
+  it('counts a Claude refill only in a reset week and caps its cover at one weekly window', () => {
+    const meter = weekly(70, 0.8, { id: 'weekly_all' });
+    const at = (notes: object, meters = [meter]) => pressure(policy(), { providers: { claude: fresh({ meters, notes }) } }, now).claude!;
+    const bare = at({});
+    expect(at({ resets_available: 3 })).toMatchObject({ headroom: bare.headroom, resets: 0, why: expect.stringContaining('refill resets add no room') });
+    for (const left of [0.95, 0.05]) {
+      const m = weekly(90, left, { id: 'weekly_all' });
+      const settings = { resetWeekUntil: m.resetsAt };
+      expect(at({ resets_available: 3, resetSettings: { ...settings, resets: '3' } }, [m])).toMatchObject({ headroom: 1, resets: 1, why: expect.stringContaining('manual reset week') });
+    }
+    expect(at({ resetGrants: [{ resetsLeft: 2, endsAt: meter.resetsAt }] })).toMatchObject({ headroom: 1, resets: 1, why: expect.stringContaining('automatic reset week') });
+    expect(at({ resets_available: 3, resetGrants: [{ resetsLeft: 3, endsAt: now.toISOString() }] })).toEqual(bare);
+    expect(at({ resets_available: 3 }, [weekly(99, 0.8)])).toMatchObject({ headroom: 0, spent: true, resets: 0 });
   });
 
   it('holds a model back while the model it waits on has usage, and ranks it once that one is spent', () => {

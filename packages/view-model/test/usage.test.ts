@@ -121,6 +121,23 @@ describe('usage', () => {
     expect(notesParts(jev)).toEqual([...notesSplit(jev).shown, ...notesSplit(jev).more].sort((a, b) => notesParts(jev).indexOf(a) - notesParts(jev).indexOf(b)));
   });
 
+  it('shows the window app hint, the first expiry, and the current reset week', () => {
+    const now = new Date(NOW);
+    const claude = provider('claude', [{ id: 'weekly_all', label: 'Weekly', usedPct: 70, windowKind: 'weekly', windowSeconds: 604800, resetsAt: '2026-10-09T12:00:00Z' }], {
+      notes: { resetsNeedWindow: true, resetGrants: [{ resetsLeft: 2, endsAt: '2026-10-24T18:00:00Z' }, { resetsLeft: 1, endsAt: now.toISOString() }] },
+    });
+    expect(notesSplit(claude, now).shown).toEqual([
+      expect.stringContaining('2 limit resets available, the first expires soon on'),
+      'Claude resets need the window app to read claude.ai. Use augur resets set to enter them meanwhile.',
+    ]);
+    claude.notes!.resetSettings = { web: true, resets: '2@2026-10-24', resetLeadDays: '2', resetWeekUntil: '2026-10-09T12:00:00Z' };
+    expect(notesParts(claude, now)).toEqual([
+      expect.stringContaining('2 limit resets available, the first ends'),
+      expect.stringContaining('Manual reset week until'),
+      expect.stringContaining('augur resets set'),
+    ]);
+  });
+
   it('words status, notes and errors', () => {
     expect(statusLabel(provider('a', [], { status: { indicator: 'minor', description: 'Slow' } }))).toEqual({ label: 'Degraded', severe: false, description: 'Slow' });
     expect(statusLabel(provider('a', [], { status: { indicator: 'none' } }))).toBeNull();

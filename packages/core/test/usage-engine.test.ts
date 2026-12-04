@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { callEngine, defaultConfig, detectResets, emptyPolicy, fieldPath, migrateConfig, newProvider, setField, UsageEngine } from '../src/index.js';
+import { callEngine, defaultConfig, detectResets, emptyPolicy, fieldPath, migrateConfig, newProvider, providerResetStatus, setField, UsageEngine } from '../src/index.js';
 import type { AppConfig, EngineKey, EngineShell, ProposedRule, ResetEvent, Snapshot } from '../src/index.js';
 
 function fakeShell(saved: AppConfig | null) {
@@ -43,6 +43,28 @@ let engine: UsageEngine | null = null;
 afterEach(() => { engine?.stop(); engine = null; vi.useRealTimers(); });
 
 describe('the usage engine', () => {
+  it('publishes reset settings to the live snapshot and usage export without another provider read', async () => {
+    const config = base(), now = new Date('2026-10-03T12:00:00Z'), end = '2026-10-09T12:00:00.000Z';
+    config.exportPath = 'usage.json';
+    config.providers.find(p => p.id === 'claude')!.enabled = true;
+    const f = fakeShell(config);
+    f.shell.host.now = () => now;
+    await f.shell.saveSnapshot({ schema: 1, generatedAt: now.toISOString(), providers: { claude: {
+      id: 'claude', name: 'Claude', ok: true, stale: false, fetchedAt: now.toISOString(), error: null, money: [],
+      meters: [{ id: 'weekly_all', label: 'Week', windowKind: 'weekly', usedPct: 65, resetsAt: end, windowSeconds: 604800 }],
+    } } });
+    engine = new UsageEngine(f.shell, { hosted: 'https://augur.example.com' });
+    await engine.start();
+    const next = structuredClone(engine.state.config);
+    next.providers.find(p => p.id === 'claude')!.settings = { resets: '1', resetWeekUntil: end };
+    await engine.saveConfig(next);
+    expect(f.saved()?.providers.find(p => p.id === 'claude')?.settings.resetWeekUntil).toBe(end);
+    const live = engine.state.snapshot?.providers.claude;
+    expect(providerResetStatus('claude', live, now)).toMatchObject({ resetsAvailable: 1, week: { kind: 'manual', endsAt: end } });
+    const exported = JSON.parse(f.exported.get('usage.json')!) as Snapshot;
+    expect(exported.providers.claude?.notes).toEqual(JSON.parse(JSON.stringify(live?.notes)));
+  });
+
   it('keeps Cogitator discoveries as offers even if an older configuration requests automatic imports', async () => {
     const config = base();
     config.providers.find(provider => provider.id === 'cogitator')!.enabled = true;

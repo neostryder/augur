@@ -18,6 +18,7 @@ import {
   allPlugins, appendHistoryRows, collectFor, detectProvider, dueFor, pendingCount, policyProviders, requiredSecrets, secretNames, syncProviderList, usageAlerts,
 } from './registry.js';
 import { detectResets, resetPattern, type ResetEvent } from './resets.js';
+import { resetSettings, withResetSettings } from './reset-weeks.js';
 import type { HistoryRow } from './history.js';
 import type { ClaudeStatus, ClaudeTarget, Shell, UpdateInfo } from './shell.js';
 import type { AppConfig, ProviderAdded, ProviderAddition, ProviderPlugin, Snapshot } from './types.js';
@@ -200,7 +201,7 @@ export class UsageEngine implements EngineApi {
     await this.importRulesOnce();
     await this.applyCatalogOnce();
     const [snapshot, history, alertState] = await Promise.all([this.shell.loadSnapshot(), this.shell.loadHistory() as Promise<HistoryRow[]>, this.shell.loadAlertState()]);
-    this.state.snapshot = snapshot;
+    this.state.snapshot = snapshot && withResetSettings(snapshot, this.config.providers);
     this.state.history = history;
     await this.loadResets();
     this.alertState = alertState;
@@ -283,7 +284,7 @@ export class UsageEngine implements EngineApi {
       const full = this.config;
       const run = only ? { ...full, providers: full.providers.map((p) => ({ ...p, enabled: p.enabled && only.includes(p.id) })) } : full;
       const got = await collectFor(this.shell.host, run, this.state.snapshot, force);
-      const snapshot = only ? { ...got, providers: { ...this.state.snapshot?.providers, ...got.providers } } : got;
+      const snapshot = withResetSettings(only ? { ...got, providers: { ...this.state.snapshot?.providers, ...got.providers } } : got, this.config.providers);
       this.recordResets(snapshot);
       this.state.snapshot = snapshot;
       this.state.history = appendHistoryRows(this.state.history, snapshot);
@@ -576,6 +577,10 @@ export class UsageEngine implements EngineApi {
     const gained = config.providers.some((p) => p.enabled && !enabledBefore.has(p.id));
     const exportMoved = (prev.exportPath ?? null) !== (config.exportPath ?? null);
     const shareChanged = (prev.sync?.shareKeys ?? false) !== (config.sync?.shareKeys ?? false);
+    const resetsChanged = config.providers.some(p => {
+      const before = prev.providers.find(row => row.id === p.id);
+      return before && JSON.stringify(resetSettings(before.settings)) !== JSON.stringify(resetSettings(p.settings));
+    });
     const rulesChanged = !!policy && (!prev.policy || policyDigest(prev.policy) !== policyDigest(policy) || JSON.stringify(prev.policy.stamps) !== JSON.stringify(policy.stamps));
     this.state.config = config;
     const updateChannelChanged = (prev.updateChannel ?? 'stable') !== (config.updateChannel ?? 'stable');
@@ -586,11 +591,15 @@ export class UsageEngine implements EngineApi {
       this.state.update.status = 'idle';
     }
     await this.persist();
+    if (resetsChanged && this.state.snapshot) {
+      this.state.snapshot = withResetSettings(this.state.snapshot, this.config.providers);
+      this.emit('snapshot');
+    }
     this.emit('config', 'policyError');
     if (customChanged) await this.refreshSecrets();
     if (rulesChanged && this.sync?.channel) { clearTimeout(this.rulesTimer); this.rulesTimer = setTimeout(() => void this.syncRules(true), RULES_EDIT_DELAY_MS); }
+    if (exportMoved || resetsChanged) await this.exportUsage();
     if (exportMoved) {
-      await this.exportUsage();
       // The installed mod reads the usage file from the path it was given, so it follows the change.
       if (this.state.claude?.code && config.exportPath) { await this.shell.claudeInstall?.('code', config.exportPath).catch(() => undefined); await this.loadClaude(false); }
     }

@@ -93,6 +93,14 @@ describe('Claude limit resets', () => {
     expect(out).toMatchObject({ resets_available: 1, resetsSignIn: true });
     expect(await notes(session({ signedIn: false, reason: 'challenge' }), { web: true })).toMatchObject({ resetsChallenge: true });
     expect((await notes(session('fail'), { web: true, resets: '1' })).resets_available).toBe(1);
-    expect((await notes(session(null), { web: true })).resets_available).toBeUndefined();
+    expect(await notes(session(null), { web: true, resets: '1' })).toMatchObject({ resets_available: 1, resetsNeedWindow: true });
+    expect((await notes(session('fail'), { web: true })).resetsNeedWindow).toBeUndefined();
+  });
+
+  it('expires manual grants like read grants and keeps the first expiry', async () => {
+    const input = [row({}), { count: 2, endsAt: '2026-10-10T00:00:00Z' }, row({ endsAt: now.toISOString() }), row({ paused: true })];
+    const settings = { web: true, resets: JSON.stringify(input) };
+    expect(await notes(session(null), settings)).toMatchObject({ resets_available: 3, resetsEndsAt: '2026-10-10T00:00:00.000Z', resetsNeedWindow: true });
+    expect((await notes(session({ signedIn: true, grants: [] }), settings)).resets_available).toBeUndefined();
   });
 });

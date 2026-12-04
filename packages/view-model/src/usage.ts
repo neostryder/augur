@@ -1,7 +1,7 @@
 // What the usage page says about each provider and meter, apart from how it is drawn.
 import type { AppConfig, HistoryRow, LayoutConfig, Meter, ProviderSnapshot, Snapshot } from '@augur/core';
 import { money, pace, when } from './format.js';
-import { OPENAI_USAGE_TEXT as OPENAI_TEXT, type UsageTotal } from '@augur/core';
+import { OPENAI_USAGE_TEXT as OPENAI_TEXT, providerResetStatus, RESET_DAY_MS, type UsageTotal } from '@augur/core';
 
 /** A meter with a window and a percentage, as opposed to a credit count. */
 export const windowed = (m: Meter): boolean => m.windowKind !== 'credits' && m.usedPct != null;
@@ -59,16 +59,20 @@ export function openaiDays(p: ProviderSnapshot): OpenaiDay[] {
 /** One extra fact, one sentence. `more` marks background (limits, rates, how a figure was made) that belongs in a tooltip. */
 export interface NotePart { text: string; more: boolean }
 
-function noteEntries(p: ProviderSnapshot): NotePart[] {
+function noteEntries(p: ProviderSnapshot, now = new Date()): NotePart[] {
   const n = (p.notes ?? {}) as Record<string, any>;
   const out: NotePart[] = [];
   const add = (text: string) => { out.push({ text, more: false }); };
   const more = (text: string) => { out.push({ text, more: true }); };
-  if (typeof n.resets_available === 'number' || typeof n.resetsAvailable === 'number') {
-    const k = n.resetsAvailable ?? n.resets_available;
-    const ends = typeof n.resetsEndsAt === 'string' ? new Date(n.resetsEndsAt).toLocaleDateString([], { month: 'short', day: 'numeric' }) : '';
-    add(`${k} limit reset${k === 1 ? '' : 's'} available${ends ? `, the first ends ${ends}` : ''}`);
+  const resets = providerResetStatus(p.id, p, now);
+  if (resets.resetsAvailable || (resets.kind === 'restart' && (n.resetsAvailable ?? n.resets_available) === 0)) {
+    const k = resets.resetsAvailable, expiry = resets.resetsEndsAt ? new Date(resets.resetsEndsAt) : null;
+    const ends = expiry?.toLocaleDateString([], { month: 'short', day: 'numeric' });
+    const soon = expiry && expiry.getTime() - now.getTime() <= resets.resetLeadDays * RESET_DAY_MS;
+    add(`${k} limit reset${k === 1 ? '' : 's'} available${ends ? `, the first ${soon ? 'expires soon on' : 'ends'} ${ends}` : ''}`);
   }
+  if (resets.week) add(`${resets.why} until ${when(resets.week.endsAt, Date.parse(resets.week.endsAt) - now.getTime())}`);
+  if (n.resetsNeedWindow && (!n.resetSettings || n.resetSettings.web === true)) add('Claude resets need the window app to read claude.ai. Use augur resets set to enter them meanwhile.');
   const ku = n.keyUsage ?? n.key_usage;
   if (ku) add(`This key: ${money(ku.day)} today, ${money(ku.week)} this week, ${money(ku.month)} this month`);
   const top = n.topEndpoints ?? n.top_endpoints;
@@ -103,13 +107,13 @@ function noteEntries(p: ProviderSnapshot): NotePart[] {
 }
 
 /** The extra facts some providers report (resets in hand, spend on this key, sign-in hints), one sentence each. */
-export function notesParts(p: ProviderSnapshot): string[] {
-  return noteEntries(p).map(n => n.text);
+export function notesParts(p: ProviderSnapshot, now?: Date): string[] {
+  return noteEntries(p, now).map(n => n.text);
 }
 
 /** The same facts split for a card: `shown` stays in view, `more` goes in a tooltip. */
-export function notesSplit(p: ProviderSnapshot): { shown: string[]; more: string[] } {
-  const all = noteEntries(p);
+export function notesSplit(p: ProviderSnapshot, now?: Date): { shown: string[]; more: string[] } {
+  const all = noteEntries(p, now);
   return { shown: all.filter(n => !n.more).map(n => n.text), more: all.filter(n => n.more).map(n => n.text) };
 }
 
@@ -117,7 +121,8 @@ export function usageRows(p: ProviderSnapshot, layout: LayoutConfig): { meters: 
   const hidden = layout.hiddenMeters[p.id] ?? [];
   const meters = p.meters.filter(m => !hidden.includes(m.id));
   const money = p.money.filter(row => row.amount != null && (layout.showHiddenRows === true || row.amount !== 0) && !hidden.includes('$' + row.id));
-  const notes = notesParts(p), { shown, more } = notesSplit(p);
+  const entries = noteEntries(p), notes = entries.map(n => n.text);
+  const shown = entries.filter(n => !n.more).map(n => n.text), more = entries.filter(n => n.more).map(n => n.text);
   return { meters, money, notes, shown, more, status: !meters.length && !money.length && !notes.length && !p.error && !statusLabel(p) ? USAGE_TEXT.noUsage : '' };
 }
 
