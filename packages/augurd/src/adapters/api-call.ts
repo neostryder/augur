@@ -24,6 +24,7 @@ if (!shape || !url || !model || (!keyEnv && !keyName)) { console.error('missing 
 if (mode === 'images' && (!resultDir || !['png', 'jpeg', 'webp'].includes(imageFormat))) { console.error('images needs --result-dir and an image format of png, jpeg or webp'); process.exit(64); }
 
 const fallbackKeyName = opt('--fallback-key-name'), share = args.includes('--share');
+const grantKind = share ? opt('--share-grant-kind') : undefined;
 const keySource = { ...(keyEnv ? { keyEnv } : {}), ...(keyName ? { keyName } : {}), ...(keyFile ? { keyFile } : {}), ...(fallbackKeyName ? { fallbackKeyName } : {}), fileOnly };
 const key = resolveApiKey(keySource);
 if (!key) { console.error(share ? 'The share device key is missing. Join the share again with --replace.' : missingKeyMessage(keySource)); process.exit(65); }
@@ -129,6 +130,20 @@ async function readCapped(res: Response, max: number): Promise<Buffer> {
 const abort = new AbortController();
 const timer = setTimeout(() => abort.abort(), timeoutS * 1000);
 const deadline = Date.now() + timeoutS * 1000;
+const obj = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null ? v as Record<string, unknown> : {});
+if (grantKind) {
+  const signal = AbortSignal.any([abort.signal, AbortSignal.timeout(8000)]);
+  const me: Record<string, unknown> = await fetch(`${base}/cogitator/share/me`, { headers, signal, redirect: 'manual' }).then(async response => {
+    if (response.ok) return obj(JSON.parse((await readCapped(response, MAX_RESPONSE_BYTES)).toString('utf8')));
+    await response.body?.cancel();
+    return {};
+  }).catch(() => ({}));
+  const grant = Array.isArray(me.grants) ? me.grants.map(obj).find(row => row.id === model && row.kind === grantKind) : undefined;
+  const status = Array.isArray(me.status) ? me.status.map(obj).find(row => row.id === model && (row.kind === undefined || row.kind === grantKind)) : obj(obj(me.status)[model]);
+  if (grant && (grant.state ?? obj(grant.status).state ?? status?.state) === 'unavailable') {
+    console.error('The share grant is unavailable.'); process.exit(76);
+  }
+}
 // Cogitator answers 503 `preempted` when a person's request needed the room, and the model it was using is not reloaded until the next request.
 // That is not a failure of the route: wait the Retry-After seconds (20 when it names none) and ask again, a few times, within the job's time limit.
 const PREEMPT_TRIES = 3, PREEMPT_WAIT_S = 20, PREEMPT_WAIT_MAX_S = 120;
@@ -145,11 +160,16 @@ const lostConnection = (e: unknown): boolean => {
 };
 let res!: Response, bytes: Buffer, text = '', preemptTries = 0, netTries = 0;
 for (;;) {
+  let status: number | undefined;
   // A redirect is never followed: the key rides in a header that a cross-origin redirect would carry to the new host.
-  try { res = await fetch(endpoint, { method: 'POST', headers, body, signal: abort.signal, redirect: 'manual' }); bytes = await readCapped(res, MAX_RESPONSE_BYTES); text = mode === 'speak' && res.ok ? '' : bytes.toString('utf8'); }
+  try { res = await fetch(endpoint, { method: 'POST', headers, body, signal: abort.signal, redirect: 'manual' }); status = res.status; bytes = await readCapped(res, MAX_RESPONSE_BYTES); text = mode === 'speak' && res.ok ? '' : bytes.toString('utf8'); }
   catch (e) {
     const err = e as Error & { cause?: { code?: string } }, message = redact(`${err.message}${err.cause?.code ? ` (${err.cause.code})` : ''}`);
-    if (share) { console.error('The share endpoint is unreachable.'); process.exit(71); }
+    if (share) {
+      if (status !== undefined && status >= 300) { text = ''; bytes = Buffer.alloc(0); break; }
+      if (err.message === 'response too large') { console.error('The share response was too large.'); process.exit(71); }
+      console.error('The share endpoint is unreachable.'); process.exit(73);
+    }
     if (!lostConnection(e)) { console.error(`request failed: ${message}`); process.exit(66); }
     netTries++;
     const pause = Math.min(NET_WAIT_MAX_S, 2 ** netTries);
@@ -157,11 +177,11 @@ for (;;) {
     await new Promise(done => setTimeout(done, pause * 1000));
     continue;
   }
-  if (!preempted(res, text)) break;
+  if (grantKind || !preempted(res, text)) break;
   const wait = waitS(res);
   preemptTries++;
   if (preemptTries >= PREEMPT_TRIES || Date.now() + wait * 1000 >= deadline) {
-    if (share) { console.error("The owner's machines are busy."); process.exit(71); }
+    if (share) { console.error("The owner's machines are busy."); process.exit(74); }
     console.error(`preempted: the gateway gave the model to another request and asked for a retry elsewhere. ${mode === 'images' ? '' : redact(text).slice(0, 200)}`);
     process.exit(69);
   }
@@ -173,18 +193,19 @@ if (res.status >= 300 && res.status < 400) { console.error(`HTTP ${res.status}: 
 if (share && !res.ok) {
   let code: unknown;
   try { const body = JSON.parse(text); code = body.error?.code ?? body.code; } catch { /* Access can return HTML. */ }
-  if (res.status === 403 && code === 'model_not_shared') {
+  if (code === 'model_not_shared') {
     const want = redact(model);
     const argument = /^[A-Za-z0-9_@.:/-]+$/.test(want) ? want : "'" + want.replaceAll("'", "'\\''") + "'";
     console.error(`The model is not granted. Run augur share request ${argument} to ask for it.`);
     process.exit(72);
   }
+  if (code === 'gate_closed') { console.error('The share gate is closed.'); process.exit(75); }
   const message = code === 'share_paused' ? 'The share is paused.'
     : res.status === 401 || res.status === 403 ? 'This share device was revoked or its credentials were refused.'
     : res.status === 429 || res.status === 503 ? "The owner's machines are busy."
     : 'The share endpoint could not serve this request.';
   console.error(message);
-  process.exit(71);
+  process.exit(code !== 'device_revoked' && code !== 'bad_request' && res.status >= 500 ? 74 : 71);
 }
 if (!res.ok) { console.error(`HTTP ${res.status}: ${mode === 'images' ? 'the image request failed' : redact(text).slice(0, 300)}`); process.exit(2); }
 
@@ -192,7 +213,6 @@ interface Json { [k: string]: unknown }
 let data: Json;
 try { data = mode === 'speak' ? {} : JSON.parse(text) as Json; } catch { console.error('the response was not JSON'); process.exit(67); }
 const num = (v: unknown): number => typeof v === 'number' && Number.isFinite(v) ? v : 0;
-const obj = (v: unknown): Json => (typeof v === 'object' && v !== null ? v as Json : {});
 
 let answer = '';
 let usage: Json | null = null;

@@ -1337,7 +1337,8 @@ export class Supervisor {
 
   /** Submits the original request on the next fallback route when the failure can be retried. The failed job keeps its state. */
   private retryFailed(rec: JobRecord, res: RunnerResult, failure: string | undefined, answer: string | null, stderrTail: string): void {
-    if (this.d.config.runner.failover !== 'on') return;
+    const route = this.d.routes()?.[rec.route], share = route?.share;
+    if (!share && this.d.config.runner.failover !== 'on') return;
     const held = this.submitted.get(rec.id);
     if (!held) return;
     // A conversation is bound to its route, so a failed turn is not retried on a fallback.
@@ -1345,9 +1346,10 @@ export class Supervisor {
     const done = this.d.store.get(rec.id);
     if (!done || (done.state !== 'failed' && done.state !== 'killed')) return;
     if (held.req.failover === false || held.hops.length >= MAX_HOPS) return;
-    const fallbacks = this.d.routes()?.[rec.route]?.fallback;
+    const fallbacks = share?.fallback ? [share.fallback] : route?.fallback;
     if (!fallbacks?.length) return;
-    const verdict = classifyFailure({
+    const code = done.failureCode ?? '';
+    const verdict = share ? { retry: ['share_unreachable', 'share_server_error', 'gate_closed', 'share_unavailable'].includes(code), why: code } : classifyFailure({
       ...(res.spawnError ? { spawnError: res.spawnError } : {}), killedBy: res.killedBy, exitCode: res.exitCode,
       ...(failure ? { failure } : {}), stderrTail, tools: rec.tools, answer, changed: (done.patch?.files ?? 0) > 0,
     });
@@ -1355,8 +1357,13 @@ export class Supervisor {
     if (verdict.why === 'provider limit' && isUsageLimit(`${failure ?? ''}\n${stderrTail}`)) this.holdRoute(rec, failure ?? stderrTail);
     for (const next of fallbacks) {
       if (next === rec.route || held.hops.includes(next)) continue;
-      const submitted = this.submitTo({ ...held.req, route: next }, { req: held.req, hops: [...held.hops, next] });
-      if ('rejected' in submitted) continue;
+      // A named claim for the share route cannot clear the destination's pick check.
+      const request = { ...held.req, route: next, ...(share ? { named: false } : {}) };
+      const submitted = this.submitTo(request, { req: share ? request : held.req, hops: [...held.hops, next] });
+      if ('rejected' in submitted) {
+        if (share) this.d.store.event(rec.id, 'failover_refused', `${next}: ${submitted.rejected.code}`, this.now());
+        continue;
+      }
       this.d.store.linkRetry(rec.id, submitted.id);
       const at = this.now();
       this.d.store.event(rec.id, 'failover_retry', `${rec.route} to ${next}: ${verdict.why}, as ${submitted.id}`, at);

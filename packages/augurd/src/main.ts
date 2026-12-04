@@ -126,6 +126,7 @@ export async function startService(opts: ServiceOptions = {}) {
     try {
       const changes = await share.sync(keyName);
       if (changes?.removed.length) log('Cogitator share removed routes: ' + changes.removed.join(', '));
+      for (const { source, route } of changes?.droppedFallbacks ?? []) log(`Cleared fallback for ${source}: ${route} is no longer a route.`);
     } catch { log('Cogitator share sync failed. Run augur share sync for details.'); }
   };
   await syncShare();

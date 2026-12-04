@@ -292,7 +292,7 @@ Reading a provider's usage and running its models are separate. A provider added
 
 ### Cogitator Share
 
-Use `augur share join <code>` to add a remote Cogitator Share provider and its granted routes. The provider and its route ownership markers live in `dispatch/routes.json`. The device key and any Cloudflare Access credentials live in the system key store. [Cogitator shares](sharing.md) lists the commands and describes how grant sync works.
+Use `augur share join <code>` to add a remote Cogitator Share provider and its granted routes. The provider, its route ownership markers, and the fallback set by `augur share fallback` live in `dispatch/routes.json`. The device key and any Cloudflare Access credentials live in the system key store. [Cogitator shares](sharing.md) lists the commands and describes how grant sync works.
 
 ### A provider of a standard shape
 

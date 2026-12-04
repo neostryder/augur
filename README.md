@@ -299,7 +299,7 @@ Copy and suggest each make a single undo step. Copy skips levels missing from th
 
 ### Cogitator shares
 
-Run `augur share join <code>` to use a Cogitator share from your own machine. Augur saves the credentials in the system key store and adds routes for the grants. Use `augur share status` to see what is serving and `augur share sync` to refresh the routes. The owner's machines process the prompts. [Cogitator shares](docs/sharing.md) lists the commands and shows how to run a job.
+Run `augur share join <code>` to use a Cogitator share from your own machine. Augur saves the credentials in the system key store and adds routes for the grants. Use `augur share status` to see what is serving and view usage counts, `augur share sync` to refresh the routes, and `augur share fallback <role-or-route> <route>` to set a fallback. The owner's machines process prompts sent to the share. The `augur_share` MCP tool shows status, syncs grants, and handles grant requests. [Cogitator shares](docs/sharing.md) lists the commands and shows how to run a job.
 
 ### Who classifies tasks
 
