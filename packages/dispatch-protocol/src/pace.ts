@@ -1,5 +1,6 @@
 // Live usage weighed as pace: how fast each provider is burning its windows, and how scarce usage is across providers. Pure.
 import type { FleetReading, PolicyFile, ResolvedModel, ResetPattern } from '@augur/core';
+import { providerResetStatus, type ResetReading } from '@augur/core';
 
 /** The part of usage.json the rules read. */
 export interface UsageMeter {
@@ -12,14 +13,14 @@ export interface UsageMeter {
   active?: boolean;
 }
 export interface UsageProvider {
+  id?: string;
   meters?: UsageMeter[];
   money?: Array<{ id: string; amount: number; currency?: string }>;
   stale?: boolean;
   fetchedAt?: string | null;
   /** How often the provider is read, in seconds. A provider read less often than `PACE.ignoreMin` keeps its figures longer. */
   refreshSeconds?: number | null;
-  /** Limit resets in hand are read from `resets_available`, the count a provider such as Codex reports. */
-  notes?: { reset_pattern?: ResetPattern; resets_available?: number | null; /** The Cogitator provider's reading of its machines and roles. */ fleet?: FleetReading };
+  notes?: NonNullable<ResetReading['notes']> & { reset_pattern?: ResetPattern; fleet?: FleetReading };
   /** The error of the last read that failed. Figures from before it are kept and marked stale. */
   error?: string | null;
   /** The provider's public status page. */
@@ -63,7 +64,7 @@ export const BOOST = {
 
 export const COST_EXPONENT: Record<string, number> = { free: 0, very_cheap: 0.1, cheap: 0.2, moderate: 0.6, high: 1, very_high: 1.5, expensive: 1 };
 
-/** `spent` means a window is at its deny threshold. `down` means the provider's status page reports a major or critical outage. `resets` is how many limit resets the provider says are in hand. */
+/** `spent` means a window is at its deny threshold. `down` means a major or critical outage. `resets` counts the limit resets that apply now. */
 export interface Headroom { headroom: number; why: string; metered: boolean; spent?: boolean; down?: boolean; resets?: number; sharedWith?: string }
 
 /** Providers whose usage is the same allowance as another provider's, so they read that provider's meters. OpenAI counts a chatgpt.com message and a Codex task against one weekly window. */
@@ -86,22 +87,23 @@ export function ageMinutes(p: UsageProvider | undefined, now: Date): number {
 
 const pct = (n: number) => `${n.toFixed(0)}%`;
 
-export const resetsInHand = (usage: UsageProvider | undefined): number => {
-  const n = usage?.notes?.resets_available;
-  return typeof n === 'number' && Number.isFinite(n) && n > 0 ? Math.floor(n) : 0;
-};
+export const resetsInHand = (usage: UsageProvider | undefined, now = new Date()): number =>
+  providerResetStatus(usage?.id ?? '', usage, now).resetsAvailable;
 export const providerDown = (usage: UsageProvider | undefined): boolean => usage?.status?.indicator === 'major' || usage?.status?.indicator === 'critical';
 
 /**
  * One provider's headroom (0 to 1) and the meter that set it.
  * A provider that other models wait on is spent in full (`drain`): pace does not reduce its headroom, and it reaches 0 only when a window is at its deny threshold.
- * Otherwise each limit reset in hand counts as one more full weekly window of room, so a provider ahead of pace with a reset to spare is not held back.
+ * A restart adds a weekly window. A refill adds one weekly window during a reset week.
  */
-export function providerHeadroom(usage: UsageProvider | undefined, th: { denyPct: number; minBalance: number | null }, now: Date, drain = false): Headroom {
+export function providerHeadroom(usage: UsageProvider | undefined, th: { denyPct: number; minBalance: number | null }, now: Date, drain = false, provider = usage?.id ?? ''): Headroom {
   if (!usage) return { headroom: 1, why: 'no Augur data', metered: false };
-  const resets = resetsInHand(usage), extra: Partial<Headroom> = { ...(resets ? { resets } : {}), ...(providerDown(usage) ? { down: true } : {}) };
+  const status = providerResetStatus(provider, usage, now);
+  const refill = status.kind === 'refill', resets = refill ? Number(status.week !== null) : status.resetsAvailable;
+  const resetWhy = refill && status.resetsAvailable ? `, ${status.why.toLowerCase()}${status.week ? '' : ', refill resets add no room'}` : '';
+  const extra: Partial<Headroom> = { ...(resets || resetWhy ? { resets } : {}), ...(providerDown(usage) ? { down: true } : {}) };
   const age = ageMinutes(usage, now);
-  if (age > freshLimits(usage).ignoreMin) return { headroom: 1, why: `figures ${Math.floor(age)} min old, not weighed`, metered: true, ...extra };
+  if (age > freshLimits(usage).ignoreMin) return { headroom: 1, why: `figures ${Math.floor(age)} min old, not weighed${resetWhy}`, metered: true, ...extra };
   let best: Headroom = { headroom: 1, why: drain ? 'to be spent in full before the models that wait on it' : 'plenty left', metered: true, ...extra };
   const meters = (usage.meters ?? []).filter(isWindowMeter);
   for (const m of meters) {
@@ -126,7 +128,7 @@ export function providerHeadroom(usage: UsageProvider | undefined, th: { denyPct
       best = { headroom: Math.round(h * 1000) / 1000, why: `balance $${balance.toFixed(2)}`, metered: true, ...(h === 0 ? { spent: true } : {}), ...extra };
     }
   }
-  return best;
+  return resetWhy ? { ...best, why: best.why + resetWhy } : best;
 }
 
 /** Which provider each route label belongs to. */
@@ -153,7 +155,7 @@ export function pressure(policy: PolicyFile, usage: UsageSnapshot | null, now = 
   for (const [id, p] of Object.entries(policy.providers)) {
     if (!Object.keys(p.models).length) continue;
     const from = SHARED_METER[id], borrowed = from && policy.providers[from] && usage.providers[from] ? from : undefined;
-    const h = providerHeadroom(usage.providers[borrowed ?? id], { denyPct: p.thresholds.denyPct, minBalance: p.thresholds.minBalance }, now, drain.has(id));
+    const h = providerHeadroom(usage.providers[borrowed ?? id], { denyPct: p.thresholds.denyPct, minBalance: p.thresholds.minBalance }, now, drain.has(id), borrowed ?? id);
     out[id] = borrowed ? { ...h, why: `shared with ${policy.providers[borrowed]!.name}: ${h.why}`, sharedWith: borrowed } : h;
   }
   return out;
