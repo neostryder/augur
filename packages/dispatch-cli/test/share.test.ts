@@ -35,7 +35,7 @@ async function boot() {
   const run = async (argv: string[], stdoutTty = false) => {
     let out = '', err = '';
     const code = await main(argv, { out: chunk => { out += chunk; }, err: chunk => { err += chunk; }, stdin: () => '',
-      env: { AUGURD_DATA: env.dir, AUGURD_PIPE: pipe, TERM: 'xterm' }, cwd: env.root, stdoutTty });
+      env: { AUGURD_DATA: env.dir, AUGURD_PIPE: pipe, AUGUR_SESSION: 'share-test', TERM: 'xterm' }, cwd: env.root, stdoutTty });
     return { code, out, err };
   };
   const share = (args: string[], tty = false) => run(['share', ...args], tty);
@@ -125,10 +125,98 @@ it('prints status for a terminal, a pipe, and JSON, and shows grant requests', a
   expect(plain.out).not.toContain('\x1b');
   const json = await t.share(['status', '--json'], true);
   expect(JSON.parse(json.out).grants).toMatchObject([{ id: 'chat', state: 'busy', serving: 'backup', detail: 'Primary is busy.' }]);
+  expect(JSON.parse(json.out).grants[0]).not.toHaveProperty('usage');
   expect((await t.share(['request', 'transcribe', '--note', 'For recordings'])).out).toContain('transcribe | pending | For recordings');
   t.fake.state.requests[0]!.state = 'approved';
   t.fake.state.requests[0]!.ownerNote = 'Granted';
   expect((await t.share(['requests'])).out).toContain('transcribe | approved | Granted');
+});
+
+it.each([{ usage: { chat: { day: 0, week: 7 } } }, { usage: [{ id: 'chat', day: 0, week: 7 }] }])('prints usage receipts in text and JSON for $usage', async ({ usage }) => {
+  const t = await boot();
+  expect((await t.joinShare()).code).toBe(EXIT_CODES.completed);
+  t.fake.state.usage = usage;
+  expect((await t.share(['status'])).out).toContain('0 in 24 hours, 7 in 7 days');
+  expect(JSON.parse((await t.share(['status', '--json'])).out).grants).toMatchObject([{ id: 'chat', usage: { day: 0, week: 7 } }]);
+});
+
+it('installs mixed role and model grants from the effective list', async () => {
+  const t = await boot();
+  t.fake.state.grants = [{ id: 'vendor/voice', kind: 'model', class: 'normal' }, { id: 'embeddings', kind: 'role', class: 'low' }, { id: 'chat', kind: 'role', class: 'normal' }];
+  t.fake.state.models = [{ id: 'vendor/voice', endpoint: '/v1/audio/speech' }];
+  expect((await t.joinShare()).code).toBe(EXIT_CODES.completed);
+  expect(t.routes()).toMatchObject({
+    'vendor/voice': { sharePriority: 'normal', options: { mode: 'speak' } },
+    'cogitator-share-embeddings': { sharePriority: 'low', options: { mode: 'embeddings' } },
+    'cogitator-share-chat': { sharePriority: 'normal', options: { mode: 'chat' } },
+  });
+});
+
+it('sets and clears a fallback, preserves it on sync, and reports a removed destination', async () => {
+  const t = await boot(), route = 'cogitator-share-chat';
+  t.fake.state.grants.push({ id: 'vendor/exact', kind: 'model', class: 'low' });
+  t.fake.state.models.push({ id: 'vendor/exact', endpoint: '/v1/chat/completions' });
+  expect((await t.joinShare()).code).toBe(EXIT_CODES.completed);
+  expect((await t.share(['fallback', 'chat', 'missing'])).code).toBe(EXIT_CODES.failed);
+  expect((await t.share(['fallback', 'text', route])).code).toBe(EXIT_CODES.failed);
+  expect((await t.share(['fallback', 'chat', route])).code).toBe(EXIT_CODES.failed);
+  expect((await t.share(['fallback', 'chat', 'vendor/exact'])).out).toContain('vendor/exact');
+  expect((await t.share(['sync'])).code).toBe(EXIT_CODES.completed);
+  expect(t.routes()[route]).toMatchObject({ shareFallback: 'vendor/exact' });
+  expect((await t.share(['fallback', route, '--clear'])).code).toBe(EXIT_CODES.completed);
+  expect(t.routes()[route]).not.toHaveProperty('shareFallback');
+  expect((await t.share(['fallback', route, 'vendor/exact'])).code).toBe(EXIT_CODES.completed);
+  t.fake.state.grants = t.fake.state.grants.filter(grant => grant.kind === 'role');
+  expect((await t.share(['sync'])).out).toContain('Cleared fallback for cogitator-share-chat: vendor/exact is no longer a route.');
+  expect(t.routes()[route]).not.toHaveProperty('shareFallback');
+});
+
+it.each([
+  ['unreachable', 'share_unreachable'], ['server error', 'share_server_error'], ['gate closed', 'gate_closed'], ['unavailable', 'share_unavailable'],
+  ['bad request', undefined], ['model not shared', 'model_not_shared'], ['revoked', undefined],
+  ['data tier refused', 'share_server_error'], ['pick refused', 'share_server_error'], ['failover disabled for run', 'share_server_error'],
+])('handles a share job with %s', async (failure, code) => {
+  const t = await boot(), route = 'cogitator-share-chat';
+  expect((await t.joinShare()).code).toBe(EXIT_CODES.completed);
+  t.useTestKeyReader();
+  const fallback = failure === 'data tier refused' ? 'pub' : 'fake';
+  expect((await t.share(['fallback', route, fallback])).code).toBe(EXIT_CODES.completed);
+  const activity = fallback === 'pub' ? 'write_code' : 'research';
+  if (failure !== 'pick refused') t.env.store.addPick({ at: Date.now(), session: 'share-test', model: 'test/' + (fallback === 'pub' ? 'public' : fallback), activity, dataTier: 'internal', named: null, cleared: [] });
+  if (failure === 'unreachable') await t.fake.close();
+  else if (failure === 'unavailable') t.fake.state.grants[0]!.state = 'unavailable';
+  else if (failure === 'gate closed') t.fake.state.jobError = { status: 403, code: 'gate_closed' };
+  else if (failure === 'bad request') t.fake.state.jobError = { status: 400 };
+  else if (failure === 'model not shared') t.fake.state.grants = [];
+  else if (failure === 'revoked') t.fake.state.revoked = true;
+  else t.fake.state.jobError = { status: 502 };
+  const flags = failure === 'failover disabled for run' ? ['--no-failover'] : [];
+  const result = await t.run(['run', route, '--named', '--activity', activity, '--data', 'internal', '--prompt', 'Fixture prompt', '--wait', '--json', ...flags]);
+  const retries = ['unreachable', 'server error', 'gate closed', 'unavailable'].includes(failure);
+  expect(result.code, result.err || result.out).toBe(retries ? EXIT_CODES.completed : EXIT_CODES.failed);
+  const { job, answer, chain } = JSON.parse(result.out);
+  expect(job.route).toBe(retries ? fallback : route);
+  if (retries) {
+    expect(answer).toBe('final message');
+    expect(t.env.store.get(chain[0])?.failureCode).toBe(code);
+  } else {
+    expect(job.failureCode).toBe(code);
+    expect(chain).toBeUndefined();
+    const refused = failure === 'data tier refused' ? 'data_tier_too_high' : failure === 'pick refused' ? 'not_picked' : null;
+    if (refused) expect(t.env.store.events(job.id)).toContainEqual(expect.objectContaining({ kind: 'failover_refused', detail: `${fallback}: ${refused}` }));
+  }
+  if (failure === 'unavailable') expect(t.fake.state.calls).toHaveLength(0);
+});
+
+it('limits share calls on the agent token to status, sync, and requests', async () => {
+  const t = await boot(), agent = { ...t.opts, role: 'agent' as const };
+  expect((await t.joinShare()).code).toBe(EXIT_CODES.completed);
+  for (const action of ['status', 'sync', 'requests'] as const) expect(await call('share', { action }, agent)).toHaveProperty('action', action);
+  expect(await call('share', { action: 'request', want: 'transcribe', note: 'Recordings' }, agent)).toMatchObject({ requests: [{ want: 'transcribe', state: 'pending' }] });
+  for (const params of [{ action: 'join', code: t.fake.invite() }, { action: 'leave' }, { action: 'fallback', source: 'chat', route: 'text' }]) {
+    await expect(call('share', params as never, agent)).rejects.toThrow("owner's terminal");
+  }
+  expect(t.fake.state.deletes).toBe(0);
 });
 
 it('reports paused, revoked, and unreachable shares in plain words', async () => {

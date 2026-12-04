@@ -28,7 +28,7 @@ export interface RouteConfig {
   /** Route may dispatch further jobs. Off unless set. */
   delegation?: boolean;
   /** The device key stays the same when a grant changes. */
-  share?: { keyName: string; priority: 'low' | 'normal' };
+  share?: { keyName: string; priority: 'low' | 'normal'; fallback?: string };
   notes?: string;
   /** A ceiling on what the route may use in a rolling period. A submit past it is refused. Every job in the period counts toward a job limit, and a dollar limit counts the jobs whose cost is known. */
   budget?: RouteBudget;

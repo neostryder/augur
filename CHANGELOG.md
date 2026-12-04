@@ -6,6 +6,7 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ### Added
 
+- [Visible] [Providers] Cogitator shares show 24-hour and 7-day usage counts per grant, support fallback routes when the share cannot serve a job, and expose status, sync, and grant requests through `augur_share`.
 - [Visible] [Providers] `codex-exec` routes can request a service tier on first and resumed turns with `serviceTier` and set its last local calendar date with `serviceTierUntil`.
 - [Visible] [Providers] `augur resets` shows unused grants and expiry dates, and its set, week, and margin commands update reset settings. The `augur_reset_plan` tool offers the same actions. The reset ledger remains available through `augur resets history`.
 

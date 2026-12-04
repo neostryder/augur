@@ -97,7 +97,8 @@ export function shareRoute(registry: Raw, name: string, raw: Raw): Pick<RouteCon
   const options = obj(raw.options), names = secretNames(p);
   if (!target(options.model) || !isMode(options.mode) || (name !== options.model && name !== PROVIDER + '-' + options.model)) return null;
   return {
-    share: { keyName: names.key, priority: raw.sharePriority === 'normal' ? 'normal' : 'low' },
+    share: { keyName: names.key, priority: raw.sharePriority === 'normal' ? 'normal' : 'low',
+      ...(target(raw.shareFallback) && raw.shareFallback !== name ? { fallback: raw.shareFallback } : {}) },
     options: { baseUrl: p.url + '/v1', model: options.model, mode: options.mode, keySource: 'store', requestClass: 'cogitator',
       ...(p.access ? { accessClientIdKey: names.id, accessClientSecretKey: names.secret } : {}) },
   };
@@ -150,14 +151,18 @@ export function withSharePolicy(policy: PolicyFile | null, routes: Record<string
 
 function grantRows(me: Raw, clean: (v: unknown, max?: number) => string): ShareStatus[] {
   if (!Array.isArray(me.grants)) throw new Error('The share endpoint returned an invalid grants list.');
+  const usage = Array.isArray(me.usage) ? new Map(rows(me.usage).map(row => [row.id, row])) : null;
+  const count = (value: unknown): value is number => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
   return rows(me.grants).map(row => {
     if (!target(row.id) || clean(row.id, 256) !== row.id || (row.kind !== 'role' && row.kind !== 'model') || (row.class !== 'low' && row.class !== 'normal')) throw new Error('The share endpoint returned an invalid grant.');
     const status = rows(me.status).find(s => s.id === row.id && (s.kind === undefined || s.kind === row.kind)) ?? obj(obj(me.status)[row.id]);
     const state = row.state ?? obj(row.status).state ?? status.state, serving = row.serving ?? obj(row.status).serving ?? status.serving;
+    const { day, week } = usage?.get(row.id) ?? obj(obj(me.usage)[row.id]);
     return { id: row.id, kind: row.kind, class: row.class,
       state: state === 'ready' || state === 'loading' || state === 'busy' ? state : 'unavailable',
       serving: serving === 'primary' || serving === 'backup' ? serving : null,
       detail: clean(row.detail ?? obj(row.status).detail ?? status.detail, 240),
+      ...(count(day) && count(week) ? { usage: { day, week } } : {}),
     };
   });
 }
@@ -209,6 +214,7 @@ export class CogitatorShare {
       if (!current) throw new Error('Join a Cogitator share with augur share join first.');
       if (input.action === 'leave') return { action: 'leave', ...await this.leave(current) };
       if (current.revoked) throw new Error(REVOKED);
+      if (input.action === 'fallback') return this.fallback(current, input);
       const keys = await this.keys(current);
       if (input.action === 'sync') {
         const changes = this.install(current, current, await this.snapshot(current, keys));
@@ -218,6 +224,25 @@ export class CogitatorShare {
       if (input.action === 'request' || input.action === 'requests') return { action: input.action, requests: await this.requests(current, keys, input) };
       throw new Error('Unknown share command.');
     });
+  }
+
+  private fallback(p: ShareProvider, input: Extract<ShareCommand, { action: 'fallback' }>): ShareResult {
+    if (!target(input.source) || (input.route !== null && !target(input.route))) throw new Error('Give a share role or route and a fallback route, or pass --clear.');
+    const route = input.route;
+    let source = input.source;
+    this.registry.update(value => {
+      const raw = parseRegistry(value), routes = obj(raw.routes);
+      if (readProvider(raw)?.id !== p.id) throw new Error('The share changed while it was being read. Try again.');
+      if (!owns(routes[source], p)) source = PROVIDER + '-' + source;
+      if (!owns(routes[source], p)) throw new Error('The source must be a share route.');
+      if (route === source || (route !== null && !Object.hasOwn(routes, route))) throw new Error('The fallback must be a different route in routes.json.');
+      const owned = obj(routes[source]);
+      if (route === null) delete owned.shareFallback;
+      else owned.shareFallback = route;
+      const changed = JSON.stringify(raw, null, 2) + '\n';
+      return changed === value ? null : changed;
+    });
+    return { action: 'fallback', source, route };
   }
 
   private async send(url: string, path: string, method: 'GET' | 'POST' | 'DELETE', keys?: Secrets, body?: Raw): Promise<unknown> {
@@ -314,11 +339,18 @@ export class CogitatorShare {
         Object.defineProperty(routes, name, { enumerable: true, configurable: true, writable: true, value: {
           model: PROVIDER + '/' + name, adapter: 'openai-api', shareOwner: next.id, sharePriority: grant.class,
           options: { baseUrl: next.url + '/v1', model: grant.id, mode, keySource: 'store' },
+          ...(next.id === previous?.id && was.has(name) && target(old.shareFallback) ? { shareFallback: old.shareFallback } : {}),
         } });
         used.push(name);
         if (!was.has(name)) changes.added.push(name);
       }
       for (const name of remaining) { delete routes[name]; changes.removed.push(name); }
+      for (const source of used) {
+        const owned = obj(routes[source]), route = owned.shareFallback;
+        if (typeof route !== 'string' || Object.hasOwn(routes, route)) continue;
+        delete owned.shareFallback;
+        (changes.droppedFallbacks ??= []).push({ source, route });
+      }
       raw.routes = routes;
       if (next) raw.cogitatorShare = next;
       else delete raw.cogitatorShare;

@@ -8,6 +8,7 @@ import { optNum, optStr } from './util.js';
 
 const SCRIPT = scriptPath(import.meta.url, 'api-call');
 const CAPS: AdapterCapabilities = { permissionRequests: false, sessions: false, reportsUsage: true, sandboxed: false, isolatesWorkspace: false, enforcesReadOnly: true };
+const FAILURE_CODES: Record<number, string> = { 72: 'model_not_shared', 73: 'share_unreachable', 74: 'share_server_error', 75: 'gate_closed', 76: 'share_unavailable' };
 
 /**
  * A bare model over HTTP: one prompt in, one text answer out, no tools and no files. It runs as a job like any other, so it can be timed out and cancelled.
@@ -111,6 +112,7 @@ function make(id: string, shape: 'openai' | 'anthropic'): Adapter {
         ...access,
         ...(!share && (optStr(o, 'keySource') === 'store' || access.length) ? ['--key-file', keyFilePath(), ...(keyFileOnly() ? ['--key-file-only'] : [])] : []),
         ...(share ? ['--share'] : []),
+        ...(route.share?.fallback && request.failover !== false ? ['--share-grant-kind', request.route === apiModel(route) ? 'model' : 'role'] : []),
         ...(shape === 'anthropic' && route.model.startsWith('claude-api/') && new URL(optStr(o, 'baseUrl') as string).origin === 'https://api.anthropic.com' ? ['--fallback-key-name', 'claude-api.apiKey', ...(optStr(o, 'keySource') !== 'store' ? ['--key-file', keyFilePath(), ...(keyFileOnly() ? ['--key-file-only'] : [])] : [])] : []),
         ...(headers ? ['--headers-json', JSON.stringify(headers)] : []),
         ...(mode !== 'chat' ? ['--mode', mode] : []), ...(files.length ? ['--attachments-json', JSON.stringify(files.map(f => ({ path: f.path, kind: f.kind })))] : []),
@@ -127,7 +129,8 @@ function make(id: string, shape: 'openai' | 'anthropic'): Adapter {
       try { r = JSON.parse(input.stdout) as Out; } catch { r = null; }
       if (!r) {
         const failure = input.stderr.trim().split(String.fromCharCode(10)).pop() || 'the API call returned no result';
-        return { answer: null, usage: null, failure, ...([70, 71].includes(input.exitCode ?? 0) ? { failureReason: failure } : {}), ...(input.exitCode === 72 ? { failureReason: failure, failureCode: 'model_not_shared' } : {}) };
+        const failureCode = FAILURE_CODES[input.exitCode ?? 0];
+        return { answer: null, usage: null, failure, ...(failureCode || [70, 71].includes(input.exitCode ?? 0) ? { failureReason: failure } : {}), ...(failureCode ? { failureCode } : {}) };
       }
       const served = r.served ? servedOf(r.served) : null;
       return { answer: r.answer?.trim() || null, usage: r.usage ? { ...r.usage, source: 'reported' } : null, ...(served ? { served } : {}), ...(r.share && served?.degraded ? { notice: SHARE_BACKUP_NOTICE } : {}) };

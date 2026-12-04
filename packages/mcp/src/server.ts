@@ -65,6 +65,15 @@ export function buildServer(tools: Tools, version: string): McpServer {
   server.registerTool('augur_prose_add', { title: 'Add prose request', description: 'Adds a prose request to Augur queue.', inputSchema: { item: z.record(z.string(), z.unknown()) } }, async ({ item }) => out(await tools.proseAdd(item)));
   server.registerTool('augur_prose_list', { title: 'List prose requests', annotations: readOnly, description: 'Lists queued prose requests.', inputSchema: { status: z.enum(['queued', 'awaiting-approval', 'running', 'drafted', 'failed']).optional() } }, async (a) => out(await tools.proseList(a)));
   server.registerTool('augur_prose_status', { title: 'Prose queue status', annotations: readOnly, description: 'Shows prose queue counts and whether a batch is due.' }, async () => out(await tools.proseStatus()));
+  server.registerTool('augur_share', {
+    title: 'Cogitator share',
+    description: 'Reads grant status and usage, syncs routes from current grants, lists grant requests, or asks the owner for a role or model.',
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    inputSchema: z.discriminatedUnion('action', [
+      z.strictObject({ action: z.enum(['status', 'sync', 'requests']) }),
+      z.strictObject({ action: z.literal('request'), want: z.string().min(1).describe('The role or model to request.'), note: z.string().optional() }),
+    ]),
+  }, async a => out(await tools.share(a)));
   server.registerTool('alias_list', {
     title: 'List aliases', annotations: readOnly,
     description: 'Lists model aliases with their series pattern and current provider model id.',

@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { randomUUID } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { describe, expect, it, vi } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { buildServer } from '../src/server.js';
@@ -6,6 +9,10 @@ import { REPLAY_TEXT, createTools } from '../src/tools.js';
 import type { McpDeps } from '../src/tools.js';
 import type { LedgerJob } from '@augur/dispatch-protocol';
 import { readFleet } from '@augur/core';
+import { call, openaiApi, startService } from '@augur/augurd';
+import type { KeyStore } from '@augur/augurd';
+import { fakeShareServer } from '../../augurd/test/fixtures/share-server.js';
+import { makeEnv } from '../../augurd/test/harness.js';
 
 const POLICY = JSON.stringify({ providers: { codex: { models: {
   'codex/luna': { status: 'confirmed', cost: 'cheap', dataTier: 'internal', activities: ['write_code'] },
@@ -38,6 +45,72 @@ describe('run attribution', () => {
     expect(calls.find(c => c.method === 'submit')?.params).toMatchObject({ stamp: { sessionId: 'host-session', sessionTitle: 'Review', summary: 'Read notes', origin: 'mcp', originLabel: 'augur-mcp' } });
   });
 });
+
+it('offers status, sync, and grant requests through augur_share', async () => {
+  const calls: Calls[] = [], [a, b] = InMemoryTransport.createLinkedPair();
+  const respond = ({ action }: { action: string }) => ({ action, ...(action === 'status' ? { person: 'Share member', device: 'Test device', grants: [] }
+    : action === 'sync' ? { added: [], removed: [], skipped: [] } : { requests: [] }) });
+  const server = buildServer(createTools(deps({ share: respond }, calls)), 'test');
+  const client = new Client({ name: 'test', version: '1' });
+  await Promise.all([server.connect(a), client.connect(b)]);
+  try {
+    for (const args of [{ action: 'status' }, { action: 'sync' }, { action: 'requests' }, { action: 'request', want: 'vendor/model', note: 'For recordings' }]) {
+      const result = await client.callTool({ name: 'augur_share', arguments: args });
+      expect(result.structuredContent).toEqual(respond(args));
+      expect(calls.at(-1)).toEqual({ method: 'share', params: args });
+    }
+    for (const args of [{ action: 'join' }, { action: 'leave' }, { action: 'fallback' }, { action: 'request' }, { action: 'sync', route: 'other' }]) {
+      expect((await client.callTool({ name: 'augur_share', arguments: args })).isError).toBe(true);
+    }
+    expect(calls).toHaveLength(4);
+  } finally { await client.close(); await server.close(); }
+});
+
+it('runs share embeddings and transcription through augur_run', async () => {
+  const env = makeEnv(), fake = await fakeShareServer(), entries = new Map<string, string>();
+  const keys: KeyStore = {
+    kind: 'secret-service',
+    async get(name) { return entries.get(name) ?? null; },
+    async set(name, value) { entries.set(name, value); },
+    async delete(name) { entries.delete(name); },
+    async has(name) { return entries.has(name); },
+  };
+  const pipe = process.platform === 'win32' ? '\\\\.\\pipe\\augur-mcp-share-' + randomUUID() : join(env.root, 'mcp-share.sock');
+  const opts = { pipe, dir: env.dir }, [a, b] = InMemoryTransport.createLinkedPair();
+  const server = buildServer(createTools({ ...deps({}), call, opts: { ...opts, role: 'agent' }, cwd: env.root }), 'test');
+  const client = new Client({ name: 'test', version: '1' });
+  let service: Awaited<ReturnType<typeof startService>> | undefined;
+  try {
+    fake.state.grants.push(...['embeddings', 'transcribe'].map(id => ({ id, kind: 'role' as const, class: 'low' as const })));
+    service = await startService({ ...opts, home: env.home, routesPath: env.routesPath, engine: false, shareKeys: keys, scheduleAliasRefresh: false });
+    await call('share', { action: 'join', code: fake.invite(), device: 'Test device' }, opts);
+    const keyFile = join(env.root, 'fixture-keys.json'), audio = join(env.root, 'sample.wav');
+    writeFileSync(keyFile, JSON.stringify(Object.fromEntries(entries)));
+    writeFileSync(audio, 'sample audio');
+    const plan = openaiApi.plan.bind(openaiApi);
+    vi.spyOn(openaiApi, 'plan').mockImplementation((...args) => {
+      const launch = plan(...args);
+      launch.args.push('--key-file', keyFile, '--key-file-only');
+      return launch;
+    });
+    await Promise.all([server.connect(a), client.connect(b)]);
+    for (const [role, activity, answer, attachments] of [
+      ['embeddings', 'embed', 'vectors', []], ['transcribe', 'transcribe', 'shared transcript', [audio]],
+    ] as const) {
+      const route = 'cogitator-share-' + role;
+      env.store.addPick({ at: Date.now(), session: 'mcp-test', model: 'cogitator-share/' + route, activity, dataTier: 'internal', named: null, cleared: [] });
+      const result = await client.callTool({ name: 'augur_run', arguments: { route, activity, data_tier: 'internal', prompt: 'Fixture prompt', attachments } });
+      expect(result.isError, JSON.stringify(result.content)).toBeFalsy();
+      expect(result.structuredContent).toMatchObject({ id: expect.any(String), state: 'completed', answer: expect.stringContaining(answer) });
+      const { id } = result.structuredContent as { id: string };
+      if (role === 'embeddings') expect(readFileSync(join(env.dir, 'jobs', id, 'vectors.json'), 'utf8')).toContain('vectors');
+    }
+    expect(fake.state.calls.map(entry => entry.path)).toEqual(['/v1/embeddings', '/v1/audio/transcriptions']);
+  } finally {
+    vi.restoreAllMocks();
+    await client.close(); await server.close(); await service?.stop(); await fake.close(); env.dispose();
+  }
+}, 30000);
 
 describe('models', () => {
   it('lists every model with its routes, and counts the ones that can take jobs', async () => {
@@ -369,7 +442,7 @@ describe('the server', () => {
     const client = new Client({ name: 'test', version: '1' });
     await Promise.all([server.connect(a), client.connect(b)]);
     const { tools } = await client.listTools();
-    expect(tools.map(t => t.name).sort()).toEqual(['alias_list', 'augur_alerts', 'augur_backlog_add', 'augur_backlog_list', 'augur_backlog_status', 'augur_balance', 'augur_cancel', 'augur_job', 'augur_job_counts', 'augur_jobs', 'augur_models', 'augur_nodes', 'augur_pick', 'augur_pick_preview', 'augur_policy', 'augur_policy_edit', 'augur_pressure', 'augur_prose_add', 'augur_prose_list', 'augur_prose_status', 'augur_replay', 'augur_reset_plan', 'augur_resets', 'augur_route_add', 'augur_routes', 'augur_run', 'gate_report', 'gate_status']);
+    expect(tools.map(t => t.name).sort()).toEqual(['alias_list', 'augur_alerts', 'augur_backlog_add', 'augur_backlog_list', 'augur_backlog_status', 'augur_balance', 'augur_cancel', 'augur_job', 'augur_job_counts', 'augur_jobs', 'augur_models', 'augur_nodes', 'augur_pick', 'augur_pick_preview', 'augur_policy', 'augur_policy_edit', 'augur_pressure', 'augur_prose_add', 'augur_prose_list', 'augur_prose_status', 'augur_replay', 'augur_reset_plan', 'augur_resets', 'augur_route_add', 'augur_routes', 'augur_run', 'augur_share', 'gate_report', 'gate_status']);
     expect(tools.map(t => t.name)).not.toContain('prose_approve');
     expect(tools.some(t => /alias_(accept|reject)/.test(t.name))).toBe(false);
     expect(tools.some(t => /backlog_(run|drop|release)/.test(t.name))).toBe(false);

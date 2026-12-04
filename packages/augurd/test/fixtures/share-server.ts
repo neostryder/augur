@@ -15,6 +15,8 @@ export async function fakeShareServer() {
     grants: [{ id: 'chat', kind: 'role', class: 'low', state: 'ready', serving: 'primary' }] as Grant[],
     models: [] as Array<{ id: string; endpoint: string }>,
     requests, revoked: false, paused: false, backup: false, access: true,
+    usage: undefined as unknown,
+    jobError: null as { status: number; code?: string } | null,
     redeemed: 0, deletes: 0, reads: 0,
     calls: [] as Array<{ path: string; model: string; priority?: string; access: boolean }>,
   };
@@ -51,7 +53,7 @@ export async function fakeShareServer() {
       state.reads++;
       const status = state.grants.map(({ id, kind, state = 'ready', serving = 'primary', detail = '' }) => ({ id, kind, state, serving, detail }));
       const grants = state.grants.map(({ id, kind, class: priority }) => ({ id, kind, class: priority }));
-      return json(res, 200, { person, device, grants, status });
+      return json(res, 200, { person, device, grants, status, usage: state.usage });
     }
     if (path === '/v1/cogitator/capabilities') {
       return json(res, 200, { schema: 1, roles: state.grants.filter(grant => grant.kind === 'role').map(grant => ({ id: grant.id })), models: state.models, media: [] });
@@ -69,6 +71,7 @@ export async function fakeShareServer() {
     const model = input.model ?? '';
     const priority = req.headers['x-cogitator-class'];
     state.calls.push({ path, model, access, ...(typeof priority === 'string' ? { priority } : {}) });
+    if (state.jobError) return json(res, state.jobError.status, { error: { code: state.jobError.code } });
     if (!state.grants.some(grant => grant.id === model)) return json(res, 403, { error: { code: 'model_not_shared', message: key + clientSecret } });
     if (state.backup) res.setHeader('x-cogitator-degraded', 'true');
     if (path === '/v1/chat/completions') return json(res, 200, { choices: [{ message: { content: 'shared reply' } }] });

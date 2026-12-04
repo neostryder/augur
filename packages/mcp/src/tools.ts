@@ -8,7 +8,7 @@ import type { ActivityId, DataTier, OutputMode, PolicyEdit, PolicyFile, Snapshot
 import { TOOL_TIERS, checkBalanceSetting, describeCapabilities, isTerminal, rank, renderReport, renderResets, renderResetStatus, routeAddShapeProblems, seatLines, validateRunOptions } from '@augur/dispatch-protocol';
 import { ledgerDate, ledgerDetail, ledgerPage, ledgerQuery, ledgerTime } from '@augur/dispatch-protocol';
 import type { LedgerFilters, LedgerJob, LedgerQuery } from '@augur/dispatch-protocol';
-import type { JobRecord, JobRequest, ProseAddParams, ProseQueueStatus, ProseStatus, ResetAction, ToolTier, UsageSnapshot } from '@augur/dispatch-protocol';
+import type { JobRecord, JobRequest, ProseAddParams, ProseQueueStatus, ProseStatus, ResetAction, ShareCommand, ToolTier, UsageSnapshot } from '@augur/dispatch-protocol';
 
 export interface ToolResult { text: string; isError?: boolean; data?: Record<string, unknown> }
 
@@ -167,6 +167,27 @@ export function createTools(d: McpDeps) {
       await sleep(POLL_MS);
     }
     return { text: `Job ${lastId} is still running. Read it later with augur_job.${sub.warnings.length ? `\nWarnings: ${sub.warnings.join(' ')}` : ''}`, data: { id: lastId, state: 'running', warnings: sub.warnings } };
+  }
+
+  async function share(a: { action: 'status' | 'sync' | 'requests' } | Extract<ShareCommand, { action: 'request' }>): Promise<ToolResult> {
+    return guarded(() => d.call('share', a, d.opts), result => {
+      const data = { ...result };
+      if (result.action === 'status') {
+        const lines = result.grants.map(grant => [grant.id, grant.state, grant.serving, grant.detail,
+          grant.usage && `${grant.usage.day} in 24 hours, ${grant.usage.week} in 7 days`].filter(Boolean).join(' | '));
+        return { text: lines.join('\n') || 'The share has no grants.', data };
+      }
+      if (result.action === 'sync') {
+        const lines = [result.added.length && `Added routes: ${result.added.join(', ')}.`, result.removed.length && `Removed routes: ${result.removed.join(', ')}.`,
+          result.skipped.length && `Could not add routes: ${result.skipped.join(', ')}.`, ...(result.droppedFallbacks ?? []).map(({ source, route }) => `Cleared fallback for ${source}: ${route} is no longer a route.`),
+          result.cleanupPending && 'Previous share credentials still need removal.'];
+        return { text: lines.filter(Boolean).join('\n') || 'The share routes are up to date.', data };
+      }
+      if (result.action === 'requests' || result.action === 'request') {
+        return { text: result.requests.map(request => [request.want, request.state, request.ownerNote ?? request.note].filter(Boolean).join(' | ')).join('\n') || 'There are no grant requests.', data };
+      }
+      return fail('The service returned an unexpected share action.');
+    });
   }
 
   async function replay(a: { job: string; route: string }): Promise<ToolResult> {
@@ -470,7 +491,7 @@ export function createTools(d: McpDeps) {
     return `${x.id}  ${x.author}  ${x.status}  ${x.route}  activity=${x.activity} requester=${x.requester} repo=${x.repo}  data=${x.data} tools=${x.tools} output=${x.output} cwd=${x.cwd} prompt=${source} estimate=${x.estimate ?? 1} deadline=${x.deadline ?? 'none'}  ${x.task}`;
   }
 
-  return { models, aliases, pick, run, replay, job, jobs, jobCounts, nodes, alerts, cancel, pressure, balance, resets, resetPlan, routes, routeAdd, policy, editPolicy, pickPreview, proseAdd, proseList, proseStatus, gateStatus, gateReport, backlogAdd, backlogList, backlogStatus };
+  return { models, aliases, pick, run, share, replay, job, jobs, jobCounts, nodes, alerts, cancel, pressure, balance, resets, resetPlan, routes, routeAdd, policy, editPolicy, pickPreview, proseAdd, proseList, proseStatus, gateStatus, gateReport, backlogAdd, backlogList, backlogStatus };
 }
 
 export type Tools = ReturnType<typeof createTools>;

@@ -13,12 +13,18 @@ augur run cogitator-share-chat --activity research --data internal --prompt "Lis
 | Command | What it does |
 | --- | --- |
 | `augur share sync` | Reads the current grants and reports routes added or removed. |
-| `augur share status [--json]` | Shows whether each grant is ready, loading, busy, or unavailable. It also shows whether the primary or a backup is serving when the gateway reports it. |
+| `augur share status [--json]` | Shows each grant's state, whether the primary or a backup is serving, and the request counts for the last 24 hours and 7 days when the gateway reports them. |
+| `augur share fallback <role-or-route> <route>` | Sets an existing route as the fallback for a share route. |
+| `augur share fallback <role-or-route> --clear` | Clears the share route's fallback. |
 | `augur share request <role-or-model> [--note <text>]` | Asks the owner for a grant. |
 | `augur share requests` | Lists requests and their current state. |
 | `augur share leave` | Revokes the device and removes the share, its routes, and its credentials from this installation. |
 
 A role keeps the same route name when the gateway switches engines. An exact model grant uses the model ID as its route name. The service syncs at startup and when a job fails because the gateway refuses a grant. A route you added yourself stays in place, and it takes precedence if its name matches a grant. Profile exports omit share routes and credentials.
+
+The owner can group grants into packs, and Augur builds routes from the effective grant list the gateway returns.
+
+A share route retries on its configured fallback when the endpoint is unreachable, returns an HTTP 5xx error or `gate_closed`, or reports the grant unavailable. The fallback must pass the usual data tier, pick, and route checks. `augur run --wait` reports the route that served the job. Use `--no-failover` to keep a run on the share route. Sync keeps a fallback while both routes exist and reports when it clears a missing destination.
 
 | Role | Route | Job activity and result |
 | --- | --- | --- |
@@ -27,6 +33,8 @@ A role keeps the same route name when the gateway switches engines. An exact mod
 | Transcription | `cogitator-share-transcribe` | `transcribe` takes one audio file through `--attach` and returns text. |
 | Speech | `cogitator-share-speak` | `speech` reads the prompt aloud, saves `speech.wav` in the job folder, and returns its name. |
 | Images | `cogitator-share-images` | `generate_images` saves images in the job folder and returns their names. |
+
+The `augur_share` MCP tool offers `status`, `sync`, `requests`, and `request` for an existing share. Use the CLI to join, leave, or set a fallback. The listed job activities also work through `augur_run`.
 
 ## Data and credentials
 
