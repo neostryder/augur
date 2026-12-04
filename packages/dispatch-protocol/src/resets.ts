@@ -1,7 +1,19 @@
-import { summarizeResets, type ResetEvent, type ResetSummary } from '@augur/core';
+import { summarizeResets, type ResetEvent, type ResetStatus, type ResetSummary } from '@augur/core';
 
 export interface ResetQuery { provider?: string; limit?: number }
 export interface ResetLedger { events: ResetEvent[]; summary: ResetSummary }
+export type ResetAction =
+  | { action: 'status'; provider?: string }
+  | { action: 'set'; provider: string; entries: string[] }
+  | { action: 'week'; provider?: string; on: boolean }
+  | { action: 'margin'; provider?: string; days: number };
+
+export function renderResetStatus(rows: ResetStatus[]): string {
+  return rows.map(row => {
+    const grants = row.grants.map(g => `${g.resetsLeft} (${g.endsAt ? `expires ${g.endsAt}` : 'no expiry'})`).join(', ');
+    return `${row.provider} (${row.kind}, margin ${row.resetMarginDays} days)\n  ${grants || 'No unused grants'}\n  ${row.why}${row.week ? ` until ${row.week.endsAt}` : ''}`;
+  }).join('\n') || 'No matching providers.';
+}
 
 export function resetLedger(events: ResetEvent[], query: ResetQuery = {}, now = new Date()): ResetLedger {
   if (query.provider !== undefined && (typeof query.provider !== 'string' || !query.provider.trim())) throw new Error('Provider must be a nonempty id.');

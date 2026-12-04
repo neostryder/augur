@@ -44,12 +44,35 @@ On Anthropic-style routes, a prompt may hold one `<!-- augur:cache-break -->` li
 | Standing instructions for jobs, the charter | The `charter` folder in `~/.augur`, or the folder `runner.charterDir` names | By hand. [Standing instructions for every job](#standing-instructions-for-every-job) has the layout |
 | Series offers, refresh times and embedding notices | `alias-inbox.jsonl`, `alias-refresh.json` and `alias-flags.json` in `~/.augur` | `augur alias`. [Model series and roles](#model-series-and-roles) has the details |
 | Prose requests and their drafts | `prose-queue.jsonl` in `~/.augur` | `augur prose` and the MCP prose tools. [Prose requests](#prose-requests) has the format |
-| Usage resets Augur has seen, early or on schedule, and changes in reset credits | `resets.jsonl` in the app's settings folder, beside `history.jsonl`. It only grows. | Not meant to be edited. Read it with `augur resets` |
+| Usage resets Augur has seen, early or on schedule, and changes in reset credits | `resets.jsonl` in the app's settings folder, beside `history.jsonl`. It only grows. | `augur resets history` reads the ledger |
 | Premium backlog items | `premium-backlog.jsonl` in `~/.augur` | `augur backlog`, or the `augur_backlog_add` tool for an agent. [The premium backlog](#the-premium-backlog) lists the fields |
 | Premium gate events | `gate-ledger.jsonl` in `~/.augur`. It only grows. | Not meant to be edited. Read it with `augur gate report` |
 | Laya servers and adapter copies | `laya.json` in `~/.augur` | By hand. [Laya machines](#laya-machines) lists the fields |
 
 The settings folder is `%APPDATA%\com.neostryder.augur` on Windows, `~/Library/Application Support/com.neostryder.augur` on macOS and `~/.config/com.neostryder.augur` on Linux. `AUGUR_APP_DIR` moves it and `AUGUR_HOME` moves `~/.augur`. Both the app and the service write `config.json`, so close the app and run `augur service stop` before you edit it. A hand edit to `policy.json` is overwritten the next time a rule is saved.
+
+### Limit reset settings
+
+Limit reset settings live under the provider's `settings` in `config.json`. Claude uses refill resets. Codex and other providers that report resets use restart resets. Each restart reset gives pacing a fresh weekly window. During a refill reset week, one unused reset gives pacing one additional window of weekly allowance. The weekly clock keeps its regular reset time. Outside that week, a refill reset adds no allowance.
+
+| Setting | Use |
+| --- | --- |
+| `resets` | Manual grants. Limit resets in hand accepts a count or a list such as `1@2027-01-15 2`. A date ends at the end of that UTC day. A bare count has no expiry. A JSON list accepts grants with `resetsLeft` or `count`, an optional `endsAt` timestamp, and an optional `paused` flag. A signed-in Claude reading takes precedence over manual grants, even when it reports zero. A blank Codex field uses the reported count. |
+| `resetWeekUntil` | The regular reset timestamp that ends a manual reset week. The reset week commands set and clear this timestamp. |
+| `resetMarginDays` | Shifts the expiry cutoff later by this many days. The default is 3. |
+| `resetLeadDays` | Marks the first unused expiry as upcoming within this many days. The default is 28. This changes the Usage note only. |
+
+A reset week runs between regular weekly resets. An unused dated grant automatically marks its final usable week. A Friday reset with a 3-day margin groups expiries from Monday to Monday. An expiry on Thursday or the following Saturday or Sunday marks the week ending Friday. When several resets have expiries in the same week, the later expiry keeps the week, and each earlier one moves back to the first open week. Expired and paused grants drop out of the count. Clearing a manual week leaves its grants in hand and leaves automatic weeks in effect. After a grant is used, a fresh reading or a manual count update removes it from the schedule.
+
+| Command | Use |
+| --- | --- |
+| `augur resets [--provider <id>]` | Shows reset kinds, unused grants, expiry dates, the current week status, and the margin. |
+| `augur resets set <provider> <count>[@YYYY-MM-DD] [...]` | Replaces the manual grants. A count of 0 clears the list. |
+| `augur resets week on\|off [provider]` | Starts a manual week that ends at the next regular reset, or clears the manual week. The provider defaults to Claude. |
+| `augur resets margin <days> [provider]` | Sets the margin in whole days. Zero leaves the cutoff at the regular reset time. The provider defaults to Claude. |
+| `augur resets history [--provider <id>] [--limit <n>]` | Shows recorded reset events and their pattern. |
+
+The commands use the running service and accept `--json`. When the Claude web reading is on and the window app is disconnected, Usage points to `augur resets set` for manual entry.
 
 ### Job alert settings
 

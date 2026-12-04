@@ -250,7 +250,7 @@ A person whose email belongs to no user, or whose user is disabled, gets 403 "Th
 
 ## What the page cannot do
 
-Signing in to claude.ai for limit resets and to the TypeSafe console for the Jev balance needs the window app, as it does in the terminal app. Augur's own Claude and Codex sign-ins work from the page, so a computer with no browser can be signed in from a phone. See [Signing in to Claude and Codex](../README.md#signing-in-to-claude-and-codex).
+Signing in to claude.ai for limit resets and to the TypeSafe console for the Jev balance needs the window app, as it does in the terminal app. Without the window app, `augur resets set claude` enters manual grants. Augur's own Claude and Codex sign-ins work from the page, so a computer with no browser can be signed in from a phone. See [Signing in to Claude and Codex](../README.md#signing-in-to-claude-and-codex).
 
 ## Building it in
 

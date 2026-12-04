@@ -72,7 +72,7 @@ Setup asks its questions in five steps, and it looks the same in the window app 
 
 To see your TypeSafe balance, open Jev in settings and choose Sign in. Augur keeps that console session in its own window and uses it only to read your billing page.
 
-To count your Claude limit resets, open Claude in settings, turn on Read resets from claude.ai and choose Sign in. Augur keeps that session in its own window and uses it only to read your usage page, about every six hours. Without the sign-in, enter the count under Limit resets in hand.
+Claude settings can read grants from claude.ai after a one-time sign-in in the window app. Augur uses that session to read the usage page about every six hours. Limit resets in hand and `augur resets set claude` take manual grants while the web reading is off or unavailable.
 
 To see your Claude API credit, open Claude API in settings, turn on Read credit from the Console, and choose Sign in. Augur keeps that session in its own window and opens only the billing page of platform.claude.com with it, at most every 30 minutes. The card lists the credit left and the month's spend so far. Your largest credit grant that has not ended gets a Monthly credit bar like the subscription meters, and its renewal date is the day the grant ends. For example, a $500 monthly credit with $456.27 left shows 8.7% used and renews Nov 27. The Admin API does not report any of these figures for a personal organization.
 
@@ -166,14 +166,20 @@ flowchart LR
 
 Nine kinds of alert feed one list: five checks in `packages/core/src/alerts.ts` run after each refresh, and Augur raises four more on its own, such as a failed refresh or a new update. From `packages/core/src/feed.ts` each kind passes through its row in the Alerts grid to the computer notification, the bell, Claude Code, and the paired phone, though the outlets a kind starts with differ (an update goes only to the bell by default) and the grid can change them.
 
-## Early resets
+## Limit resets
+
+Codex restart resets start a fresh weekly window when used. Claude refill resets restore allowance while the regular reset time stays fixed. A Claude reset week can use two windows of weekly allowance while an unused reset is in hand. Refill resets add no room outside a reset week.
+
+`augur resets` shows each provider's reset kind, unused grants, expiry dates, reset week, and margin. `augur resets set claude 1@2027-01-15 2` replaces the manual list with one dated reset and two with no expiry. `augur resets week on` plans a Claude reset for the current week, and `augur resets week off` clears the manual plan. An expiring grant starts an automatic reset week. The Usage page shows the first expiry and flags it when it is within 28 days by default. See [Limit reset settings](docs/configuring.md#limit-reset-settings).
+
+### Early reset history
 
 Some providers reset a usage window earlier than the time they report, and Codex weekly limits have done it repeatedly. Augur notices each reset as it refreshes and adds a line to `resets.jsonl` in the app's settings folder, beside `history.jsonl`, with the provider and meter, usage before and after, the reported reset times, how early the reset came, and the reset credits in hand. The file holds no keys or tokens, and Augur never trims it, so it can show a pattern over weeks.
 
-`augur resets` needs the service running. It prints a summary for each provider and meter in your local time, then a table of recent events, and with fewer than 10 resets it says the sample is too small to show a pattern. `--provider` picks one provider, `--limit` sets how many events to list (200 by default, at most 1000), and `--json` prints the service's JSON. `/api/resets` on the web service and the `augur_resets` MCP tool return the same data.
+`augur resets history` prints a summary in local time and a table of recent events. A sample below 10 resets is too small to show a pattern. `--provider` filters by provider, `--limit` sets the number of events (200 by default, at most 1000), and `--json` prints the service response. The running service also supplies this history at `/api/resets` and through `augur_resets`.
 
 ```bash
-augur resets --provider codex --limit 20
+augur resets history --provider codex --limit 20
 ```
 
 ## Claude
@@ -234,7 +240,8 @@ augur job <id>             # read job metadata and chain links
 augur nodes                # read node polling and reachability
 augur alerts --since 6h    # read persisted job alert events
 augur alerts dismiss --all # dismiss usage alerts
-augur resets               # recorded limit resets and their pattern; add --provider <id> or --json
+augur resets               # reset grants and week status
+augur resets history       # recorded resets and their pattern
 augur claude install code  # or desktop; status and remove work too
 ```
 
@@ -244,7 +251,7 @@ augur claude install code  # or desktop; status and remove work too
 
 The rules page (the icon at the top of the panel) lists every model Augur has seen on your plans and lets you decide what agents may use each one for. Each model has a status, the activities it may do (write code, research, summarize and so on), the most sensitive data it may see (public, internal, sensitive or regulated), whether an agent has to be told to use it by name, whether it may write files or only text and patches, a cost step from free to very high, and how its provider handles prompts. A model can also be paused until a time you pick, either skipped or scored with replacement weights, and Dial back pauses every high-cost model until the next reset. A new provider starts with cautious defaults that its models inherit (public data only, text output, named before use), and every model starts unreviewed, so nothing can be used until you confirm it and allow its activities. Rules save to `policy.json` in `~/.augur`, and an agent or script reads that file. Each change goes into a history you can undo from, and a paired phone and desktop merge their edits, keeping the newer one for each field.
 
-A model can also wait on others. Check models under Use only after and the model stays out of picks until every one of them is spent, paused, not allowed for the task, or down. The providers of the models it waits on are then used up in full instead of paced, so a Codex plan runs to its limit before Copilot's GPT-6 Sol is picked. A spent provider still counts while it has a limit reset in hand, so the models waiting on it stay held until the reset is used. A limit reset in hand, which Codex reports and Claude needs entered in its provider settings, counts as one more full weekly window of room for a provider that is paced, and a pick says when a spent provider still has a reset waiting.
+A model can also wait on others. Check models under Use only after and the model stays out of picks until every one of them is spent, paused, not allowed for the task, or down. The providers of the models it waits on are then used up in full instead of paced, so a Codex plan runs to its limit before Copilot's GPT-6 Sol is picked. A spent provider can still hold a pick when a reset applies. Refill resets apply only during a reset week.
 
 ## Running jobs for agents
 

@@ -5,11 +5,11 @@ import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { ACTIVITIES, DATA_TIERS, OUTPUT_MODES, feedFor, fleetCatalog, fleetOf, fleetOffers } from '@augur/core';
+import { ACTIVITIES, DATA_TIERS, OUTPUT_MODES, feedFor, fleetCatalog, fleetOf, fleetOffers, validResetDays } from '@augur/core';
 import type { AliasRefreshResult } from '@augur/core';
 import type { ActivityId, DataTier, EngineState, OutputMode, ProviderAdded, Snapshot } from '@augur/core';
-import { SHARE_BACKUP_NOTICE, stampFromEnv, validStamp, EXIT_CODES, MAX_SCHEMA_BYTES, TOOL_TIERS, validateRunOptions, describeCapabilities, describeFigure, exitCodeForState, isTerminal, renderReport, renderResets, seatLines } from '@augur/dispatch-protocol';
-import type { Stamp, Conversation, Depth, JobRecord, JobRequest, ProseAddParams, ProseStatus, ToolTier } from '@augur/dispatch-protocol';
+import { SHARE_BACKUP_NOTICE, stampFromEnv, validStamp, EXIT_CODES, MAX_SCHEMA_BYTES, TOOL_TIERS, validateRunOptions, describeCapabilities, describeFigure, exitCodeForState, isTerminal, renderReport, renderResets, renderResetStatus, seatLines } from '@augur/dispatch-protocol';
+import type { Stamp, Conversation, Depth, JobRecord, JobRequest, ProseAddParams, ProseStatus, ResetAction, ToolTier } from '@augur/dispatch-protocol';
 import { STATUS_TEXT, duration, isLive, servedText, statusLine } from '@augur/view-model';
 import { failureLine, ledgerDate, ledgerDetail, ledgerPage, ledgerQuery, ledgerTime } from '@augur/dispatch-protocol';
 import { executionId, renderJobs, watchJobs } from './ledger.js';
@@ -91,7 +91,11 @@ augur pick-answer <pick id> --model <route> [--why <text>]     records the route
 augur alias list | init | refresh [--label <label>] | accept <offer id> | reject <offer id> | set <label> --kind <llm|image|speech|embed> --pattern <glob>
 augur roles | set <name> --activity <activity> --candidates <labels> [--caller-chooses] | remove <name>
 augur pressure
-augur resets [--provider <id>] [--limit <n>]   reset events and summary
+augur resets [--provider <id>]   reset grants and week status
+augur resets set <provider> <count>[@YYYY-MM-DD] [...]   replace manual grants
+augur resets week on|off [provider]   plan a reset for the current week
+augur resets margin <days> [provider]   set the reset week margin
+augur resets history [--provider <id>] [--limit <n>]   reset events and summary
 augur balance [--days <n>]            where each kind of work goes now, each provider's pace and boost, Copilot's spend and the last days' picks
 augur gate status | report | record --kind approved --route <label> --scope this|task|session [--note <text>]
 augur backlog add (--file <item.json> | --requester <name> --repo <path> --task <text> (--prompt <text> | --prompt-file <file>) --activity <a> --data <tier> --route <label> --cwd <dir> --tools <tier> --output <mode> [--deadline <date>])
@@ -154,6 +158,18 @@ export function parse(argv: string[]): Parsed {
     } else cmd.push(a);
   }
   return { cmd, flags, repeated };
+}
+
+function resetAction(rest: string[], provider?: string): ResetAction {
+  const [action, value, id, ...extra] = rest;
+  if (!action) return { action: 'status', provider };
+  if (action === 'set' && value && id) return { action, provider: value, entries: [id, ...extra] };
+  if (action === 'week' && (value === 'on' || value === 'off') && !extra.length) return { action, provider: id, on: value === 'on' };
+  if (action === 'margin' && value && !extra.length) {
+    if (!/^\d+$/.test(value) || !validResetDays(Number(value))) throw new ServiceError('usage', 'Margin must be a nonnegative whole number of days.');
+    return { action, provider: id, days: Number(value) };
+  }
+  throw new ServiceError('usage', 'Use augur resets set, week on or off, margin, or history.');
 }
 
 const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
@@ -296,10 +312,15 @@ export async function main(argv: string[], io: Io): Promise<number> {
       case 'roles': return await rolesCmd(rest, io, opt, say, json, n => p.flags.has(n));
       case 'pick-preview': return await pickCmd(io, opts, say, opt, n => p.flags.has(n), true);
       case 'resets': {
-        const limit = opt('limit') === undefined ? undefined : Number(opt('limit'));
-        if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1)) throw new ServiceError('usage', 'Limit must be a positive integer.');
-        const r = await call('resets', { ...(opt('provider') !== undefined ? { provider: opt('provider') } : {}), ...(limit !== undefined ? { limit } : {}) }, opts);
-        say(renderResets(r).join('\n'), r); return 0;
+        if (rest[0] === 'history' || (!rest.length && opt('limit') !== undefined)) {
+          if (rest.length > 1) throw new ServiceError('usage', 'Use augur resets history [--provider <id>] [--limit <n>].');
+          const limit = opt('limit') === undefined ? undefined : Number(opt('limit'));
+          if (limit !== undefined && (!Number.isSafeInteger(limit) || limit < 1)) throw new ServiceError('usage', 'Limit must be a positive integer.');
+          const r = await call('resets', { provider: opt('provider'), limit }, opts);
+          say(renderResets(r).join('\n'), r); return 0;
+        }
+        const r = await call('reset_plan', resetAction(rest, opt('provider')), opts);
+        say(renderResetStatus(r), r); return 0;
       }
       case 'balance': {
         const r = await call('balance', opt('days') ? { days: Number(opt('days')) } : undefined, opts);

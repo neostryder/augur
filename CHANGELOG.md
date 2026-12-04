@@ -7,11 +7,19 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 ### Added
 
 - [Visible] [Providers] `codex-exec` routes can request a service tier on first and resumed turns with `serviceTier` and set its last local calendar date with `serviceTierUntil`.
+- [Visible] [Providers] `augur resets` shows unused grants and expiry dates, and its set, week, and margin commands update reset settings. The `augur_reset_plan` tool offers the same actions. The reset ledger remains available through `augur resets history`.
+
+### Changed
+
+- [Visible] [UI] Usage shows upcoming reset expiries and current reset weeks. When Claude's web reading needs the window app, Usage points to manual entry with `augur resets set`.
+
+### Removed
 
 - [Visible] [Providers] **Augur can join a Cogitator share from the terminal.** Share routes follow the grants, and the CLI lists live status and grant requests. API routes can read Cloudflare Access credentials from the key store.
 
 ### Fixed
 
+- [Visible] [Providers] Claude refill resets add weekly room only during a reset week and only while an unused reset is in hand. The regular reset time stays fixed. Codex restart resets begin a fresh weekly window.
 - [Visible] [Alerts] **Repeated route failures now page once per reason until the route succeeds.** Failure alerts ignore changing digits when comparing reasons. Plain nonzero exits now include the last diagnostic line when available, with credential patterns redacted.
 
 ## [1.21.0] - 2026-11-20
