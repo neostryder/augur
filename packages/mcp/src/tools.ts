@@ -5,10 +5,10 @@ import { call as serviceCall } from '@augur/augurd/client';
 import type { ClientOptions } from '@augur/augurd/client';
 import { ACTIVITIES, DATA_TIERS, OUTPUT_MODES, balanceField, balanceSegments, checkEdit, cogitatorEntry, editKind, fleetCatalog, fleetOf, fleetOffers, isBalanceField, parseEditState, parseInbox, previewEdits } from '@augur/core';
 import type { ActivityId, DataTier, OutputMode, PolicyEdit, PolicyFile, Snapshot } from '@augur/core';
-import { TOOL_TIERS, checkBalanceSetting, describeCapabilities, isTerminal, rank, renderReport, renderResets, routeAddShapeProblems, seatLines, validateRunOptions } from '@augur/dispatch-protocol';
+import { TOOL_TIERS, checkBalanceSetting, describeCapabilities, isTerminal, rank, renderReport, renderResets, renderResetStatus, routeAddShapeProblems, seatLines, validateRunOptions } from '@augur/dispatch-protocol';
 import { ledgerDate, ledgerDetail, ledgerPage, ledgerQuery, ledgerTime } from '@augur/dispatch-protocol';
 import type { LedgerFilters, LedgerJob, LedgerQuery } from '@augur/dispatch-protocol';
-import type { JobRecord, JobRequest, ProseAddParams, ProseQueueStatus, ProseStatus, ToolTier, UsageSnapshot } from '@augur/dispatch-protocol';
+import type { JobRecord, JobRequest, ProseAddParams, ProseQueueStatus, ProseStatus, ResetAction, ToolTier, UsageSnapshot } from '@augur/dispatch-protocol';
 
 export interface ToolResult { text: string; isError?: boolean; data?: Record<string, unknown> }
 
@@ -269,6 +269,27 @@ export function createTools(d: McpDeps) {
     return guarded(() => d.call('resets', a, d.opts), r => ({ text: renderResets(r).join('\n'), data: { events: r.events, summary: r.summary } }));
   }
 
+  async function resetPlan(a: { action: ResetAction['action']; provider?: string; entries?: string[]; on?: boolean; days?: number }): Promise<ToolResult> {
+    const { action, provider, entries, on, days } = a;
+    let request: ResetAction;
+    switch (action) {
+      case 'status': request = { action, provider }; break;
+      case 'set':
+        if (!provider || !entries?.length) return fail('Give a provider and at least one reset count.');
+        request = { action, provider, entries };
+        break;
+      case 'week':
+        if (on === undefined) return fail('Set on to true or false.');
+        request = { action, provider, on };
+        break;
+      case 'margin':
+        if (days === undefined) return fail('Give the margin in days.');
+        request = { action, provider, days };
+        break;
+    }
+    return guarded(() => d.call('reset_plan', request, d.opts), r => ({ text: renderResetStatus(r), data: { providers: r } }));
+  }
+
   async function pressure(): Promise<ToolResult> {
     return guarded(() => d.call('pressure', undefined, d.opts), r => r
       ? { text: `Scarcity ${r.scarcity}.\n${Object.entries(r.factors).map(([m, f]) => `${m.padEnd(24)} usage factor ${f.toFixed(2)}`).join('\n')}`, data: r as unknown as Record<string, unknown> }
@@ -449,7 +470,7 @@ export function createTools(d: McpDeps) {
     return `${x.id}  ${x.author}  ${x.status}  ${x.route}  activity=${x.activity} requester=${x.requester} repo=${x.repo}  data=${x.data} tools=${x.tools} output=${x.output} cwd=${x.cwd} prompt=${source} estimate=${x.estimate ?? 1} deadline=${x.deadline ?? 'none'}  ${x.task}`;
   }
 
-  return { models, aliases, pick, run, replay, job, jobs, jobCounts, nodes, alerts, cancel, pressure, balance, resets, routes, routeAdd, policy, editPolicy, pickPreview, proseAdd, proseList, proseStatus, gateStatus, gateReport, backlogAdd, backlogList, backlogStatus };
+  return { models, aliases, pick, run, replay, job, jobs, jobCounts, nodes, alerts, cancel, pressure, balance, resets, resetPlan, routes, routeAdd, policy, editPolicy, pickPreview, proseAdd, proseList, proseStatus, gateStatus, gateReport, backlogAdd, backlogList, backlogStatus };
 }
 
 export type Tools = ReturnType<typeof createTools>;

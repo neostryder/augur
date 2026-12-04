@@ -7,7 +7,7 @@ import net from 'node:net';
 import { dirname, join } from 'node:path';
 import { PROTOCOL_VERSION, planRouteAdd, resetLedger, routeAddShapeProblems } from '@augur/dispatch-protocol';
 import type { EngineEvent, JobRequest, LedgerChannel, MethodName, Methods, RateCard, RouteAddAnswer, RouteConfig, RpcRequest, RpcResponse, ViewHello, ViewReply } from '@augur/dispatch-protocol';
-import { DEFAULT_APPROVAL, RULES_ONLY_PROVIDERS, allPlugins, callEngine, cogitatorBase, fleetOf, fleetOffers, type EngineApi, type EngineKey, type EngineState, type ProviderAddition } from '@augur/core';
+import { DEFAULT_APPROVAL, RULES_ONLY_PROVIDERS, allPlugins, callEngine, cogitatorBase, fleetOf, fleetOffers, parseResetEntries, providerResetStatus, regularReset, validResetDays, weeklyResetMeter, type EngineApi, type EngineKey, type EngineState, type ProviderAddition, type ResetStatus } from '@augur/core';
 import { pipePeer, readPipePeer, type PeerInfo } from './job-stamp.js';
 import { validStamp } from '@augur/dispatch-protocol';
 import { buildAccounting } from './accounting.js';
@@ -69,7 +69,7 @@ export function rotateWebToken(dir: string): string {
 export type Role = 'owner' | 'agent';
 
 /** What an agent token may call. Everything else, including every request that records a person's word (a prompt, a pick answer, a grade label) and the engine's settings, is the owner's. */
-export const AGENT_METHODS: ReadonlySet<string> = new Set(['ledger_list', 'ledger_get', 'ledger_counts', 'ledger_changes', 'ledger_watch', 'ledger_nodes', 'ledger_refresh', 'ledger_alerts', 'ping', 'submit', 'replay', 'status', 'list', 'events', 'logs', 'result', 'cancel', 'pick', 'pressure', 'balance', 'gate_status', 'gate_report', 'resets', 'routes', 'route_add', 'prose_add', 'prose_list', 'prose_status', 'backlog_add', 'backlog_list', 'backlog_status']);
+export const AGENT_METHODS: ReadonlySet<string> = new Set(['ledger_list', 'ledger_get', 'ledger_counts', 'ledger_changes', 'ledger_watch', 'ledger_nodes', 'ledger_refresh', 'ledger_alerts', 'ping', 'submit', 'replay', 'status', 'list', 'events', 'logs', 'result', 'cancel', 'pick', 'pressure', 'balance', 'gate_status', 'gate_report', 'resets', 'reset_plan', 'routes', 'route_add', 'prose_add', 'prose_list', 'prose_status', 'backlog_add', 'backlog_list', 'backlog_status']);
 
 /** A job request as an agent may make it: it cannot say a person is at the terminal or named the model, and it cannot waive the pick or quota checks. */
 export function attestAgentRequest(req: JobRequest): JobRequest {
@@ -180,6 +180,7 @@ export class IpcServer {
       case 'human_prompt': return this.sup.humanPrompt(String(p.session ?? ''), String(p.text ?? ''));
       case 'pressure': return this.sup.pressure();
       case 'resets': return resetLedger(this.needEngine().api.state.resets, p);
+      case 'reset_plan': return this.resetPlan(p, role);
       case 'pick_answer': return this.sup.pickAnswer(String(p.id ?? ''), String(p.model ?? ''), typeof p.why === 'string' ? p.why : undefined);
       case 'label': return this.sup.label(String(p.id ?? ''), String(p.result ?? ''), typeof p.note === 'string' ? p.note : undefined);
       case 'grade': return this.sup.grade(params as never);
@@ -206,6 +207,42 @@ export class IpcServer {
       case 'accounting': { const limit = Math.min(Math.max(Number(p.limit ?? 100), 1), 500); return buildAccounting(this.store.list({ limit: 500 }), this.routes(), this.rates(), limit); }
       default: throw new Error(`unknown method ${String(method)}`);
     }
+  }
+
+  private async resetPlan(p: Record<string, unknown>, role: Role): Promise<ResetStatus[]> {
+    const api = this.needEngine().api, { config, snapshot } = api.state, now = new Date();
+    if (p.provider !== undefined && (typeof p.provider !== 'string' || !p.provider.trim())) throw new Error('Provider must be a nonempty id.');
+    if (p.action === 'status') {
+      return config.providers.filter(row => p.provider === undefined || row.id === p.provider)
+        .map(row => providerResetStatus(row.id, snapshot?.providers[row.id], now, row.settings));
+    }
+    if (role === 'agent' && config.agentApproval !== 'all') throw new Error('Reset settings require permission to apply all edits.');
+    const id = p.provider ?? 'claude', row = config.providers.find(item => item.id === id);
+    if (!row) throw new Error(`Unknown provider: ${id}.`);
+    const usage = snapshot?.providers[row.id], settings = { ...row.settings };
+    switch (p.action) {
+      case 'set':
+        if (p.provider === undefined || !Array.isArray(p.entries) || !p.entries.length || p.entries.some(entry => typeof entry !== 'string')) throw new Error('Give a provider and at least one reset count.');
+        settings.resets = JSON.stringify(parseResetEntries(p.entries).filter(grant => grant.resetsLeft > 0));
+        break;
+      case 'week':
+        if (typeof p.on !== 'boolean') throw new Error('Choose week on or off.');
+        if (p.on) {
+          const end = regularReset(now, weeklyResetMeter(usage?.meters));
+          if (end === null) throw new Error(`No weekly reset time for ${id}.`);
+          settings.resetWeekUntil = new Date(end).toISOString();
+        } else {
+          delete settings.resetWeekUntil;
+        }
+        break;
+      case 'margin':
+        if (typeof p.days !== 'number' || !validResetDays(p.days)) throw new Error('Margin must be a nonnegative whole number of days.');
+        settings.resetMarginDays = String(p.days);
+        break;
+      default: throw new Error('Choose reset status, set, week, or margin.');
+    }
+    await api.saveConfig({ ...config, providers: config.providers.map(item => item === row ? { ...row, settings } : item) });
+    return [providerResetStatus(row.id, usage, now, settings)];
   }
 
   private refused(problems: string[]): RouteAddAnswer {

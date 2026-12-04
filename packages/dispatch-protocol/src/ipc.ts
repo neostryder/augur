@@ -4,8 +4,8 @@ import type { RouteAddAnswer, RouteAddParams } from './route-add.js';
 import type { RouteCapabilities } from './adapter.js';
 import type { Headroom } from './pace.js';
 import type { BalanceReport } from './balance-report.js';
-import type { ResetLedger, ResetQuery } from './resets.js';
-import type { ActivityId, DataTier, EngineKey, EngineState } from '@augur/core';
+import type { ResetAction, ResetLedger, ResetQuery } from './resets.js';
+import type { ActivityId, DataTier, EngineKey, EngineState, ResetStatus } from '@augur/core';
 import type { PickRequest, PickResult } from './pick.js';
 import type { Proposal } from './pick-training.js';
 import type { Conversation, JobEvent, JobRecord, JobRequest, Rejection } from './spec.js';
@@ -65,6 +65,7 @@ export interface Methods {
   backlog_run: { params: { dryRun?: boolean }; result: unknown };
   backlog_drop: { params: { id: string }; result: unknown };
   resets: { params: ResetQuery | undefined; result: ResetLedger };
+  reset_plan: { params: ResetAction; result: ResetStatus[] };
   ping: { params: undefined; result: { pid: number; version: number; startedAt: number } };
   submit: { params: JobRequest; result: { id: string; warnings: string[] } | { rejected: Rejection } };
   replay: { params: { job: string; route: string; caller: JobRequest['caller']; parent?: JobRequest['parent'] }; result: Methods['submit']['result'] };
