@@ -21,7 +21,7 @@ import { PROVIDER_FORM_TEXT, ROUTES_PATH, applyProvider, checkDraft, draftOf, em
 import { LedgerModel, jobsCards, ledgerJobsSnapshot, ledgerDuration, type LedgerTransport } from '@augur/view-model';
 import { routeSecretName } from '@augur/dispatch-protocol';
 import type { JobRecord, LedgerAlertSettings, LedgerDeliveryState, Methods, UsageSnapshot } from '@augur/dispatch-protocol';
-import { renderTrayIcon } from './trayicon';
+import { renderTrayIcon, trayPulseDelay, trayPulsePhase, trayTooltip } from './trayicon';
 import qrcode from 'qrcode-generator';
 import { HOSTED } from './hosted';
 import { attachPullToRefresh } from './pull-refresh';
@@ -106,6 +106,10 @@ export class App {
   private lastRun = 0;
   private sortables: Sortable[] = [];
   private systemDark = matchMedia('(prefers-color-scheme: dark)');
+  private reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
+  private trayPulseTimer: ReturnType<typeof setTimeout> | undefined;
+  private trayPulseStart: number | undefined;
+  private trayRevision = 0;
   private pairQr: string | null = null;
   private pairUrl: string | null = null;
   private justPaired = false;
@@ -219,6 +223,7 @@ export class App {
     else if (first === 'pair') this.view = 'pair';
     this.applyTheme();
     this.systemDark.addEventListener('change', () => { this.applyTheme(); void this.render(); void this.updateTray(); });
+    if (this.shell.setTray) this.reducedMotion.addEventListener('change', () => void this.updateTray());
     this.wireEvents();
     if (this.shell.kind === 'pwa') attachPullToRefresh(() => this.pullRefresh());
     this.shell.on('refresh-requested', () => void this.refresh(true));
@@ -280,7 +285,7 @@ export class App {
     if (!own && this.setup && (keys.includes('config') || keys.includes('secrets') || keys.includes('snapshot'))) this.syncSetupFromConfig();
     if (keys.includes('feed')) this.drawStrip();
     if (keys.includes('snapshot')) void this.loadSignIns();
-    if (keys.includes('snapshot') || keys.includes('config')) void this.updateTray();
+    if (keys.includes('snapshot') || keys.includes('config') || keys.includes('update')) void this.updateTray();
     if (keys.includes('update') && this.update.status === 'available') void this.autoInstall();
     // A save of this panel's own comes back as a config change; the page already shows it.
     if (own) return;
@@ -634,15 +639,33 @@ export class App {
   }
 
   private async updateTray(): Promise<void> {
+    clearTimeout(this.trayPulseTimer);
+    const revision = ++this.trayRevision;
+    const delay = trayPulseDelay(this.update, !!this.shell.setTray, this.config.trayUpdatePulse !== false, this.reducedMotion.matches);
+    this.trayPulseStart = delay == null ? undefined : this.trayPulseStart ?? performance.now();
     if (!this.shell.setTray) return;
-    const t = this.snapshot ? tightest(this.dashboardModel()) : null;
     const size = (await this.shell.trayIconSize?.().catch(() => 0)) || 32;
-    const pct = t?.m.usedPct ?? null;
+    if (revision !== this.trayRevision) return;
+    const pct = this.snapshot ? tightest(this.dashboardModel())?.m.usedPct ?? null : null;
+    const usage = this.snapshot ? tooltip(this.snapshot, this.config) : 'Augur: not refreshed yet';
+    const update = this.update;
+    const start = this.trayPulseStart;
+    const icon = () => renderTrayIcon(pct, size, !this.systemDark.matches, update, start == null ? 1 : trayPulsePhase(performance.now() - start));
     await this.shell.setTray({
-      pngBase64: renderTrayIcon(pct, size, !this.systemDark.matches),
-      tooltip: this.snapshot ? tooltip(this.snapshot, this.config) : 'Augur: not refreshed yet',
+      pngBase64: icon(),
+      tooltip: trayTooltip(usage, update),
       title: pct == null ? '' : `${Math.round(pct)}%`,
     }).catch(() => undefined);
+    if (delay == null) return;
+    // A slow tray write must not build up a queue of animation frames.
+    const scheduleFrame = () => {
+      if (revision !== this.trayRevision || !this.shell.setTray) return;
+      this.trayPulseTimer = setTimeout(async () => {
+        await this.shell.setTray?.({ pngBase64: icon() }).catch(() => undefined);
+        scheduleFrame();
+      }, delay);
+    };
+    scheduleFrame();
   }
 
   private editState: EditState = emptyEditState();
@@ -1857,6 +1880,7 @@ export class App {
   private async installUpdate(): Promise<void> {
     if (!this.shell.installUpdate || this.update.status === 'installing' || this.update.available?.managedBy) return;
     this.update.status = 'installing';
+    void this.updateTray();
     this.tip.style.opacity = '0';
     await this.engine?.setInstalling(true);
     await this.render();
@@ -1864,6 +1888,7 @@ export class App {
       await this.shell.installUpdate(this.config.updateChannel ?? 'stable');
     } catch {
       this.update.status = 'error';
+      void this.updateTray();
       await this.engine?.setInstalling(false);
       await this.render();
     }
@@ -2119,6 +2144,7 @@ export class App {
       else if (kind === 'sharekeys') { if (this.sync) this.sync = { ...this.sync, shareKeys: t.checked }; await this.saveConfig(); return; }
       else if (kind === 'openonlaunch') { this.config.openOnLaunch = t.checked; await this.saveConfig(); return; }
       else if (kind === 'autoupdate') { this.config.autoUpdate = t.checked; await this.saveConfig(); if (t.checked) void this.autoInstall(); return; }
+      else if (kind === 'trayupdatepulse') { this.config.trayUpdatePulse = t.checked; void this.updateTray(); await this.saveConfig(); return; }
       await this.saveConfig(); if (kind === 'enabled' && !this.firstRun && !this.engine) void this.refresh(); await this.render(); return;
     }
     if (d.outlet) {

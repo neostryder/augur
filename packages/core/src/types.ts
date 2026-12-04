@@ -235,6 +235,8 @@ export interface AppConfig {
   hotkey?: string | null;
   /** Install new desktop releases without asking. Defaults to on. */
   autoUpdate?: boolean;
+  /** Animate the desktop tray update arrow. Defaults to on. */
+  trayUpdatePulse?: boolean;
   /** Desktop release channel. Defaults to stable. */
   updateChannel?: 'stable' | 'early';
   /** Desktop: open the panel on the main usage view whenever the app starts. Defaults to on. */

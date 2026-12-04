@@ -110,6 +110,7 @@ export const COMPUTER_TEXT = {
   heading: 'This computer',
   version: (v: string) => `Version ${v}`,
   updates: 'Updates',
+  trayUpdatePulse: 'Pulse the tray arrow',
   check: 'Check for updates',
   status: { idle: '', checking: 'Checking for updates.', current: 'This is the latest version.', installing: 'Installing the update.', error: 'Could not check for updates. Try again later.' },
   available: (v: string) => `Version ${v} is available.`,

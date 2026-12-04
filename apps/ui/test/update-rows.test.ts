@@ -18,6 +18,12 @@ describe('the update rows', () => {
     expect(html).toContain('data-action="update-install"');
   });
 
+  it('shows the tray pulse switch on by default and honors an off setting', () => {
+    const { update, config } = model(null) as Parameters<typeof updateRows>[0];
+    expect(updateRows({ update, config })).toMatch(/data-toggle="trayupdatepulse" checked/);
+    expect(updateRows({ update, config: { ...config, trayUpdatePulse: false } })).not.toMatch(/data-toggle="trayupdatepulse" checked/);
+  });
+
   it('name the package manager and offer no install when one owns the app', () => {
     const html = updateRows(model({ version: '1.6.0', managedBy: 'pacman' }));
     expect(html).toContain('Version 1.6.0 is available.');
