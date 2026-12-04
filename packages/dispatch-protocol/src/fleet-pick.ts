@@ -32,6 +32,21 @@ function readingOf(usage: UsageSnapshot | null, now: Date): { fleet: FleetReadin
   return ageMin > PACE.ignoreMin ? null : { fleet };
 }
 
+function dataRestriction(fleet: FleetReading, id: string, dataTier: DataTier, includeDirect = false): string | null {
+  const role = fleet.roles.find(item => item.name === id);
+  const links = role ? role.chain.map(link => link.split('@')[0]!) : includeDirect ? [id] : [];
+  for (const link of links) {
+    const tier = cogitatorEntry(link)?.maxDataTier;
+    if (tier && DATA_TIERS.indexOf(dataTier) > DATA_TIERS.indexOf(tier)) return `${link} is limited to ${tier} data`;
+  }
+  return null;
+}
+
+export function fleetChainRestriction(usage: UsageSnapshot | null, id: string, dataTier: DataTier, now: Date): string | null {
+  const read = readingOf(usage, now);
+  return read && 'fleet' in read ? dataRestriction(read.fleet, id, dataTier) : null;
+}
+
 /** Where a role or model is served and in what state, or null when the reading does not know the name. */
 function place(fleet: FleetReading, id: string): { machine: FleetMachine | null; cold: boolean; label: string } | { down: string } | null {
   const role = fleet.roles.find(r => r.name === id);
@@ -55,12 +70,8 @@ export function localReading(usage: UsageSnapshot | null, id: string, now = new 
   const read = readingOf(usage, now);
   if (!read) return null;
   if ('gone' in read) return { blocked: read.gone, factor: 1, why: '' };
-  const role = read.fleet.roles.find(item => item.name === id);
-  const links = role ? role.chain.map(link => link.split('@')[0]!) : [id];
-  for (const link of links) {
-    const tier = cogitatorEntry(link)?.maxDataTier;
-    if (tier && dataTier && DATA_TIERS.indexOf(dataTier) > DATA_TIERS.indexOf(tier)) return { blocked: `${link} is limited to ${tier} data`, factor: 1, why: '' };
-  }
+  const blocked = dataTier ? dataRestriction(read.fleet, id, dataTier, true) : null;
+  if (blocked) return { blocked, factor: 1, why: '' };
   const at = place(read.fleet, id);
   if (!at) return null;
   if ('down' in at) return { blocked: at.down, factor: 1, why: '' };
