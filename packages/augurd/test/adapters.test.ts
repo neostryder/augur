@@ -842,7 +842,7 @@ describe('an API connector', () => {
       expect(e.sup.submit({ ...textReq('chat'), activity: 'moderate', cwd: e.root })).toMatchObject({ rejected: { reason: expect.stringContaining('mode is moderation') } });
       route(e, 'http://127.0.0.1:9', { mode: 'moderation' });
       expect(e.sup.submit({ ...textReq('chat'), activity: 'research', cwd: e.root })).toMatchObject({ rejected: { reason: expect.stringContaining('only the moderate activity') } });
-      expect(openaiApi.validate({ model: 'a/b', adapter: 'openai-api', options: { baseUrl: 'https://x/v1', model: 'm', apiKeyEnv: 'K', mode: 'speak' } })).toMatch(/mode must be/);
+      expect(openaiApi.validate({ model: 'a/b', adapter: 'openai-api', options: { baseUrl: 'https://x/v1', model: 'm', apiKeyEnv: 'K', mode: 'video' } })).toMatch(/mode must be/);
     });
   });
 

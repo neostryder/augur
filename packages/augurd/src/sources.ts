@@ -3,6 +3,7 @@ import { readFileSync, statSync } from 'node:fs';
 import type { PolicyFile } from '@augur/core';
 import { BUDGET_PERIODS, resolveLabel } from '@augur/dispatch-protocol';
 import type { RouteBudget, RouteConfig, UsageSnapshot } from '@augur/dispatch-protocol';
+import { shareRoute } from './share.js';
 
 class JsonSource<T> {
   /** Modification time and size together: two writes inside one timestamp tick still differ in length. */
@@ -49,9 +50,15 @@ export function parseBudget(v: unknown): RouteBudget | null {
 /** routes.json: `{ "routes": { "<name>": { "model": "codex/sol", "adapter": "codex-exec", "options": { ... } } } }` */
 export function parseRoutes(v: unknown): Record<string, RouteConfig> | null {
   if (!isObj(v) || !isObj(v.routes)) return null;
-  const out: Record<string, RouteConfig> = {};
+  const out: Record<string, RouteConfig> = Object.create(null);
   for (const [name, raw] of Object.entries(v.routes)) {
-    if (!/^[a-z][a-z0-9_-]*$/.test(name) || !isObj(raw) || typeof raw.model !== 'string' || typeof raw.adapter !== 'string') continue;
+    if (!isObj(raw) || typeof raw.model !== 'string' || typeof raw.adapter !== 'string') continue;
+    if (raw.shareOwner !== undefined) {
+      const managed = shareRoute(v, name, raw);
+      if (managed) out[name] = { model: 'cogitator-share/' + name, adapter: raw.adapter, ...managed };
+      continue;
+    }
+    if (!/^[a-z][a-z0-9_-]*$/.test(name)) continue;
     const options: Record<string, string | number | boolean> = {};
     if (isObj(raw.options)) for (const [k, val] of Object.entries(raw.options)) if (['string', 'number', 'boolean'].includes(typeof val)) options[k] = val as string | number | boolean;
     const budget = parseBudget(raw.budget), fallback = Array.isArray(raw.fallback) ? raw.fallback.filter((n): n is string => typeof n === 'string' && n !== name) : [];
@@ -66,9 +73,9 @@ export function parseRoutes(v: unknown): Record<string, RouteConfig> | null {
  */
 export function withCurrentLabels(routes: Record<string, RouteConfig> | null, policy: PolicyFile | null): Record<string, RouteConfig> | null {
   if (!routes || !policy) return routes;
-  const out: Record<string, RouteConfig> = {};
+  const out: Record<string, RouteConfig> = Object.create(null);
   for (const [name, route] of Object.entries(routes)) {
-    const current = resolveLabel(policy, route.model);
+    const current = route.share ? null : resolveLabel(policy, route.model);
     out[name] = current && current !== route.model ? { ...route, model: current } : route;
   }
   return out;

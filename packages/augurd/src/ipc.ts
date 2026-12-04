@@ -6,7 +6,7 @@ import { userInfo } from 'node:os';
 import net from 'node:net';
 import { dirname, join } from 'node:path';
 import { PROTOCOL_VERSION, planRouteAdd, resetLedger, routeAddShapeProblems } from '@augur/dispatch-protocol';
-import type { EngineEvent, JobRequest, LedgerChannel, MethodName, RateCard, RouteAddAnswer, RouteConfig, RpcRequest, RpcResponse, ViewHello, ViewReply } from '@augur/dispatch-protocol';
+import type { EngineEvent, JobRequest, LedgerChannel, MethodName, Methods, RateCard, RouteAddAnswer, RouteConfig, RpcRequest, RpcResponse, ViewHello, ViewReply } from '@augur/dispatch-protocol';
 import { DEFAULT_APPROVAL, RULES_ONLY_PROVIDERS, allPlugins, callEngine, cogitatorBase, fleetOf, fleetOffers, type EngineApi, type EngineKey, type EngineState, type ProviderAddition } from '@augur/core';
 import { pipePeer, readPipePeer, type PeerInfo } from './job-stamp.js';
 import { validStamp } from '@augur/dispatch-protocol';
@@ -91,7 +91,7 @@ export class IpcServer {
   ledgerSettings: () => import('@augur/dispatch-protocol').Methods['ledger_settings']['result'] = () => { throw new Error('Job alert settings are unavailable.'); };
   setLedgerSetting: (key: string, value: string) => void = () => { throw new Error('Job alert settings are unavailable.'); };
   ledgerDelivery: () => import('@augur/dispatch-protocol').LedgerDeliveryState[] = () => [];
-  constructor(private sup: Supervisor, private store: Store, private token: string, private routes: () => Record<string, RouteConfig> | null, private rates: () => RateCard = () => ({}), private routeFile: RouteFile | null = null, private agentToken: string | null = null, private aliasRefresh?: (label?: string) => Promise<unknown>) {}
+  constructor(private sup: Supervisor, private store: Store, private token: string, private routes: () => Record<string, RouteConfig> | null, private rates: () => RateCard = () => ({}), private routeFile: RouteFile | null = null, private agentToken: string | null = null, private aliasRefresh?: (label?: string) => Promise<unknown>, private share?: (input: Methods['share']['params']) => Promise<Methods['share']['result']>) {}
 
   /** The web token grants job alert settings; execution calls cannot waive the pick or claim an interactive caller. */
   async dispatch(method: string, params: unknown, peer: PeerInfo = {}): Promise<unknown> {
@@ -155,6 +155,10 @@ export class IpcServer {
       case 'replay': {
         const caller = role === 'agent' ? attestAgentRequest({ caller: p.caller } as JobRequest).caller : p.caller as JobRequest['caller'];
         return this.sup.replay(p.job as string, p.route as string, caller, p.parent as JobRequest['parent']);
+      }
+      case 'share': {
+        if (!this.share || !isObj(params)) throw new Error('Cogitator share commands are unavailable.');
+        return this.share(params as Methods['share']['params']);
       }
       case 'alias_refresh': if (role !== 'owner') throw new Error('Alias refresh is for the owner.'); return this.aliasRefresh?.(typeof p.label === 'string' ? p.label : undefined) ?? { error: 'Alias refresh is unavailable.' };
       case 'backlog_add': return this.sup.backlogAdd(p.item, role);

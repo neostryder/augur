@@ -27,6 +27,8 @@ export interface RouteConfig {
   options?: Record<string, string | number | boolean>;
   /** Route may dispatch further jobs. Off unless set. */
   delegation?: boolean;
+  /** The device key stays the same when a grant changes. */
+  share?: { keyName: string; priority: 'low' | 'normal' };
   notes?: string;
   /** A ceiling on what the route may use in a rolling period. A submit past it is refused. Every job in the period counts toward a job limit, and a dollar limit counts the jobs whose cost is known. */
   budget?: RouteBudget;
@@ -113,6 +115,7 @@ export interface Extraction {
   /** A final error reported by the engine, including on a nonzero exit. */
   failureReason?: string;
   failureCode?: string;
+  notice?: string;
   /** Native session id the harness reported. The service stores it when the job completes. */
   sessionId?: string;
   /** Where the answer came from when the service in front of the model says so: the machine and link that served it, and whether it was a fallback link. */

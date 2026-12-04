@@ -14,7 +14,7 @@ import {
 import { buildEnv } from '../env.js';
 import { scriptPath } from '../paths.js';
 import { keyFileOnly, keyFilePath } from '../secrets.js';
-import { openaiApi, anthropicApi } from '../adapters/api.js';
+import { openaiApi, anthropicApi, accessArgs } from '../adapters/api.js';
 import { optStr } from '../adapters/util.js';
 import { applySettings, cleanSettings, defaultSettings, settingsFromDocument } from './settings.js';
 import { ChatStore, diskBlobs, memoryBlobs } from './store.js';
@@ -78,7 +78,7 @@ export interface ChatDeps {
 }
 
 const chatMode = (r: RouteConfig): boolean => (optStr(r.options, 'mode') ?? 'chat') === 'chat';
-const isChatRoute = (r: RouteConfig): boolean => (r.adapter === 'openai-api' || r.adapter === 'anthropic-api') && chatMode(r);
+const isChatRoute = (r: RouteConfig): boolean => !r.share && (r.adapter === 'openai-api' || r.adapter === 'anthropic-api') && chatMode(r);
 const shapeOf = (r: RouteConfig): 'openai' | 'anthropic' => (r.adapter === 'anthropic-api' ? 'anthropic' : 'openai');
 
 function isLocalUrl(url: string): boolean {
@@ -181,10 +181,11 @@ export class ChatService {
   // ---- models ----
 
   private keyArgs(name: string, r: RouteConfig): { args: string[]; env: Record<string, string> } {
-    const o = r.options;
-    if (optStr(o, 'keySource') === 'store') return { args: ['--key-name', routeSecretName(name), '--key-file', keyFilePath(), ...(keyFileOnly() ? ['--key-file-only'] : [])], env: {} };
+    const o = r.options, access = accessArgs(r);
+    const storeArgs = ['--key-file', keyFilePath(), ...(keyFileOnly() ? ['--key-file-only'] : [])];
+    if (optStr(o, 'keySource') === 'store') return { args: ['--key-name', routeSecretName(name), ...storeArgs, ...access], env: {} };
     const envName = optStr(o, 'apiKeyEnv') as string;
-    return { args: ['--key-env', envName], env: process.env[envName] ? { [envName]: process.env[envName] as string } : {} };
+    return { args: ['--key-env', envName, ...(access.length ? [...storeArgs, ...access] : [])], env: process.env[envName] ? { [envName]: process.env[envName] as string } : {} };
   }
 
   private headers(r: RouteConfig): string[] {
@@ -201,7 +202,7 @@ export class ChatService {
     try {
       const k = this.keyArgs(name, r);
       const handle = (this.caller)(['--mode', 'capabilities', '--shape', 'openai', '--url', optStr(r.options, 'baseUrl') as string, ...k.args, ...this.headers(r), '--timeout-s', '10'], '{}',
-        buildEnv([], k.env));
+        buildEnv(['DBUS_SESSION_BUS_ADDRESS', 'XDG_RUNTIME_DIR'], k.env));
       for await (const ev of handle.events) if (ev.t !== 'error' && typeof ev === 'object' && 'schema' in ev) value = ev;
     } catch { value = null; }
     this.docs.set(name, { at: this.now(), value });
@@ -396,7 +397,7 @@ export class ChatService {
       const k = this.keyArgs(routeName, route);
       handle = this.caller(['--shape', info.shape, '--url', optStr(route.options, 'baseUrl') as string, '--model', optStr(route.options, 'model') as string, ...k.args, ...this.headers(route),
         '--timeout-s', String(typeof route.options?.timeoutS === 'number' ? route.options.timeoutS : 600)],
-      JSON.stringify({ system, messages: wire.filter(m => m.text || m.files.length), body, maxTokens: typeof route.options?.maxTokens === 'number' ? route.options.maxTokens : undefined }), buildEnv([], k.env));
+      JSON.stringify({ system, messages: wire.filter(m => m.text || m.files.length), body, maxTokens: typeof route.options?.maxTokens === 'number' ? route.options.maxTokens : undefined }), buildEnv(['DBUS_SESSION_BUS_ADDRESS', 'XDG_RUNTIME_DIR'], k.env));
 
       let text = '', reasoning = '', usage: ChatMessage['usage'], served: Record<string, string> | undefined, failed: string | null = null, lastSave = 0;
       const save = (state?: ChatMessage['state']) => store.updateMessage(assistant.id, { text, reasoning, ...(usage ? { usage } : {}), ...(served ? { served } : {}), ...(state ? { state } : {}), ...(failed ? { error: failed } : {}) });

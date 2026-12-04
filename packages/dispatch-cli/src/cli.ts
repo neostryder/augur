@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { ACTIVITIES, DATA_TIERS, OUTPUT_MODES, feedFor, fleetCatalog, fleetOf, fleetOffers } from '@augur/core';
 import type { AliasRefreshResult } from '@augur/core';
 import type { ActivityId, DataTier, EngineState, OutputMode, ProviderAdded, Snapshot } from '@augur/core';
-import { stampFromEnv, validStamp, EXIT_CODES, MAX_SCHEMA_BYTES, TOOL_TIERS, validateRunOptions, describeCapabilities, describeFigure, exitCodeForState, isTerminal, renderReport, renderResets, seatLines } from '@augur/dispatch-protocol';
+import { SHARE_BACKUP_NOTICE, stampFromEnv, validStamp, EXIT_CODES, MAX_SCHEMA_BYTES, TOOL_TIERS, validateRunOptions, describeCapabilities, describeFigure, exitCodeForState, isTerminal, renderReport, renderResets, seatLines } from '@augur/dispatch-protocol';
 import type { Stamp, Conversation, Depth, JobRecord, JobRequest, ProseAddParams, ProseStatus, ToolTier } from '@augur/dispatch-protocol';
 import { STATUS_TEXT, duration, isLive, servedText, statusLine } from '@augur/view-model';
 import { failureLine, ledgerDate, ledgerDetail, ledgerPage, ledgerQuery, ledgerTime } from '@augur/dispatch-protocol';
@@ -23,9 +23,10 @@ import { LOGIN_HELP, loginCmd } from './signin.js';
 import { WEB_HELP, webCmd } from './web.js';
 import { PROFILE_HELP, profileCmd } from './profile.js';
 import { PROVIDER_HELP, providerCmd } from './provider.js';
+import { SHARE_HELP, shareCmd } from './share.js';
 import { installOf, realFetch, updateAdvice, updateScriptInstall, versionOf } from './update.js';
 
-export interface Io { out(text: string): void; err(text: string): void; stdin(): string; env: NodeJS.ProcessEnv; cwd: string; /** A person is at the terminal: input and output are both attached to it. */ interactive?: boolean; columns?: number; signal?: AbortSignal; /** Reads one line with no echo, for a key typed at the terminal. */ readSecret?(prompt: string): Promise<string> }
+export interface Io { out(text: string): void; err(text: string): void; stdin(): string; env: NodeJS.ProcessEnv; cwd: string; /** A person is at the terminal: input and output are both attached to it. */ interactive?: boolean; stdoutTty?: boolean; columns?: number; signal?: AbortSignal; /** Reads one line with no echo, for a key typed at the terminal. */ readSecret?(prompt: string): Promise<string> }
 
 export const JOBS_ACTIVITY_TEXT = {
   stalled: 'STALLED',
@@ -125,6 +126,7 @@ ${LOGIN_HELP}
 ${WEB_HELP}
 ${PROFILE_HELP}
 ${PROVIDER_HELP}
+${SHARE_HELP}
 augur claude status | install | remove <code|desktop>     add or take out Augur's part of Claude Code or Claude Desktop
 augur claude hook subagent           the plugin's pick-before-subagent hook: reads Claude Code's hook JSON on standard input, adds a note, never blocks
 augur test <route> [--wait]          send a fixed one-word prompt through a route to check it works
@@ -137,7 +139,7 @@ Every command takes --json. Exit codes: 0 completed, 1 usage, 2 rejected, 3 need
 interface Parsed { cmd: string[]; flags: Map<string, string | true>; /** Values of the flags that may be given more than once, in order. */ repeated: Map<string, string[]> }
 const REPEATABLE = new Set(['attach', 'fact', 'must-include', 'must-avoid']);
 export function parse(argv: string[]): Parsed {
-  const cmd: string[] = [], flags = new Map<string, string | true>(), repeated = new Map<string, string[]>(), boolean = new Set(['json', 'watch', 'refresh', 'running', 'wait', 'named', 'follow', 'stderr', 'help', 'if-idle', 'keep-jobs', 'keep-prompt', 'no-failover', 'no-charter', 'urgent', 'waybar', 'all', 'force', 'stdin', 'dry-run', 'no-key', 'best', 'snippet', 'report', 'can-land-later', 'caller-chooses', 'untested', 'yes', 'enable', 'disable', 'purge']);
+  const cmd: string[] = [], flags = new Map<string, string | true>(), repeated = new Map<string, string[]>(), boolean = new Set(['json', 'watch', 'refresh', 'running', 'wait', 'named', 'follow', 'stderr', 'help', 'if-idle', 'keep-jobs', 'keep-prompt', 'no-failover', 'no-charter', 'urgent', 'waybar', 'all', 'force', 'stdin', 'dry-run', 'no-key', 'best', 'snippet', 'report', 'can-land-later', 'caller-chooses', 'untested', 'yes', 'enable', 'disable', 'purge', 'replace']);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i] as string;
     if (a === '-') { cmd.push(a); continue; }
@@ -367,6 +369,18 @@ export async function main(argv: string[], io: Io): Promise<number> {
       case 'profile': return await profileCmd(rest, { dryRun: p.flags.has('dry-run') }, { err: io.err, env: io.env, cwd: io.cwd }, say, new Date(), { addProvider: i => engineCall('addProvider', [i], io, opts) as Promise<ProviderAdded> });
       case 'provider': return await providerCmd(rest, { text: new Map([...p.flags].filter((e): e is [string, string] => typeof e[1] === 'string')), stdin: p.flags.has('stdin'), noKey: p.flags.has('no-key'), dryRun: p.flags.has('dry-run') },
         { ...io, out: io.out }, say, { addProvider: i => engineCall('addProvider', [i], io, opts) as Promise<ProviderAdded>, setProviderKey: (pv, field, value) => engineCall('setProviderKey', [pv, field, value], io, opts).then(() => undefined) });
+      case 'share': {
+        if (runsInsideJob(io)) throw new ServiceError('usage', 'Share commands are for the owner terminal.');
+        return await shareCmd(rest, p.flags, io, say, async input => {
+          const shareOpts = { ...opts, timeoutMs: 120000 };
+          try { return await call('share', input, shareOpts); }
+          catch (error) {
+            if (input.action !== 'join' || !(error instanceof ServiceError) || !['no_token', 'unreachable'].includes(error.code)) throw error;
+            if (!await launchService(io.env, opts)) throw error;
+            return call('share', input, shareOpts);
+          }
+        });
+      }
       case 'key': return await keyCmd(rest, { ...(opt('env') ? { env: opt('env') as string } : {}), stdin: p.flags.has('stdin') }, io, say);
       case 'login': case 'logout': return await loginCmd(rest, { stdin: p.flags.has('stdin') }, io, say, { call: (m, a) => engineCall(m, a, io, opts), sleep, now: () => Date.now() }, cmd === 'logout');
       case 'web': {
@@ -718,6 +732,10 @@ async function run(rest: string[], p: Parsed, io: Io, opts: Opts, say: (h: strin
   const w = await waitFor(res.id, null, io, opts, json, true, req.timeoutS ? req.timeoutS + 60 : null);
   if (w.code === EXIT_CODES.wait_timeout || w.code === EXIT_CODES.usage) return w.code;
   const r = await call('result', { id: w.id }, opts);
+  if (r && !json) {
+    if (r.job.reason && r.job.state === 'failed') io.err(failureLine(r.job.reason) + '\n');
+    if (r.job.warnings?.includes(SHARE_BACKUP_NOTICE)) io.err(SHARE_BACKUP_NOTICE + '\n');
+  }
   if (r) io.out(json ? JSON.stringify(w.chain.length > 1 ? { ...r, chain: w.chain, retriedAs: w.id } : r) + '\n' : (r.answer ?? '') + (r.answer?.endsWith('\n') ? '' : '\n'));
   return w.code;
 }

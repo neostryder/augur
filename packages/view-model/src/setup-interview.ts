@@ -2,7 +2,7 @@
 // Pure data: the steps, the answers, the read-back from a current setup, and the edit plan. The apps do the I/O.
 import { ACTIVITIES, balanceField, builtinProviders, checkEdit, checkValue } from '@augur/core';
 import type { ActivityId, PolicyEdit, ProposedRule } from '@augur/core';
-import { DEFAULT_BALANCE, DEFAULT_PACE_RULES, SECRET_OPTION, adapterInfo, balanceLeaves, checkBalanceSetting, lookup, resolveBalance } from '@augur/dispatch-protocol';
+import { DEFAULT_BALANCE, DEFAULT_PACE_RULES, SECRET_OPTION, adapterInfo, headerProblem, balanceLeaves, checkBalanceSetting, lookup, resolveBalance } from '@augur/dispatch-protocol';
 import type { BalanceRules, UsageSnapshot } from '@augur/dispatch-protocol';
 import { parseRoutesText } from './routes-model.js';
 
@@ -333,7 +333,7 @@ export function answersFromCurrent(current: SetupCurrent): SetupAnswers {
 
 export const PROFILE_KIND = 'augur-profile';
 /** Option names a profile refuses, because a profile never carries a key. */
-export const PROFILE_SECRET_OPTION = SECRET_OPTION;
+export const PROFILE_SECRET_OPTION = new RegExp(SECRET_OPTION.source + '|^(accessClientIdKey|accessClientSecretKey)$', 'i');
 
 const DH_KEYS = ['hostCountry', 'retainsPrompts', 'trainsOnPrompts', 'pinnedHost'] as const;
 const PROPOSAL_FIELDS = ['dataTier', 'askFirst', 'output', 'sandbox', 'effort', 'cost'] as const;
@@ -501,6 +501,10 @@ export function planProfileFile(text: string, existingRoutes: ReadonlySet<string
       if (!adapterInfo(r.adapter)) { plan.problems.push(`route ${r.name}: ${r.adapter} is not an adapter this Augur has.`); continue; }
       const secret = isObj(raw.options) ? Object.keys(raw.options).find(k => PROFILE_SECRET_OPTION.test(k)) : undefined;
       if (secret) { plan.problems.push(`route ${r.name}: the option ${secret} looks like a key. A profile never carries one; use augur key set ${r.name}.`); continue; }
+      if (raw.shareOwner !== undefined || (typeof r.options.headersJson === 'string' && headerProblem(r.options.headersJson))) {
+        plan.problems.push(`route ${r.name}: a profile cannot carry a share route or credential headers.`);
+        continue;
+      }
       if (existingRoutes.has(r.name)) plan.existing.push(r.name); else plan.routes.push({ name: r.name, entry: raw });
     }
   }

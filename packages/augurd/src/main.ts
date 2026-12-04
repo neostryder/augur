@@ -5,6 +5,8 @@ import { LayaBackend, ServerPool, ShadowBackend, createBackend, DEFAULT_SERVERS 
 import type { DecisionBackend } from '@augur/decision';
 import { ACTIVITIES, HOSTED, UsageEngine, registerBalanceSave } from '@augur/core';
 import { createKeyStore } from './keystore.js';
+import type { KeyStore } from './keystore.js';
+import { CogitatorShare, withSharePolicy } from './share.js';
 import { appDirs } from './paths.js';
 import { LocalJobSummarizer } from './job-summary.js';
 import { JobPoller } from './job-poller.js';
@@ -67,7 +69,7 @@ export function buildDecision(config: ReturnType<typeof loadConfig>, dir: string
   return { primary, local };
 }
 
-export interface ServiceOptions { dir?: string; home?: string; pipe?: string; routesPath?: string; engine?: boolean; scheduleAliasRefresh?: boolean }
+export interface ServiceOptions { dir?: string; home?: string; pipe?: string; routesPath?: string; engine?: boolean; scheduleAliasRefresh?: boolean; shareKeys?: KeyStore }
 
 export function createAliasSmoke(deps: {
   home: string; routes: () => Record<string, RouteConfig> | null; policy: () => PolicyFile | null;
@@ -118,8 +120,17 @@ export async function startService(opts: ServiceOptions = {}) {
   const config = loadConfig(dir), store = new Store(dir), token = ensureToken(dir), agentToken = ensureToken(dir, 'agent-token');
   const policy = policySource(join(home, 'policy.json')), usage = usageSource(join(home, 'usage.json'));
   const routesPath = opts.routesPath ?? process.env.AUGURD_ROUTES ?? join(home, 'dispatch', 'routes.json');
-  const routes = routeSource(routesPath);
+  const routes = routeSource(routesPath), registry = routeFile(routesPath);
+  const share = new CogitatorShare(registry, opts.shareKeys ?? createKeyStore({ dir: appDirs().config, nativeOnly: true }));
+  const syncShare = async (keyName?: string) => {
+    try {
+      const changes = await share.sync(keyName);
+      if (changes?.removed.length) log('Cogitator share removed routes: ' + changes.removed.join(', '));
+    } catch { log('Cogitator share sync failed. Run augur share sync for details.'); }
+  };
+  await syncShare();
   const routesNow = () => withCurrentLabels(routes.read(), policy.read());
+  const policyNow = () => withSharePolicy(policy.read(), routes.read());
   const local = await loadLocalAdapters();
   if (local.error) log(`local adapters were not loaded: ${local.error}`);
   const signIns = await loadLocalSignIn(home);
@@ -133,13 +144,13 @@ export async function startService(opts: ServiceOptions = {}) {
   const ledgerKeys = createKeyStore({ dir: appDirs().config });
   const cogitatorKey = () => engine ? ledgerKeys.get('cogitator.manageKey') : Promise.resolve(null);
   const supervisor = new Supervisor({ summarizer: new LocalJobSummarizer('http://127.0.0.1:8470', fetch, cogitatorKey), rates, store, config, dir, home, adapters: enabledAdapters(config.adapters, local.adapters), ...(decision ? { decision } : {}), decisions,
-    routes: routesNow, policy: () => policy.read(), usage: () => usage.read(), jobsOff });
+    routes: routesNow, policy: policyNow, usage: () => usage.read(), jobsOff, syncShare });
   const smokeAlias = createAliasSmoke({ home, routes: routesNow, policy: () => policy.read(), submit: (request, route) => supervisor.submit(request, route), getJob: id => store.get(id) });
   const runAliasRefresh = singleFlight(async (label?: string) => refreshAliasFiles(home, providerListings, label, new Date(), smokeAlias, (provider, modelId) => provider === 'openrouter' ? openRouterEndpoints(modelId) : Promise.resolve(null)));
-  const server = new IpcServer(supervisor, store, token, routesNow, rates, routeFile(routesPath), agentToken, runAliasRefresh);
+  const server = new IpcServer(supervisor, store, token, routesNow, rates, registry, agentToken, runAliasRefresh, input => share.command(input));
   // The engine is ready before the endpoint opens, so no caller ever finds the service half started.
   const override = process.env.AUGURD_ENGINE === '0' ? false : process.env.AUGURD_ENGINE === '1' ? true : undefined;
-  engine = (opts.engine ?? override ?? config.engine) ? await startEngine(server, log, async since => usageLedger(store.list({ since, limit: 2147483647 }), routesNow(), policy.read(), rates(), dir)) : null;
+  engine = (opts.engine ?? override ?? config.engine) ? await startEngine(server, log, async since => usageLedger(store.list({ since, limit: 2147483647 }), routesNow(), policyNow(), rates(), dir)) : null;
   try { await server.start(opts.pipe ?? pipeName(dir)); }
   catch (e) { engine?.stop(); await engine?.flush(); store.close(); throw e; }
   // The web app listens only when the owner turned it on. A port that is taken is logged and leaves the rest of the service running.
