@@ -84,6 +84,9 @@ export function evaluate(request: JobRequest, input: RuleInput): Decision {
   if (DATA_TIERS.indexOf(request.dataTier) > DATA_TIERS.indexOf(model.dataTier)) {
     return no('data_tier_too_high', `${route.model} may see ${model.dataTier} data at most, and the task is ${request.dataTier}.`);
   }
+  if (route.adapter === 'hermes-exec' && request.tools === 'read' && model.dataHandling?.pinnedHost && route.options?.readMode !== 'keep') {
+    return no('bad_request', 'Hermes safe mode ignores provider pins, so set readMode to keep for this read job.');
+  }
   if (model.sandbox && !capabilities.sandboxed) return no('sandbox_required', `${route.model} must run inside a sandbox, and this adapter runs on the host.`);
   if (request.tools === 'none' && !capabilities.enforcesReadOnly) return no('read_not_enforceable', `${route.model} has a tools: none rule, and this adapter cannot enforce it.`);
   // The stricter of the rule's output mode and the request's applies.

@@ -180,7 +180,7 @@ Earlier labels keep working. Each entry records the labels it replaces as aliase
 
 A model the catalog adds starts from the rules of the model it comes from and never gets a wider data level than that model had.
 
-All OpenRouter models in the catalog (deepseek, glm, and mimo) have rules that record host country US, no prompt retention, no training on prompts, and the pinned host DeepInfra. Their routes run on the `hermes-exec` adapter, which has no `host` option, so Augur neither applies nor checks the pin. The pin lives in Hermes Agent's own config.yaml, where the `provider_routing.models.<model id>` entry sets `only` and `order` to DeepInfra and `data_collection` to deny, so OpenRouter fails the request instead of using another host. For the pin to apply to read jobs, the route must set the route option `readMode` to `keep`. With the default `safe`, Hermes safe mode ignores the pin.
+All OpenRouter models in the catalog (deepseek, glm, and mimo) have rules that record host country US, no prompt retention, no training on prompts, and the pinned host DeepInfra. Their routes run on the `hermes-exec` adapter, which relies on Hermes settings to apply the pin. The pin lives in Hermes Agent's own config.yaml, where the `provider_routing.models.<model id>` entry sets `only` and `order` to DeepInfra and `data_collection` to deny, so OpenRouter fails the request instead of using another host. When policy records a provider pin, Augur requires `readMode` to be `keep` for read jobs because the default `safe` mode ignores the pin.
 
 ```json
 {
@@ -439,7 +439,7 @@ Runs the Hermes command line with a prompt and reads its usage file.
 | --- | --- | --- |
 | `model` (required) | text | The model id Hermes passes to its provider. |
 | `provider` | text | The Hermes provider id passed to `hermes --provider`, such as openrouter; leave it empty to use Hermes's default provider. |
-| `readMode` | safe, keep | `safe` (the default) runs read jobs in Hermes safe mode, and safe mode ignores your Hermes settings, including any provider pin (a rule that sends a model's requests only to one named host). `keep` runs read jobs with your Hermes settings, so a provider pin still applies, and still skips rules files. |
+| `readMode` | safe, keep | `safe` (the default) runs read jobs in Hermes safe mode, which ignores your Hermes settings, including provider pins. When policy records a provider pin, read jobs require `keep`, which uses your Hermes settings and skips rules files. |
 | `command` | text | Full path to the harness, for when it is not on the search path. |
 | `envAllow` | text | Names of environment variables the harness may read, separated by commas. Nothing else from the service is passed on. |
 
