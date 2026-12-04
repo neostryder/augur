@@ -1,6 +1,7 @@
 import { existsSync, readFileSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readFleet } from '@augur/core';
 import { DecisionLog } from '../src/decisions.js';
 import { readGate } from '../src/balance-files.js';
 import { attestAgentRequest } from '../src/ipc.js';
@@ -154,6 +155,31 @@ describe('picks through the service', () => {
     const e = setup(); e.writeUsage(99);
     expect(e.sup.submit(request({ text: 'SLEEP 0' }, e.root))).toMatchObject({ rejected: { code: 'quota_denied' } });
     expect(Object.keys(ROUTES).length).toBeGreaterThan(0);
+  });
+});
+
+describe('fleet chain admission', () => {
+  it.each([
+    { name: 'refuses regulated data when a fallback is limited to internal', dataTier: 'regulated', chain: ['gemma-4-12b', 'gemma-4-12b-uncensored@local'], allowed: false },
+    { name: 'admits internal data when a fallback is limited to internal', dataTier: 'internal', chain: ['gemma-4-12b', 'gemma-4-12b-uncensored@local'], allowed: true },
+    { name: 'admits regulated data when every link permits it', dataTier: 'regulated', chain: ['gemma-4-12b', 'gemma-4-e4b-it-qat'], allowed: true },
+    { name: 'admits regulated data when the role has no fleet chain', dataTier: 'regulated', chain: null, allowed: true },
+  ] as const)('$name', async ({ dataTier, chain, allowed }) => {
+    const e = setup({ requirePick: true }), policyPath = join(e.home, 'policy.json'), p = JSON.parse(readFileSync(policyPath, 'utf8'));
+    const model = 'cogitator/summarize', activity = 'summarize_extract', session = 'fleet-session';
+    p.providers.cogitator = { ...p.providers.test, models: {
+      [model]: { ...p.providers.test.models['test/fake'], id: 'summarize', dataTier: 'regulated', activities: { [activity]: 'preferred' } },
+    } };
+    writeFileSync(policyPath, JSON.stringify(p));
+    e.writeRoutes({ local: { ...ROUTES.fake, model } });
+    const fleet = readFleet({ self: { name: 'local', ledger: { models: [{ id: 'gemma-4-12b', state: 'ready' }] },
+      roles: chain ? [{ name: 'summarize', chain }] : [] } });
+    writeFileSync(join(e.home, 'usage.json'), JSON.stringify({ providers: { cogitator: { fetchedAt: new Date().toISOString(), notes: { fleet } } } }));
+    expect(await e.sup.pick({ activity, dataTier: 'internal', session, best: true })).toMatchObject({ pick: model });
+    vi.spyOn(e.sup, 'tick').mockImplementation(() => {});
+    const submitted = e.sup.submit(request({ route: 'local', activity, dataTier, caller: caller(session) }, e.root));
+    if (allowed) expect(submitted).toMatchObject({ id: expect.any(String) });
+    else expect(submitted).toEqual({ rejected: { code: 'data_tier_too_high', reason: 'The task is regulated, and the Cogitator chain link gemma-4-12b-uncensored is limited to internal data.' } });
   });
 });
 

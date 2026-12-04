@@ -5,6 +5,7 @@ import type { AdapterCapabilities, RouteConfig } from './adapter.js';
 import { PACE, factorModels, isWindowMeter, ageMinutes, freshLimits, leastUsed, pressure, usageFactors } from './pace.js';
 import type { UsageSnapshot } from './pace.js';
 import { resolveBalance } from './balance.js';
+import { fleetChainRestriction, localId } from './fleet-pick.js';
 import type { JobRequest, Rejection } from './spec.js';
 
 export interface RuleInput {
@@ -84,6 +85,8 @@ export function evaluate(request: JobRequest, input: RuleInput): Decision {
   if (DATA_TIERS.indexOf(request.dataTier) > DATA_TIERS.indexOf(model.dataTier)) {
     return no('data_tier_too_high', `${route.model} may see ${model.dataTier} data at most, and the task is ${request.dataTier}.`);
   }
+  const id = localId(policy, route.model), restriction = id ? fleetChainRestriction(input.usage, id, request.dataTier, now) : null;
+  if (restriction) return no('data_tier_too_high', `The task is ${request.dataTier}, and the Cogitator chain link ${restriction}.`);
   if (route.adapter === 'hermes-exec' && request.tools === 'read' && model.dataHandling?.pinnedHost && route.options?.readMode !== 'keep') {
     return no('bad_request', 'Hermes safe mode ignores provider pins, so set readMode to keep for this read job.');
   }
