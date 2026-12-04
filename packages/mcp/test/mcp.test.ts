@@ -335,13 +335,35 @@ describe('ledger tools', () => {
 });
 
 describe('the server', () => {
+  it('sends reset planning actions through the service and returns status as structured content', async () => {
+    const [a, b] = InMemoryTransport.createLinkedPair(), calls: Calls[] = [];
+    const rows = [{ provider: 'claude', kind: 'refill', resetMarginDays: 3, grants: [], week: null, why: 'No unused resets' }];
+    const server = buildServer(createTools(deps({ reset_plan: rows }, calls)), 'test');
+    const client = new Client({ name: 'test', version: '1' });
+    await Promise.all([server.connect(a), client.connect(b)]);
+    try {
+      for (const request of [
+        { action: 'status', provider: 'claude' },
+        { action: 'set', provider: 'claude', entries: ['2@2099-10-31', '1'] },
+        { action: 'week', on: false },
+        { action: 'margin', days: 0 },
+      ]) {
+        const result = await client.callTool({ name: 'augur_reset_plan', arguments: request });
+        expect(result.structuredContent).toEqual({ providers: rows });
+        expect(calls.at(-1)).toMatchObject({ method: 'reset_plan', params: request });
+      }
+      expect((await client.callTool({ name: 'augur_reset_plan', arguments: { action: 'week' } })).isError).toBe(true);
+      expect(calls).toHaveLength(4);
+    } finally { await client.close(); await server.close(); }
+  });
+
   it('offers the MCP tools with the rules in its instructions, and runs one through a client', async () => {
     const [a, b] = InMemoryTransport.createLinkedPair();
     const server = buildServer(createTools(deps({ routes: ROUTES, resets: { events: [], summary: { rows: 0, meters: [] } } })), 'test');
     const client = new Client({ name: 'test', version: '1' });
     await Promise.all([server.connect(a), client.connect(b)]);
     const { tools } = await client.listTools();
-    expect(tools.map(t => t.name).sort()).toEqual(['alias_list', 'augur_alerts', 'augur_backlog_add', 'augur_backlog_list', 'augur_backlog_status', 'augur_balance', 'augur_cancel', 'augur_job', 'augur_job_counts', 'augur_jobs', 'augur_models', 'augur_nodes', 'augur_pick', 'augur_pick_preview', 'augur_policy', 'augur_policy_edit', 'augur_pressure', 'augur_prose_add', 'augur_prose_list', 'augur_prose_status', 'augur_replay', 'augur_resets', 'augur_route_add', 'augur_routes', 'augur_run', 'gate_report', 'gate_status']);
+    expect(tools.map(t => t.name).sort()).toEqual(['alias_list', 'augur_alerts', 'augur_backlog_add', 'augur_backlog_list', 'augur_backlog_status', 'augur_balance', 'augur_cancel', 'augur_job', 'augur_job_counts', 'augur_jobs', 'augur_models', 'augur_nodes', 'augur_pick', 'augur_pick_preview', 'augur_policy', 'augur_policy_edit', 'augur_pressure', 'augur_prose_add', 'augur_prose_list', 'augur_prose_status', 'augur_replay', 'augur_reset_plan', 'augur_resets', 'augur_route_add', 'augur_routes', 'augur_run', 'gate_report', 'gate_status']);
     expect(tools.map(t => t.name)).not.toContain('prose_approve');
     expect(tools.some(t => /alias_(accept|reject)/.test(t.name))).toBe(false);
     expect(tools.some(t => /backlog_(run|drop|release)/.test(t.name))).toBe(false);

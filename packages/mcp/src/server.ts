@@ -158,6 +158,18 @@ export function buildServer(tools: Tools, version: string): McpServer {
     },
   }, async (a) => out(await tools.resets(a)));
 
+  server.registerTool('augur_reset_plan', {
+    title: 'Plan limit resets', annotations: { readOnlyHint: false, destructiveHint: true, openWorldHint: false },
+    description: 'Shows reset grants and week status, replaces manual grants, turns a manual week on or off, or sets the margin. Changes require permission to apply all edits.',
+    inputSchema: {
+      action: z.enum(['status', 'set', 'week', 'margin']),
+      provider: z.string().min(1).optional().describe('Required for set. Status defaults to all providers. Week and margin default to claude.'),
+      entries: z.array(z.string()).min(1).optional().describe('For set, counts with optional @YYYY-MM-DD expiries. A bare count has no expiry.'),
+      on: z.boolean().optional().describe('For week, true starts a manual week and false clears it.'),
+      days: z.number().int().min(0).optional().describe('For margin, the number of days to shift the expiry cutoff.'),
+    },
+  }, async (a) => out(await tools.resetPlan(a)));
+
   server.registerTool('augur_pressure', {
     title: 'Plan usage pressure', annotations: readOnly,
     description: 'Shows how much room each model has under its provider\'s plan right now. A low factor means its provider is close to a limit.',
