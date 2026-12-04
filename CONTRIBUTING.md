@@ -43,6 +43,8 @@ pnpm -r test
 cd apps/desktop/src-tauri && cargo fmt --check && cargo check
 ```
 
+The Dependabot auto-merge workflow requires the pull request head to match the triggering run's commit SHA. Run `bash .github/test-dependabot-automerge.sh` with `jq` to test the merge and check gates locally with a stubbed GitHub CLI.
+
 The prose queue's tests are in `packages/augurd/test/prose-queue.test.ts`, and `pnpm --filter @augur/augurd test -- prose-queue` runs only those.
 
 The alias tests in `packages/augurd/test/alias-*.test.ts` and `packages/core/test/aliases.test.ts` use fake listings and a fake smoke job in temporary folders, so they never reach the network, run a model, or touch the real `~/.augur`. New alias tests keep to that.
