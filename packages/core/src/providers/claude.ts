@@ -1,6 +1,7 @@
 import type { Host, ProviderPlugin, Meter } from '../types.js';
 import { HttpError, json, obj, num, round, iso } from '../util.js';
 import { ownAccessToken, ownSession } from '../signin.js';
+import { manualResetGrants, openGrants, resetGrantField } from '../reset-weeks.js';
 
 const file = '.claude/.credentials.json';
 const service = 'Claude Code-credentials';
@@ -56,27 +57,17 @@ async function withLogin(host: Host, call: (token: string) => Promise<unknown>):
   catch (error) { if (!(error instanceof HttpError) || error.status !== 401) throw error; token = await refresh(host); return obj(await call(token)); }
 }
 
-/** The resets still usable in the grants claude.ai lists: not paused, not ended, with some left. `endsAt` is the earliest end among them. */
-function openGrants(value: unknown, now: Date): { left: number; endsAt: string | null } {
-  let left = 0, endsAt: string | null = null;
-  for (const raw of Array.isArray(value) ? value : []) {
-    const g = obj(raw), count = num(g.resetsLeft), end = typeof g.endsAt === 'string' ? Date.parse(g.endsAt) : NaN;
-    if (g.paused === true || !count || count < 1 || (Number.isFinite(end) && end <= now.getTime())) continue;
-    left += Math.floor(count);
-    if (Number.isFinite(end) && (endsAt === null || end < Date.parse(endsAt))) endsAt = new Date(end).toISOString();
-  }
-  return { left, endsAt };
-}
-
 const headers = (token: string) => ({ Authorization: `Bearer ${token}`, 'anthropic-beta': 'oauth-2025-04-20', 'User-Agent': 'claude-code/2.1' });
 
 export const claude: ProviderPlugin = {
   id: 'claude', color: { light: '#eb6834', dark: '#d95926' }, name: 'Claude', needsLocalLogin: true,
   links: { usage: 'https://claude.ai/settings/usage', status: 'https://status.claude.com/', statusApi: 'https://status.claude.com/api/v2/status.json' },
   fields: [
-    { key: 'web', label: 'Read resets from claude.ai', kind: 'toggle', help: 'Counts the limit resets listed on your claude.ai usage page, which the Claude API does not report. Sign in below once. Each reset counts as one more full window of room.' },
+    { key: 'web', label: 'Read resets from claude.ai', kind: 'toggle', help: 'Reads refill resets and their expiries from your claude.ai usage page. Sign in below once.' },
     { key: 'signin', label: 'claude.ai', kind: 'signin', site: 'claude', help: 'Sign in to claude.ai once so Augur can read your limit resets.' },
-    { key: 'resets', label: 'Limit resets in hand', kind: 'text', placeholder: '0', help: 'The count to use when the claude.ai reading is off or unavailable.' },
+    resetGrantField('claude'),
+    { key: 'resetMarginDays', label: 'Reset week margin (days)', kind: 'text', placeholder: '3', help: 'Shifts the expiry cutoff past the regular weekly reset. The default is 3 days.' },
+    { key: 'resetLeadDays', label: 'Reset expiry lead time (days)', kind: 'text', placeholder: '28', help: 'Shows an upcoming expiry on the Usage card. The default is 28 days.' },
   ],
   detect: async host => { if (await ownSession(host, 'claude')) return true; try { await read(host); return true; } catch { return false; } },
   async fetch(host, settings, options) {
@@ -99,14 +90,14 @@ export const claude: ProviderPlugin = {
     const extra = obj(data.extra_usage), spend = obj(data.spend), used = obj(spend.used);
     const money = extra.is_enabled && num(used.amount_minor) !== null ? [{ id: 'extra', label: 'Extra usage spend',
       amount: round(Number(used.amount_minor) / 10 ** (num(used.exponent) ?? 2), 2), currency: String(used.currency ?? 'USD') }] : [];
-    const manual = Math.max(0, Math.floor(Number(settings?.resets) || 0)), own = await ownSession(host, 'claude');
+    const own = await ownSession(host, 'claude');
     const planName = own ? own.plan ?? null : obj((await read(host)).data.claudeAiOauth).subscriptionType ?? null;
-    const web = settings?.web === true && host.webSession ? await host.webSession('claude', { fresh: options?.force === true }).catch(() => null) : null;
-    const grants = web?.signedIn === true ? openGrants(web.grants, host.now?.() ?? new Date()) : null;
-    const resets = grants ? grants.left : manual;
+    const web = settings?.web === true ? await (host.webSession?.('claude', { fresh: options?.force === true }).catch(() => undefined) ?? null) : undefined;
+    const { grants, left, endsAt } = openGrants(web?.signedIn === true ? web.grants : manualResetGrants(settings?.resets), host.now?.() ?? new Date());
     return { plan: planName, meters, money,
-      notes: { extra_usage_enabled: !!extra.is_enabled, spend_percent: spend.percent ?? null, ...(resets > 0 ? { resets_available: resets } : {}),
-        ...(grants?.endsAt ? { resetsEndsAt: grants.endsAt } : {}),
+      notes: { extra_usage_enabled: !!extra.is_enabled, spend_percent: spend.percent ?? null, resetGrants: grants, ...(left > 0 ? { resets_available: left } : {}),
+        ...(endsAt ? { resetsEndsAt: endsAt } : {}),
+        ...(web === null ? { resetsNeedWindow: true } : {}),
         ...(web?.signedIn === true ? { webSessions: { claude: true } } : {}),
         ...(web?.signedIn === false ? (web.reason === 'challenge' ? { resetsChallenge: true } : { resetsSignIn: true }) : {}) } };
   },

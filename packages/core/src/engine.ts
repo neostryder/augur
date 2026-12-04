@@ -3,6 +3,7 @@ import { builtinProviders } from './providers/index.js';
 import { genericProvider } from './generic.js';
 import { fetchStatus } from './status.js';
 import { userError } from './util.js';
+import { withResetSettings } from './reset-weeks.js';
 
 export interface CollectOptions {
   /** Refresh every provider now, ignoring per-provider intervals. */
@@ -59,5 +60,5 @@ export async function collect(host: Host, config: AppConfig, previous?: Snapshot
       return [row.id, carried as ProviderSnapshot] as const;
     }
   }));
-  return { schema: 1, generatedAt: (host.now?.() ?? new Date()).toISOString(), providers: Object.fromEntries(entries) };
+  return withResetSettings({ schema: 1, generatedAt: (host.now?.() ?? new Date()).toISOString(), providers: Object.fromEntries(entries) }, config.providers);
 }
