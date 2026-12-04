@@ -16,7 +16,7 @@ import { scriptPath } from '../paths.js';
 import { keyFileOnly, keyFilePath } from '../secrets.js';
 import { openaiApi, anthropicApi, accessArgs } from '../adapters/api.js';
 import { optStr } from '../adapters/util.js';
-import { applySettings, cleanSettings, defaultSettings, settingsFromDocument } from './settings.js';
+import { applySettings, clampReplySetting, cleanSettings, defaultSettings, settingsFromDocument } from './settings.js';
 import { ChatStore, diskBlobs, memoryBlobs } from './store.js';
 import type { Principal } from './principal.js';
 import type { UserStore } from './users.js';
@@ -270,7 +270,7 @@ export class ChatService {
     const why = this.clearance(input.route, r, tier);
     if (why) throw new Error(why);
     const store = input.temporary ? this.temp : this.saved;
-    const made = store.create({ route: input.route, tier, ...(input.title ? { title: input.title } : {}), ...(input.system ? { system: input.system } : {}), ...(input.settings ? { settings: input.settings } : {}) }, this.owner(principal));
+    const made = store.create({ route: input.route, tier, ...(input.title ? { title: input.title } : {}), ...(input.system ? { system: input.system } : {}), ...(input.settings ? { settings: clampReplySetting(input.settings, r.options?.maxTokens) } : {}) }, this.owner(principal));
     return { ...made, temporary: store === this.temp };
   }
 
@@ -280,14 +280,15 @@ export class ChatService {
     if (patch.tier !== undefined && DATA_TIERS.indexOf(patch.tier) < DATA_TIERS.indexOf(chat.tier) && chat.messages > 0) throw new Error('A chat that has messages cannot be set to a lower data tier, since what it holds has already been sent.');
     const tier = patch.tier ?? chat.tier, route = patch.route ?? chat.route;
     this.access(principal, route, tier);
+    const r = this.d.routes()?.[route];
     if (patch.route !== undefined || patch.tier !== undefined) {
-      const r = this.d.routes()?.[route];
       if (!r || !isChatRoute(r)) throw new Error('That route cannot chat.');
       const why = this.clearance(route, r, tier);
       if (why) throw new Error(why);
     }
     if (patch.head !== undefined && patch.head !== null && store.getMessage(patch.head)?.chat !== id) throw new Error('That message is not in this chat.');
-    const next = store.update(id, { ...patch, ...(patch.title !== undefined ? { title: patch.title.slice(0, CHAT_TITLE_MAX) } : {}) }, this.owner(principal));
+    const settings = patch.settings ?? (patch.route !== undefined ? chat.settings : undefined);
+    const next = store.update(id, { ...patch, ...(settings ? { settings: clampReplySetting(settings, r?.options?.maxTokens) } : {}), ...(patch.title !== undefined ? { title: patch.title.slice(0, CHAT_TITLE_MAX) } : {}) }, this.owner(principal));
     return { ...next!, temporary: store === this.temp };
   }
 
@@ -327,23 +328,29 @@ export class ChatService {
     const owner = this.owner(principal), chat = store?.get(params.chat, owner);
     if (!store || !chat) { yield { t: 'error', message: 'No such chat.' }; return; }
     if (this.running.has(chat.id)) { yield { t: 'error', message: 'This chat is already writing a reply.' }; return; }
-    const routeName = params.route ?? chat.route, route = this.d.routes()?.[routeName];
-    if (!route || !isChatRoute(route)) { yield { t: 'error', message: 'That route cannot chat.' }; return; }
+    const routeName = params.route ?? chat.route, initialRoute = this.d.routes()?.[routeName];
+    if (!initialRoute || !isChatRoute(initialRoute)) { yield { t: 'error', message: 'That route cannot chat.' }; return; }
     try { this.access(principal, routeName, chat.tier); this.quota(principal); } catch (e) { yield { t: 'error', message: (e as Error).message }; return; }
-    const why = this.clearance(routeName, route, chat.tier);
+    const why = this.clearance(routeName, initialRoute, chat.tier);
     if (why) { yield { t: 'error', message: why }; return; }
     let stopped = false, handle: CallHandle | undefined;
     this.running.set(chat.id, () => { stopped = true; handle?.stop(); });
     try {
-      let info: ChatModelInfo | undefined;
+      let info: ChatModelInfo | undefined, tier: DataTier;
       try {
         info = (await this.models(principal)).find(m => m.route === routeName);
         if (this.closed) return;
-        this.access(principal, routeName, chat.tier);
+        const current = store.get(chat.id, owner);
+        if (!current) { yield { t: 'error', message: 'No such chat.' }; return; }
+        tier = current.tier;
+        this.access(principal, routeName, tier);
         this.quota(principal);
       } catch (e) { yield { t: 'error', message: (e as Error).message }; return; }
-      if (!store.get(chat.id, owner)) { yield { t: 'error', message: 'No such chat.' }; return; }
-      if (!info) { yield { t: 'error', message: 'That route is not available.' }; return; }
+      const route = this.d.routes()?.[routeName];
+      if (!route || !isChatRoute(route)) { yield { t: 'error', message: 'That route cannot chat.' }; return; }
+      const refusal = this.clearance(routeName, route, tier);
+      if (refusal) { yield { t: 'error', message: refusal }; return; }
+      if (!info || !this.d.adapters.has(route.adapter)) { yield { t: 'error', message: 'That route is not available.' }; return; }
 
       // Where the new messages hang. A retry answers an existing user message again; anything else adds a user message under `parent`, or the head.
       let user: ChatMessage;
@@ -395,7 +402,7 @@ export class ChatService {
       const body: Record<string, unknown> = {};
       const { system } = applySettings(info.settings, cleanSettings(info.settings, chat.settings), body);
       const k = this.keyArgs(routeName, route);
-      handle = this.caller(['--shape', info.shape, '--url', optStr(route.options, 'baseUrl') as string, '--model', optStr(route.options, 'model') as string, ...k.args, ...this.headers(route),
+      handle = this.caller(['--shape', shapeOf(route), '--url', optStr(route.options, 'baseUrl') as string, '--model', optStr(route.options, 'model') as string, ...k.args, ...this.headers(route),
         '--timeout-s', String(typeof route.options?.timeoutS === 'number' ? route.options.timeoutS : 600)],
       JSON.stringify({ system, messages: wire.filter(m => m.text || m.files.length), body, maxTokens: typeof route.options?.maxTokens === 'number' ? route.options.maxTokens : undefined }), buildEnv(['DBUS_SESSION_BUS_ADDRESS', 'XDG_RUNTIME_DIR'], k.env));
 

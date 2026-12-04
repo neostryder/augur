@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { join } from 'node:path';
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import type { ChatEvent, RouteConfig } from '@augur/dispatch-protocol';
 import { ChatService, classifyFile, titleFrom, type Caller } from '../src/chat/service.js';
@@ -109,6 +109,27 @@ describe('chat service', () => {
     expect(svc.stop(owner, chat.id)).toBe(false);
     expect((await collect(svc.send(owner, { chat: chat.id, text: 'next' }))).at(-1)).toMatchObject({ t: 'done', message: { state: 'done' } });
     expect(seen).toHaveLength(1);
+  });
+
+  it.each(['public', 'internal'] as const)('checks the chat tier when discovery ends with %s clearance', async tier => {
+    const { svc, seen, release } = discovering(), chat = svc.create(owner, { route: 'text', tier: 'internal' });
+    svc.saved.addMessage({ chat: chat.id, parent: null, role: 'user', text: 'earlier message' });
+    const events = collect(svc.send(owner, { chat: chat.id, text: 'next message' }));
+    if (tier === 'public') {
+      const path = join(envs.at(-1)!.home, 'policy.json'), policy = JSON.parse(readFileSync(path, 'utf8'));
+      policy.providers.test.models['test/text'].dataTier = tier;
+      writeFileSync(path, JSON.stringify(policy));
+    }
+    release();
+    if (tier === 'public') {
+      expect(await events).toEqual([{ t: 'error', message: 'test/text may see public data at most, and the task is internal.' }]);
+      expect(seen).toEqual([]);
+      expect(svc.get(owner, chat.id)!.tree).toHaveLength(1);
+    } else {
+      expect((await events).at(-1)).toMatchObject({ t: 'done', message: { state: 'done' } });
+      expect(seen).toHaveLength(1);
+      expect(JSON.parse(seen[0]!.stdin).messages.map((m: { text: string }) => m.text)).toEqual(['earlier message', 'next message']);
+    }
   });
 
   it.each(['remove', 'purge', 'orphan', 'close'] as const)('prevents a reply after %s during discovery', async action => {
@@ -225,6 +246,24 @@ describe('chat service', () => {
 
 describe('chat principals', () => {
   const alice = { kind: 'user', user: 'alice' } as const, bob = { kind: 'user', user: 'bob' } as const;
+
+  it('clamps saved reply length on create, settings update, and route change', () => {
+    const svc = make(scripted([]), { text: route({ maxTokens: 500 }), lower: route({ maxTokens: 200 }), uncapped: route() });
+    stores.at(-1)!.addUser({ id: 'member', name: 'Member', models: ['text', 'lower', 'uncapped'] });
+    const member = { kind: 'user', user: 'member' } as const;
+    const chat = svc.create(member, { route: 'text', settings: { max_tokens: 1000, temperature: 0.5 } });
+    expect(svc.get(member, chat.id)!.settings).toEqual({ max_tokens: 500, temperature: 0.5 });
+    svc.update(member, chat.id, { settings: { max_tokens: '800' } });
+    expect(svc.get(member, chat.id)!.settings).toEqual({ max_tokens: 500 });
+    svc.update(member, chat.id, { route: 'lower' });
+    expect(svc.get(member, chat.id)!.settings).toEqual({ max_tokens: 200 });
+    svc.update(member, chat.id, { settings: { max_tokens: 100 } });
+    expect(svc.get(member, chat.id)!.settings).toEqual({ max_tokens: 100 });
+    svc.update(member, chat.id, { route: 'uncapped', settings: { max_tokens: 1000 } });
+    expect(svc.get(member, chat.id)!.settings).toEqual({ max_tokens: 1000 });
+    svc.update(member, chat.id, { route: 'text', settings: {} });
+    expect(svc.get(member, chat.id)!.settings).toEqual({});
+  });
   const ready = (now?: () => number, routes?: Record<string, RouteConfig>) => {
     const seen: Array<{ args: string[]; stdin: string }> = [], svc = make(scripted([{ t: 'delta', text: 'ok' }, { t: 'done' }], seen), routes, now), users = stores.at(-1)!;
     users.addUser({ id: 'alice', name: 'Alice', models: ['text'] });

@@ -20,6 +20,7 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ### Fixed
 
+- [Visible] [Security] Chat rechecks the current data-tier rules before sending a reply request and caps each reply at the route's configured token limit.
 - [Internal] [Security] Dependabot auto-merge requires the pull request head to match the commit SHA from the completed check run.
 - [Visible] [Security] Hermes read jobs require `readMode` set to `keep` when policy records a provider pin.
 - [Visible] [Security] The service drops named pick claims from restricted tokens and applies eligibility rules, balance exclusions, pick caps, and training requirements to caller-selected role candidates.

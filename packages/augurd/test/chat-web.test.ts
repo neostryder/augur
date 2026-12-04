@@ -295,14 +295,36 @@ describe('service chat listener', () => {
 });
 
 describe('chat-call', () => {
-  const run = (port: number, input: unknown, extra: string[] = []) => new Promise<Array<Record<string, unknown>>>(resolve => {
-    const child = spawn(process.execPath, [CALL, '--shape', 'openai', '--url', `http://127.0.0.1:${port}/v1`, '--model', 'm', '--key-env', 'CHAT_TEST_KEY', '--timeout-s', '20', ...extra],
+  const run = (port: number, input: unknown, shape = 'openai') => new Promise<Array<Record<string, unknown>>>(resolve => {
+    const child = spawn(process.execPath, [CALL, '--shape', shape, '--url', `http://127.0.0.1:${port}/v1`, '--model', 'm', '--key-env', 'CHAT_TEST_KEY', '--timeout-s', '20'],
       { env: { ...process.env, CHAT_TEST_KEY: 'secret-key-value' }, windowsHide: true });
     let out = '';
     child.stdout.on('data', d => { out += String(d); });
     child.on('close', () => resolve(out.trim().split('\n').filter(Boolean).map(l => JSON.parse(l) as Record<string, unknown>)));
     child.stdin.end(JSON.stringify(input));
   });
+
+  it.each(['openai', 'anthropic'])('applies the route reply limit in %s requests', async shape => {
+    const seen: Array<Record<string, unknown>> = [];
+    const srv = http.createServer(async (req, res) => {
+      let raw = '';
+      for await (const chunk of req) raw += String(chunk);
+      seen.push(JSON.parse(raw));
+      res.writeHead(200, { 'content-type': 'text/event-stream' });
+      res.end('data: [DONE]\n\n');
+    });
+    await new Promise<void>(r => srv.listen(0, '127.0.0.1', r));
+    closers.push(() => { srv.close(); });
+    const port = (srv.address() as { port: number }).port, messages = [{ role: 'user', text: 'q' }];
+    for (const [maxTokens, userLimit, expected] of [
+      [500, 1000, 500], [500, undefined, 500], [500, 200, 200],
+      [undefined, 1000, 1000], [undefined, undefined, shape === 'anthropic' ? 4096 : undefined], [0, 1000, 1000],
+    ]) {
+      const lines = await run(port, { messages, maxTokens, body: { max_tokens: userLimit } }, shape);
+      expect(lines.at(-1)).toEqual({ t: 'done' });
+      expect(seen.at(-1)!.max_tokens).toBe(expected);
+    }
+  }, 30000);
 
   it('splits inline think tags and reasoning fields from the answer, and reports usage', async () => {
     let seenAuth = '';

@@ -7,6 +7,7 @@
 
 import { readFileSync } from 'node:fs';
 import { missingKeyMessage, redactKeys, resolveAccessHeaders, resolveApiKey } from '../adapters/api-key.ts';
+import { replyTokenCeiling } from './settings.ts';
 
 const args = process.argv.slice(2);
 const opt = (name: string): string | undefined => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
@@ -75,10 +76,12 @@ function parts(m: InMessage): { text: string; images: Array<{ mime: string; data
 }
 
 const turns = input.messages.map(m => ({ role: m.role, ...parts(m) }));
+const ceiling = replyTokenCeiling(input.maxTokens), userLimit = input.body?.max_tokens;
+const capped = (max: number, value: unknown): number => typeof value === 'number' && Number.isFinite(value) ? Math.min(max, value) : max;
 let body: Record<string, unknown>;
 if (anthropic) {
   body = {
-    ...input.body, model, max_tokens: (input.body?.max_tokens as number | undefined) ?? input.maxTokens ?? 4096, stream: true,
+    ...input.body, model, max_tokens: ceiling === undefined ? userLimit ?? 4096 : capped(ceiling, userLimit), stream: true,
     ...(input.system ? { system: input.system } : {}),
     messages: turns.map(t => ({ role: t.role, content: t.images.length
       ? [...t.images.map(i => ({ type: 'image', source: { type: 'base64', media_type: i.mime, data: i.data } })), { type: 'text', text: t.text }] : t.text })),
@@ -90,6 +93,13 @@ if (anthropic) {
       ...turns.map(t => ({ role: t.role, content: t.images.length
         ? [{ type: 'text', text: t.text }, ...t.images.map(i => ({ type: 'image_url', image_url: { url: `data:${i.mime};base64,${i.data}` } }))] : t.text }))],
   };
+  if (ceiling !== undefined) {
+    const limit = capped(ceiling, userLimit);
+    if (URL.parse(base)?.hostname === 'api.openai.com' || body.max_completion_tokens !== undefined) {
+      body.max_completion_tokens = capped(limit, body.max_completion_tokens);
+      delete body.max_tokens;
+    } else body.max_tokens = limit;
+  }
 }
 
 const endpoint = anthropic ? `${base}/v1/messages` : `${base}/chat/completions`;
