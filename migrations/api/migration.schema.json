@@ -1,0 +1,63 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "title": "Augur API migration",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["from", "to", "breaking", "surfaceHash", "surface"],
+  "properties": {
+    "from": { "anyOf": [{ "$ref": "#/definitions/version" }, { "type": "null" }] },
+    "to": { "$ref": "#/definitions/version" },
+    "breaking": { "type": "array", "items": { "$ref": "#/definitions/change" } },
+    "additive": { "const": true },
+    "surfaceHash": { "$ref": "#/definitions/hash" },
+    "surface": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["exports", "declarations", "methods", "tools"],
+      "properties": {
+        "exports": { "type": "object", "additionalProperties": { "$ref": "#/definitions/text" } },
+        "declarations": { "$ref": "#/definitions/fingerprints" },
+        "methods": { "$ref": "#/definitions/fingerprints" },
+        "tools": { "type": "object", "additionalProperties": { "type": "object" } }
+      }
+    }
+  },
+  "oneOf": [
+    {
+      "properties": { "from": { "type": "null" }, "to": { "const": "0.0.0" }, "breaking": { "maxItems": 0 } },
+      "not": { "required": ["additive"] }
+    },
+    {
+      "required": ["additive"],
+      "properties": { "from": { "type": "string" }, "breaking": { "maxItems": 0 } }
+    },
+    {
+      "properties": { "from": { "type": "string" }, "breaking": { "minItems": 1 } },
+      "not": { "required": ["additive"] }
+    }
+  ],
+  "definitions": {
+    "text": { "type": "string", "pattern": "\\S" },
+    "version": { "type": "string", "pattern": "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$" },
+    "hash": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "fingerprints": { "type": "object", "additionalProperties": { "$ref": "#/definitions/hash" } },
+    "change": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["kind", "path", "description"],
+      "properties": {
+        "kind": { "enum": ["removed", "renamed", "retyped", "behavior"] },
+        "path": { "$ref": "#/definitions/text" },
+        "description": { "$ref": "#/definitions/text" },
+        "manual": { "const": true },
+        "replace": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["old", "new"],
+          "properties": { "old": { "$ref": "#/definitions/text" }, "new": { "$ref": "#/definitions/text" } }
+        }
+      },
+      "oneOf": [{ "required": ["manual"] }, { "required": ["replace"] }]
+    }
+  }
+}

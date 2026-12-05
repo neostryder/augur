@@ -455,6 +455,8 @@ A custom provider is a short JSON definition in settings: the requests to make, 
 
 ## Building from source
 
+The [API migration guide](docs/api-migrations.md) describes how clients can read the API version and apply migration files.
+
 To build it you need Node 24 or newer and pnpm, plus stable Rust with the Tauri prerequisites for your platform.
 
 ```bash

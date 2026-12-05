@@ -39,6 +39,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
@@ -53,8 +54,14 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - if: startsWith(matrix.os, 'windows')
         run: pnpm --filter @augur/augurd build:jobhost
-      - run: pnpm -r typecheck
-      - run: pnpm -r test
+      - name: Check Augur API migrations
+        if: startsWith(matrix.os, 'ubuntu')
+        shell: bash
+        env:
+          API_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: pnpm check:api-migrations --base "$API_BASE"
+      - run: pnpm typecheck
+      - run: pnpm test
 
   # The terminal package: built, packed, and put through the install script against a local copy of a release. The Linux run uses the generic
   # tarball with the Arch package's layout; the macOS run uses the one that carries its own Node.

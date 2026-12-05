@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AUGUR_API_VERSION } from '@augur/dispatch-protocol';
 import { watchLedger, call, readToken, ServiceError } from '../src/client.js';
 import { startService } from '../src/main.js';
 import { AGENT_METHODS, HTTP_DISPATCH_METHODS, IpcServer, attestAgentRequest } from '../src/ipc.js';
@@ -128,7 +129,7 @@ describe('the control endpoint', () => {
 
   it('answers a caller that holds the token, and turns away one that does not', async () => {
     const { o, e } = await boot();
-    expect(await call('ping', undefined, o)).toMatchObject({ pid: process.pid, version: 1 });
+    expect(await call('ping', undefined, o)).toMatchObject({ pid: process.pid, version: 1, apiVersion: AUGUR_API_VERSION });
     await expect(call('ping', undefined, { ...o, token: 'x'.repeat(64) })).rejects.toMatchObject({ code: 'unauthorized' });
     expect(readToken(e.dir)).toHaveLength(64);
     await expect(call('ping', undefined, { ...o, dir: join(e.root, 'nowhere') })).rejects.toBeInstanceOf(ServiceError);

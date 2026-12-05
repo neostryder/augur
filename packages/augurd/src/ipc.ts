@@ -5,7 +5,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'n
 import { userInfo } from 'node:os';
 import net from 'node:net';
 import { dirname, join } from 'node:path';
-import { PROTOCOL_VERSION, planRouteAdd, resetLedger, routeAddShapeProblems } from '@augur/dispatch-protocol';
+import { AUGUR_API_VERSION, PROTOCOL_VERSION, planRouteAdd, resetLedger, routeAddShapeProblems } from '@augur/dispatch-protocol';
 import type { EngineEvent, JobRequest, LedgerChannel, MethodName, Methods, RateCard, RouteAddAnswer, RouteConfig, RpcRequest, RpcResponse, ViewHello, ViewReply } from '@augur/dispatch-protocol';
 import { DEFAULT_APPROVAL, RULES_ONLY_PROVIDERS, allPlugins, callEngine, cogitatorBase, fleetOf, fleetOffers, parseResetEntries, providerResetStatus, regularReset, validResetDays, weeklyResetMeter, type EngineApi, type EngineKey, type EngineState, type ProviderAddition, type ResetStatus } from '@augur/core';
 import { pipePeer, readPipePeer, type PeerInfo } from './job-stamp.js';
@@ -143,7 +143,7 @@ export class IpcServer {
       case 'ledger_settings_set': this.setLedgerSetting(String(p.key ?? ''), String(p.value ?? '')); return { ok: true };
       case 'ledger_delivery': return this.ledgerDelivery();
       case 'ledger_refresh': return this.refreshLedger().then(() => this.store.ledger.nodes());
-      case 'ping': return { pid: process.pid, version: PROTOCOL_VERSION, startedAt: this.startedAt };
+      case 'ping': return { pid: process.pid, version: PROTOCOL_VERSION, startedAt: this.startedAt, apiVersion: AUGUR_API_VERSION };
       case 'submit': {
         const request = params as JobRequest;
         if (request?.released !== undefined) throw new Error('Only the service runner may set released.');
