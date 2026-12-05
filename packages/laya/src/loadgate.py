@@ -4,9 +4,10 @@ A watcher samples the card once a second. The card counts as busy when the media
 utilization readings, or the video memory in use by other processes, is over LAYA_BUSY_PCT (80).
 While it is busy, /v1/systemone answers 503 with Retry-After, so a client moves to its next server,
 and after LAYA_BUSY_UNLOAD_S (30) seconds of it the checkpoints leave video memory. The card counts as
-free again when both readings stay ten points under the limit for LAYA_FREE_S (10) seconds, and the
-checkpoint comes back. Utilization is not read while a request of ours is running, because our own
-work would otherwise count against us. Anything that is not a CUDA device is never busy.
+free again after LAYA_FREE_S (10) seconds with GPU utilization more than ten points below the limit,
+video memory in use by other processes more than two points below it, and no watched game running.
+The checkpoint then comes back. Utilization is not read while a request of ours is running, because
+our own work would otherwise count against us. Anything that is not a CUDA device is never busy.
 
 A game on the card counts as busy at once. LAYA_GAME_PROCS lists the program names to watch (default the two ARK
 Survival Ascended programs), and the checkpoints leave video memory LAYA_GAME_UNLOAD_S (5) seconds after one starts.
@@ -35,6 +36,7 @@ from urllib.request import Request, urlopen
 
 CONTEXT_BYTES = 400 * 1024 * 1024   # what a CUDA context holds besides our tensors
 DEFAULT_GAMES = "ArkAscended.exe,ArkAscendedServer.exe"
+VRAM_MARGIN = 2.0   # other processes can hold video memory even when the GPU is idle
 
 
 def running_games(names):
@@ -179,8 +181,9 @@ class LoadWatch:
             self.gpu_util = statistics.median(self.util) if self.util else (0.0 if self.inflight else util)
             self.vram_other_pct = other_pct
             hot = [name for name, v in (("GPU use", self.gpu_util), ("video memory", other_pct)) if v > self.limit]
-            calm = self.gpu_util < self.limit - self.margin and other_pct < self.limit - self.margin and not games
+            calm = self.gpu_util < self.limit - self.margin and other_pct < self.limit - VRAM_MARGIN and not games
             reason = None
+            stale = False
             if hot or games:
                 self._free_since = None
                 if self._busy_since is None:
@@ -190,14 +193,15 @@ class LoadWatch:
                 limit = self.game_unload_after if games else self.unload_after
                 stale = now - self._busy_since >= limit
                 reason = "game" if games else "busy"
-            elif self.busy and calm:
-                if self._free_since is None:
-                    self._free_since = now
-                if now - self._free_since >= self.free_after:
-                    self.busy, self.reasons, self._busy_since, self._free_since = False, [], None, None
-                stale = False
-            else:
-                stale = False
+            elif self.busy:
+                self.reasons = [f"recovering: GPU use {self.gpu_util:.0f}%, video memory {other_pct:.0f}%"]
+                if not calm:
+                    self._free_since = None
+                else:
+                    if self._free_since is None:
+                        self._free_since = now
+                    if now - self._free_since >= self.free_after:
+                        self.busy, self.reasons, self._busy_since, self._free_since = False, [], None, None
             if self.busy:
                 unload, reload_ = stale and not self.unloaded, False
             else:
