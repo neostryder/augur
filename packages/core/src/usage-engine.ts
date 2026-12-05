@@ -44,6 +44,7 @@ export interface UpdateState {
   version: string | null;
   status: 'idle' | 'checking' | 'current' | 'available' | 'installing' | 'error';
   available: UpdateInfo | null;
+  checkedAt?: string;
   /** What the available update brings, newest release first; null until the changelog has loaded. */
   changes: ReleaseChanges[] | null;
 }
@@ -915,6 +916,7 @@ export class UsageEngine implements EngineApi {
     try { available = await this.shell.checkUpdate(channel); } catch { failed = true; }
     // A newer check, or a channel change, owns the result.
     if (checkId !== this.updateCheckId) return;
+    u.checkedAt = new Date().toISOString();
     if (failed) {
       // A failed check keeps showing an update already found, so the button does not disappear.
       u.status = u.available ? 'available' : 'error';

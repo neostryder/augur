@@ -1,7 +1,8 @@
-import { emptyPolicy, migrateConfig, undoChange, type ModelEntry, type Shell } from '@augur/core';
+import { emptyPolicy, migrateConfig, undoChange, type ModelEntry, type ProviderSnapshot, type Shell } from '@augur/core';
 import { initialNodeState, NODE_TEXT } from '@augur/view-model';
 import { App } from '../src/app';
 import { registerNodeView, type NodeModel } from '../src/views/node-view';
+import '../src/styles.css';
 import '../src/node-view.css';
 
 const check = (condition: unknown, message: string): void => { if (!condition) throw new Error(message); };
@@ -301,6 +302,118 @@ export async function run(name: string): Promise<string> {
     default: throw new Error(`Unknown case: ${name}`);
   }
   return name;
+}
+
+/** Runs the same renderer and delegated events the native popup uses at 400 x 560. */
+export async function exerciseUsage(theme: 'dark' | 'light', kind: 'desktop' | 'pwa'): Promise<string> {
+  dispose();
+  document.body.replaceChildren();
+  document.body.className = kind;
+  const root = document.createElement('div'), tip = document.createElement('div');
+  root.id = 'app'; document.body.append(root, tip);
+  const config = migrateConfig({ layout: { theme } });
+  const providers = ['codex', 'minimax', 'grok'];
+  config.providers = config.providers.filter(p => providers.includes(p.id));
+  config.layout.collapsed = ['minimax'];
+  const at = new Date(Date.now() - 7200e3).toISOString();
+  const reset = new Date(Date.now() + 8040e3).toISOString();
+  const rows: Record<string, ProviderSnapshot> = {
+    codex: { id: 'codex', name: 'Codex', ok: true, stale: false, error: null, fetchedAt: at, plan: 'Pro', meters: [
+      { id: 'session', label: 'Current session', usedPct: 62, resetsAt: reset, windowKind: 'session', windowSeconds: 18000 },
+      { id: 'week', label: 'Weekly', usedPct: 78, resetsAt: new Date(Date.now() + 3 * 86400e3).toISOString(), windowKind: 'weekly', windowSeconds: 604800 },
+    ], money: [] },
+    minimax: { id: 'minimax', name: 'MiniMax', ok: false, stale: true, error: 'Sign in again or update the key', credentialIssue: 'rejected',
+      fetchedAt: at, meters: [{ id: 'month', label: 'Monthly', usedPct: 41 }], money: [] },
+    grok: { id: 'grok', name: 'Grok', ok: false, stale: true, error: 'Sign in again or update the key', credentialIssue: 'session',
+      fetchedAt: at, meters: [{ id: 'week', label: 'Weekly SuperGrok limit', usedPct: 37, resetsAt: reset }], money: [] },
+  };
+  let saved = 0, online = true, sent = 0;
+  const shell = {
+    kind, host: { platform: kind === 'desktop' ? 'windows' : 'browser' },
+    async setSecret(name: string) { if (name === 'minimax.apiKey') saved++; },
+    async saveConfig() {},
+    ...(kind === 'desktop' ? { async setPopupPinned() {}, async maxPopupHeight() { return 560; },
+      async ledgerCall(method: string, params: { action: string; want?: string }) {
+        if (method !== 'share') return null;
+        if (!online) throw new Error('The share could not be reached.');
+        if (params.action === 'requests') return { action: 'requests', requests: [] };
+        if (params.action === 'request') { sent++; return { action: 'request', requests: [{ want: params.want, state: 'pending' }] }; }
+        return { action: 'status', person: 'Example workshop', device: 'Popup', grants: [
+          { id: 'Summarize', kind: 'role', state: 'ready', serving: 'backup', detail: 'Primary is busy', usage: { day: 0, week: 7 } },
+          { id: 'Field notes', kind: 'model', state: 'loading', serving: null, detail: '' },
+        ] };
+      } } : {}),
+  } as unknown as Shell;
+  const app = new App(shell, root, tip) as unknown as {
+    config: typeof config;
+    snapshot: { schema: 1; generatedAt: string; providers: typeof rows };
+    update: { version: string; status: string; available: { version: string }; changes: null };
+    render(): Promise<void>; applyTheme(): void; wireEvents(): void; loadShare(): Promise<void>;
+    refresh(): Promise<void>; refreshSecrets(): Promise<void>;
+  };
+  app.config = config;
+  app.snapshot = { schema: 1, generatedAt: at, providers: rows };
+  app.refresh = async () => app.render();
+  app.refreshSecrets = async () => {};
+  if (kind === 'desktop') app.update = { version: '1.20.0', status: 'available', available: { version: '1.21.0' }, changes: null };
+  app.applyTheme(); app.wireEvents(); await app.render(); await app.loadShare();
+  await document.fonts.ready;
+
+  const q = <T extends HTMLElement = HTMLElement>(selector: string): T => {
+    const result = document.querySelector<T>(selector);
+    if (!result) throw new Error(`Missing ${selector}`);
+    return result;
+  };
+  check(document.documentElement.scrollWidth <= innerWidth, 'The Usage page must fit the viewport.');
+  check(q('#strip .name').getBoundingClientRect().right <= q('#shell-search').getBoundingClientRect().left, 'Header controls must leave room for the wordmark.');
+  check(q('#provider-codex .usage-ring').querySelectorAll('circle').length === 4, 'The two meter rings must both render.');
+  check(q('#provider-minimax').classList.contains('collapsed') && q('#provider-minimax circle[stroke-dasharray="2 5"]'), 'A collapsed expired card must keep its dashed gauge.');
+  check(q('#provider-codex .meter-reset').textContent === 'Resets in 2 h 14 m', 'A near reset must use compact relative time.');
+  check(!q('#provider-codex .meter-reset').closest('button')!.querySelector('.meter-reset')!.hasAttribute('title'), 'The full reset must appear in the meter row.');
+
+  const cardAction = q<HTMLButtonElement>('#card-credential-minimax');
+  cardAction.focus(); await app.render();
+  check(document.activeElement === cardAction, 'A reading update must preserve the focused card action.');
+  cardAction.click();
+  const password = q<HTMLInputElement>('#usage-secret');
+  password.value = 'fixture-value'; password.focus();
+  await app.render();
+  check(document.activeElement === password && password.value.length > 0, 'A reading update must preserve key entry focus and draft.');
+  q<HTMLFormElement>('.shell-dialog form').requestSubmit();
+  await wait(30);
+  check(saved === 1 && document.activeElement === cardAction, 'Saving from Usage must write to the provider and return focus.');
+
+  if (kind === 'desktop') {
+    check(q('#shell-update').dataset.action === 'open-updates', 'The header update control must lead to release review.');
+    check(q('.usage-share').textContent?.includes('Serving backup') && q('.usage-share').textContent?.includes('24 h'), 'Connected roles must show serving and reported counts.');
+    q('#share-model').click(); await wait(0);
+    check(q('.usage-share').textContent?.includes('Field notes') && !q('.usage-share').textContent?.includes('24 h'), 'Unreported model counts must be omitted.');
+    q('#share-request').click();
+    q<HTMLInputElement>('#share-want').value = 'new-role';
+    q<HTMLFormElement>('.shell-dialog form').requestSubmit(); await wait(20);
+    q<HTMLFormElement>('.shell-dialog form').requestSubmit(); await wait(20);
+    check(sent === 1 && q('.shell-dialog [role="status"]').textContent === 'Pending', 'A duplicate request must show its current state.');
+    q<HTMLDialogElement>('dialog').close(); await wait(0);
+    online = false; await app.loadShare();
+    check(q('.usage-share').textContent?.includes('Not connected') && !q('.usage-share').textContent?.includes('Field notes'), 'A disconnected share must hide the previous response.');
+    online = true; await app.loadShare();
+  } else {
+    check(q('#provider-grok').textContent?.includes('Sign in on desktop') && !document.getElementById('shell-pin'), 'The phone must explain where to renew the session.');
+    const size = q('#shell-refresh').getBoundingClientRect();
+    check(size.width >= 44 && size.height >= 44, 'Touch targets must be at least 44 pixels.');
+  }
+  q('#shell-search').click();
+  const search = q<HTMLInputElement>('#shell-query');
+  search.value = 'MiniMax'; search.dispatchEvent(new Event('input', { bubbles: true }));
+  key(search, 'ArrowDown');
+  check(document.activeElement?.textContent?.includes('MiniMax'), 'Arrow keys must move into search results.');
+  const searchDialog = q<HTMLDialogElement>('dialog');
+  const closed = new Promise<void>(resolve => searchDialog.addEventListener('close', () => resolve(), { once: true }));
+  searchDialog.close(); await closed;
+  check(document.activeElement?.id === 'shell-search', 'Closing search must return focus.');
+  check(document.fonts.check('500 14px "Instrument Sans"') && document.fonts.check('500 21px Newsreader'), 'The bundled faces must load.');
+  window.scrollTo(0, 0);
+  return 'usage browser flows';
 }
 
 export function prepareNativeDrag(): { from: { x: number; y: number }; to: { x: number; y: number } } {

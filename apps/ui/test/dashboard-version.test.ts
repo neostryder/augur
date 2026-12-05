@@ -13,13 +13,13 @@ const render = (version: string | null | undefined) => {
 describe('the dashboard title', () => {
   it('shows the running version beside the title, with the full version as its tooltip', () => {
     const html = render('1.21.0-edge.119');
-    expect(html).toContain('<h1>Usage<span class="build" title="Version 1.21.0-edge.119">1.21.0-edge.119</span></h1>');
+    expect(html).toContain('<div class="usage-eyebrow">Usage <span class="build" title="Version 1.21.0-edge.119">1.21.0-edge.119</span></div>');
   });
 
   it('escapes the version and shows nothing when the host cannot report one', () => {
     expect(render('<b>1</b>')).toContain('&lt;b&gt;1&lt;/b&gt;');
-    expect(render(null)).toContain('<h1>Usage</h1>');
-    expect(render(undefined)).toContain('<h1>Usage</h1>');
-    expect(render('  ')).toContain('<h1>Usage</h1>');
+    expect(render(null)).toContain('<div class="usage-eyebrow">Usage</div>');
+    expect(render(undefined)).toContain('<div class="usage-eyebrow">Usage</div>');
+    expect(render('  ')).toContain('<div class="usage-eyebrow">Usage</div>');
   });
 });

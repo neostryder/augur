@@ -4,7 +4,7 @@
 // and {t:'reply', rid, result | error}. It starts the service when it is not running and connects again whenever the connection ends.
 import { spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { isTerminal } from '@augur/dispatch-protocol';
+import { isTerminal, type ShareCommand } from '@augur/dispatch-protocol';
 import { ServiceError, call, watchEngine, watchLedger, type LedgerWatch, type EngineWatch } from '@augur/augurd';
 import { launchService } from './cli.js';
 
@@ -36,7 +36,9 @@ export async function bridge(io: BridgeIo, opts: Opts, appExe: string | undefine
       let msg: In;
       try { msg = JSON.parse(line) as In; } catch { continue; }
       if (msg.t === 'ledger-call') {
-        if (!ledgerMethods.has(msg.method)) { send({ t: 'result', id: msg.id, error: 'The ledger call is invalid.' }); continue; }
+        const action = (msg.params as Partial<ShareCommand> | null)?.action;
+        const shareCall = msg.method === 'share' && (action === 'status' || action === 'requests' || action === 'request');
+        if (!shareCall && !ledgerMethods.has(msg.method)) { send({ t: 'result', id: msg.id, error: 'The ledger call is invalid.' }); continue; }
         call(msg.method as import('@augur/dispatch-protocol').MethodName, msg.params as never, opts).then(
           result => send({ t: 'result', id: msg.id, result }), (e: Error) => send({ t: 'result', id: msg.id, error: e.message }));
       } else if (msg.t === 'ledger-watch') {

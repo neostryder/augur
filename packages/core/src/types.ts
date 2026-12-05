@@ -62,6 +62,7 @@ export interface ProviderSnapshot extends ProviderResult {
   /** How often the provider is read, in seconds. A router weighs a figure by this cadence, so a provider read weekly on purpose is not dropped as stale. */
   refreshSeconds?: number;
   error: string | null;
+  credentialIssue?: 'missing' | 'rejected' | 'session';
   links?: ProviderLinks;
   status?: ProviderStatus | null;
 }
@@ -214,6 +215,8 @@ export interface AlertConfig {
 
 export interface LayoutConfig {
   theme: 'system' | 'light' | 'dark';
+  serifHeadings?: boolean;
+  starfield?: boolean;
   columns: 'auto' | 1 | 2;
   nodeView?: { sheen: boolean; animation: boolean; ticks: boolean };
   /** Meter ids hidden per provider. */

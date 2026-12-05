@@ -9,6 +9,7 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 - [Visible] [UI] Live and closed job cards start with a short job name.
 - [Visible] [Platform] The service reports its API version in `ping`, and API clients can read migration files for breaking releases.
 - [Visible] [Platform] `augur smoke <route>` and `augur_smoke` check a route on a fixed write task and record the result and overhead in the job ledger.
+- [Visible] [UI] Usage shows connected Cogitator grants and lets you request share access from the desktop or service-hosted panel.
 
 - [Visible] [UI] The tray icon shows an amber arrow while an update is available or installing, and the tooltip lists the available version. Settings can turn off the pulse, and the arrow respects reduced motion.
 
@@ -17,6 +18,8 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 - [Visible] [Providers] `augur resets` shows unused grants and expiry dates, and its set, week, and margin commands update reset settings. The `augur_reset_plan` tool offers the same actions. The reset ledger remains available through `augur resets history`.
 
 ### Changed
+
+- [Visible] [UI] Augur opens with the Observatory theme on new installs. The top bar gives each page a labeled destination. Usage shows provider rings, reset times and direct recovery actions. Settings > Look controls the serif headings and starfield.
 
 - [Visible] [UI] Usage shows upcoming reset expiries and current reset weeks. When Claude's web reading needs the window app, Usage points to manual entry with `augur resets set`.
 

@@ -59,7 +59,7 @@ The Cogitator catalog lives in `packages/core/src/cogitator-catalog.ts`, and `re
 
 Visual uses the pick preview from dispatch-protocol. Its pure logic and wording live in the view-model package, where `nodeLayers` returns one mix per data level, innermost first. Each mix is built on `rank`, which blocks a model below the ring's level, so shares renormalize per ring. The window app renders the rings and tabs. Tests cover shares per ring, gates, drag detents, slug collisions, and the rule paths. Chromium element tests cover mode swaps, search, drag adds and removals, dialogs, undo, and cross-ring highlight. Visual text lives in `NODE_TEXT` in the view-model package, the element is still `augur-node-view`, and the layout key is still `layout.nodeView`. The model catalog lives in `packages/core/src/catalog.ts`, with tests in `packages/core/test/catalog.test.ts`. Edit `classic-balance.json` by hand to match `DEFAULT_BALANCE`.
 
-The element and wiring test suite runs headless Chrome or Chromium through the browser's debugging pipe. Set CHROME_PATH to the browser executable to choose one. Without it, the suite checks the standard install paths for your platform.
+The element and wiring test suite runs headless Chrome or Chromium through the browser's debugging pipe. Set CHROME_PATH to the browser executable to choose one. Without it, the suite checks the standard install paths for your platform. Usage fixtures cover the 400 by 560 tray viewport, a wider window and a touch viewport. The bundled Latin fonts and their Open Font Licenses are in `apps/ui/public/fonts` and are part of the service worker precache list.
 
 If you changed Laya, also run `python -m unittest discover -s packages/laya/tests`.
 

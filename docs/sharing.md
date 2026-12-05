@@ -34,6 +34,8 @@ A share route retries on its configured fallback when the endpoint is unreachabl
 | Speech | `cogitator-share-speak` | `speech` reads the prompt aloud, saves `speech.wav` in the job folder, and returns its name. |
 | Images | `cogitator-share-images` | `generate_images` saves images in the job folder and returns their names. |
 
+The Usage page in the desktop panel and the service-hosted web app shows live grants for a joined share. Roles and Models switch between grant types. Request access sends the role or model name and an optional note to the share owner. If the connection fails, Usage hides the previous grant data until it can check again.
+
 The `augur_share` MCP tool offers `status`, `sync`, `requests`, and `request` for an existing share. Use the CLI to join, leave, or set a fallback. The listed job activities also work through `augur_run`.
 
 ## Data and credentials

@@ -54,11 +54,13 @@ export function chart(rows: HistoryRow[], pid: string, m: Meter): string {
   }
   const [lt, lv] = pts[pts.length - 1]!;
   const data = esc(JSON.stringify(pts.map(([t, v]) => [Math.round(t / 1000), Math.round(v)])));
+  const values = pts.map(([, value]) => Math.round(value));
+  const summary = `Low ${Math.min(...values)}%, peak ${Math.max(...values)}%, last ${Math.round(lv)}%.`;
   return `<div class="hist" data-hist>${head}
     <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" data-chart="${data}" data-x0="${x0}" data-now="${now}" data-l="${L}" data-w="${W}" role="img" aria-label="${esc(m.label)} over the last 7 days, dashed lines mark resets">
       ${grid}${resets}
       <path d="${d}" fill="none" stroke="var(--accent)" stroke-width="2" stroke-linejoin="round" stroke-linecap="round" vector-effect="non-scaling-stroke"/>
       <circle cx="${X(lt)}" cy="${Y(lv)}" r="3" fill="var(--accent)" stroke="var(--card)" stroke-width="2"/>
       <line class="xhair" x1="0" x2="0" y1="${T}" y2="${H - B}" stroke="var(--ink-2)" stroke-width="1" opacity="0"/>
-    </svg></div>`;
+    </svg><div class="mfoot">${summary}</div></div>`;
 }

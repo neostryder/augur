@@ -2,7 +2,7 @@ import { ALERT_KINDS } from '@augur/core';
 import type { AlertKind, AppConfig, ClaudeStatus, Outlet, Platform, ProviderPlugin, PushStatus, Snapshot } from '@augur/core';
 import type { UpdateState } from '../app';
 import type { LedgerAlertSettings } from '@augur/dispatch-protocol';
-import { ICON, esc } from '../util';
+import { ICON, ago, esc } from '../util';
 import { ALERT_TEXT, CLAUDE_TEXT, COMPUTER_TEXT, CUSTOM_TEXT, KIND_LABELS, LOGIN_TEXT, PHONE_TEXT, PROVIDER_TEXT, REFRESH_CHOICES, STARTER_RULES_TEXT, refreshDefault } from '@augur/view-model';
 import { NODE_TEXT } from '@augur/view-model';
 import { classifierChooser, modeChooser } from './service';
@@ -133,19 +133,19 @@ export function jobAlertControls(settings: LedgerAlertSettings & { stallMinutes:
   return `<h2 class="sec">Job alerts</h2><div class="card"><p class="help">Job alerts use desktop notifications, a local outbox, and an optional webhook. These settings apply immediately.</p>${toggle('stalled', 'Stalled jobs')}${toggle('failed', 'Failed jobs')}${toggle('overUsualTime', 'Jobs running longer than usual')}${input('stallMinutes', 'Stall threshold (minutes)', 'number', 1)}${input('usualMultiple', 'Usual time multiple', 'number', 1)}${input('minSamples', 'Minimum duration samples', 'number', 1)}${input('webhookUrl', 'Webhook HTTPS URL', 'url')}<div class="field"><label for="job-alert-webhookFormat">Webhook payload format</label><select id="job-alert-webhookFormat" data-job-alert="ledgerAlerts.webhookFormat">${['augur', 'cresset'].map(format => `<option value="${format}" ${(settings.webhookFormat ?? 'augur') === format ? 'selected' : ''}>${format}</option>`).join('')}</select></div>${input('webhookKeyName', 'Webhook key reference', 'text')}${error ? `<p class="bad-json" role="alert">${esc(error)}</p>` : ''}</div>`;
 }
 
-function loginBlock(m: SettingsModel, pid: string, name: string): string {
+export function renderProviderLogin(m: Pick<SettingsModel, 'signIn'>, pid: string, name: string): string {
   const status = m.signIn!.status[pid] ?? null, login = m.signIn!.login?.provider === pid ? m.signIn!.login : null;
   const state = status === 'own' ? LOGIN_TEXT.own(name) : status === 'cli' ? LOGIN_TEXT.cli(name) : LOGIN_TEXT.none;
   let html = `<div class="field"><label>${LOGIN_TEXT.heading} <span class="saved">${esc(state)}</span></label>`;
   if (login) {
     const err = login.error ? `<span class="help" role="alert">${esc(login.error)}</span>` : '';
     if (!login.url) {
-      html += `${login.busy ? `<span class="help">${LOGIN_TEXT.waiting}</span>` : ''}${err}<div class="row" style="padding:0;border:0"><button class="btn small" data-action="login-cancel">${LOGIN_TEXT.cancel}</button></div>`;
+      html += `${login.busy ? `<span class="help">${LOGIN_TEXT.waiting}</span>` : ''}${err}<div class="row" style="padding:0;border:0"><button class="btn small" id="login-cancel" data-action="login-cancel">${LOGIN_TEXT.cancel}</button></div>`;
     } else if (login.mode === 'paste') {
       html += `<span class="help">${esc(LOGIN_TEXT.pasteStep(name))}</span>
-        <div class="row" style="padding:0;border:0"><a class="btn small" href="${esc(login.url)}" target="_blank" rel="noopener noreferrer" data-open="${esc(login.url)}">${LOGIN_TEXT.link}</a></div>
+        <div class="row" style="padding:0;border:0"><a class="btn small" id="login-link" href="${esc(login.url)}" target="_blank" rel="noopener noreferrer" data-open="${esc(login.url)}">${LOGIN_TEXT.link}</a></div>
         <div class="row" style="padding:0;border:0"><input type="password" id="login-code" autocomplete="off" spellcheck="false" aria-label="${LOGIN_TEXT.pasteLabel}" placeholder="${LOGIN_TEXT.pasteLabel}">
-        <button class="btn small" data-action="login-finish" ${login.busy ? 'disabled' : ''}>${LOGIN_TEXT.finish}</button><button class="btn small" data-action="login-cancel">${LOGIN_TEXT.cancel}</button></div>${err}`;
+        <button class="btn small" id="login-finish" data-action="login-finish" ${login.busy ? 'disabled' : ''}>${LOGIN_TEXT.finish}</button><button class="btn small" data-action="login-cancel">${LOGIN_TEXT.cancel}</button></div>${err}`;
     } else {
       html += `<span class="help">${esc(LOGIN_TEXT.deviceStep(login.code ?? ''))}</span>
         <div class="row" style="padding:0;border:0"><a class="btn small" href="${esc(login.url)}" target="_blank" rel="noopener noreferrer" data-open="${esc(login.url)}">${LOGIN_TEXT.link}</a><strong>${esc(login.code ?? '')}</strong>
@@ -166,7 +166,7 @@ function providerCard(m: SettingsModel, pid: string): string {
   const synced = m.shellKind === 'pwa' && plugin.needsLocalLogin && !!m.sync?.channel;
   const unavailable = m.shellKind === 'pwa' && plugin.needsLocalLogin && !synced;
   const open = m.openProvider === pid;
-  const color = (pc.settings.color as string) || (plugin.color?.light ?? '#898781');
+  const color = (pc.settings.color as string) || (plugin.color?.light ?? 'var(--muted)');
   let detail = '';
   if (open) {
     if (plugin.needsLocalLogin) {
@@ -174,7 +174,7 @@ function providerCard(m: SettingsModel, pid: string): string {
       if (!own) detail += `<div class="field"><span class="help">${m.shellKind === 'pwa'
         ? 'Reads the login of the command-line app on your computer, so it only works in the desktop app.'
         : esc(PROVIDER_TEXT.localLogin(plugin.name))}</span></div>`;
-      if (m.signIn && pid in m.signIn.status) detail += loginBlock(m, pid, plugin.name);
+      if (m.signIn && pid in m.signIn.status) detail += renderProviderLogin(m, pid, plugin.name);
     }
     for (const f of plugin.fields) {
       const id = `f-${pid}-${f.key}`;
@@ -212,7 +212,7 @@ function providerCard(m: SettingsModel, pid: string): string {
     detail += `<div class="row"><label class="name" for="c-${pid}">${PROVIDER_TEXT.color}</label><input type="color" id="c-${pid}" data-color="${esc(pid)}" value="${esc(color)}">
       <button class="btn small" data-color-reset="${esc(pid)}">${PROVIDER_TEXT.colorDefault}</button></div>`;
   }
-  return `<section class="card" data-pid="${esc(pid)}"><div class="phead">
+  return `<section class="card" id="setting-provider-${esc(pid)}" data-pid="${esc(pid)}" tabindex="-1"><div class="phead">
       <span class="handle" title="Drag to reorder" aria-label="Drag to reorder">${ICON.grip}</span>
       <span class="dot" style="background:${esc(color)}"></span>
       <span class="pname">${esc(plugin.name)}${unavailable ? '<span class="chip">Desktop only</span>' : synced ? '<span class="chip">From desktop</span>' : ''}</span>
@@ -246,9 +246,11 @@ export function renderSettings(m: SettingsModel): string {
   html += agentsSection(m, false);
   html += `<h2 class="sec">Model rules</h2><div class="card"><div class="row"><label class="name">What agents may use each model for<span class="desc">Saved to policy.json beside the usage file, for agents to read.</span></label><button class="btn small" data-action="rules">Open</button></div>
     <div class="row"><label class="name">Run setup again<span class="desc">Opens setup with your current settings filled in. A step you leave alone changes nothing.</span></label><button class="btn small" data-action="setup-again">Open</button></div></div>`;
-  html += `<h2 class="sec">Appearance</h2><div class="card">
+  html += `<h2 class="sec" id="settings-look" tabindex="-1">Look</h2><div class="card">
     <div class="row"><label class="name">Theme</label>${seg('theme', c.layout.theme, [['system', 'System'], ['light', 'Light'], ['dark', 'Dark']])}</div>
-    <div class="row"><label class="name">Columns<span class="desc">Auto uses two columns only when one column would run past the bottom of the screen.</span></label>${seg('columns', String(c.layout.columns), [['auto', 'Auto'], ['1', 'One'], ['2', 'Two']])}</div></div>`;
+    <div class="row"><label class="name">Columns<span class="desc">Auto uses two columns when the window is wide enough.</span></label>${seg('columns', String(c.layout.columns), [['auto', 'Auto'], ['1', 'One'], ['2', 'Two']])}</div>
+    <div class="row"><label class="name" for="look-serif">Serif headings</label><input id="look-serif" type="checkbox" data-look="serifHeadings" ${c.layout.serifHeadings !== false ? 'checked' : ''}></div>
+    <div class="row"><label class="name" for="look-starfield">Starfield background</label><input id="look-starfield" type="checkbox" data-look="starfield" ${c.layout.starfield !== false ? 'checked' : ''}></div></div>`;
 
   html += `<h2 class="sec">${NODE_TEXT.node}</h2><div class="card"><p class="help">${NODE_TEXT.effectHelp}</p>${(['sheen', 'animation', 'ticks'] as const).map(effect => `<div class="row"><label class="name" for="nv-effect-${effect}">${NODE_TEXT[effect]}</label><input id="nv-effect-${effect}" type="checkbox" data-node-effect="${effect}" ${c.layout.nodeView?.[effect] !== false ? 'checked' : ''} title="${NODE_TEXT.effectHelp}"></div>`).join('')}</div>`;
 
@@ -280,8 +282,8 @@ export function renderSettings(m: SettingsModel): string {
   html += phoneSection(m);
 
   if (m.shellKind === 'desktop') {
-    html += `<h2 class="sec">${COMPUTER_TEXT.heading}</h2><div class="card">
-      ${updateRows(m)}
+    html += `<h2 class="sec" id="settings-updates" tabindex="-1">${COMPUTER_TEXT.updates}</h2><div class="card">${updateRows(m)}</div>
+      <h2 class="sec">${COMPUTER_TEXT.heading}</h2><div class="card">
       ${m.autostart != null ? `<div class="row"><label class="name">Start at login</label>${toggle('autostart', m.autostart, 'Start at login')}</div>` : ''}
       <div class="row"><label class="name">Open the panel at launch<span class="desc">Shows the usage view each time Augur starts. Turn off to keep it in the tray until you open it.</span></label>${toggle('openonlaunch', m.config.openOnLaunch !== false, 'Open the panel at launch')}</div>
       ${m.config.exportPath ? `<div class="row"><label class="name">${COMPUTER_TEXT.exportFile}<span class="desc">${COMPUTER_TEXT.exportFileDesc}</span></label><button class="btn small" data-action="open-export">Open</button></div>` : ''}
@@ -306,16 +308,19 @@ function refreshRow(m: SettingsModel, pid: string, plugin: ProviderPlugin): stri
 export function updateRows(m: Pick<SettingsModel, 'update' | 'config'>): string {
   const u = m.update;
   const by = u.available?.managedBy;
-  const status = u.status === 'available' ? [COMPUTER_TEXT.channelAvailable(m.config.updateChannel ?? 'stable', u.available?.version ?? ''), by ? COMPUTER_TEXT.managed(by) : ''].filter(Boolean).join(' ') : COMPUTER_TEXT.status[u.status];
+  const status = u.status === 'available' ? [COMPUTER_TEXT.channelAvailable(m.config.updateChannel ?? 'stable', u.available?.version ?? ''), by ? COMPUTER_TEXT.managed(by) : ''].filter(Boolean).join(' ')
+    : u.status === 'error' && u.available ? `Augur could not install version ${u.available.version}. Try again.` : COMPUTER_TEXT.status[u.status];
   const busy = u.status === 'checking' || u.status === 'installing';
-  const button = u.status === 'available' && !by
-    ? '<button class="btn small primary" data-action="update-install">Install and restart</button>'
-    : `<button class="btn small" data-action="update-check" ${busy ? 'disabled' : ''}>${COMPUTER_TEXT.check}</button>`;
+  const install = u.available && (u.status === 'available' || u.status === 'error') && !by
+    ? '<button class="btn small primary" id="update-install" data-action="update-install">Install and restart</button>' : '';
+  const check = `<button class="btn small" id="update-check" data-action="update-check" ${busy ? 'disabled' : ''}>${COMPUTER_TEXT.check}</button>`;
   const channels = `<option value="stable" ${m.config.updateChannel !== 'early' ? 'selected' : ''}>${COMPUTER_TEXT.stableChannel}</option><option value="early" ${m.config.updateChannel === 'early' ? 'selected' : ''}>${COMPUTER_TEXT.earlyChannel}</option>`;
-  return `<div class="row"><label class="name">${u.version ? esc(COMPUTER_TEXT.version(u.version)) : COMPUTER_TEXT.updates}${status ? `<span class="desc">${esc(status)}</span>` : ''}</label>${button}</div>
+  const notes = u.available && u.changes?.length ? `<details class="update-notes" id="update-release-notes"><summary id="update-notes-summary">Release notes</summary>${u.changes.map(r => `<h3>${esc(r.version)}</h3><ul>${r.changes.map(c => `<li>${esc(c)}</li>`).join('')}</ul>`).join('')}</details>` : '';
+  return `<div class="row"><label class="name">${u.version ? esc(COMPUTER_TEXT.version(u.version)) : COMPUTER_TEXT.updates}${status ? `<span class="desc" role="status">${esc(status)}</span>` : ''}${u.checkedAt ? `<span class="desc">Last checked ${esc(ago(u.checkedAt))}</span>` : ''}</label></div>
+      <div class="update-actions">${check}${install}</div>${notes}
       <div class="row"><label class="name">Install updates automatically<span class="desc">Augur installs each new version while the panel is closed, then restarts.</span></label>${toggle('autoupdate', m.config.autoUpdate !== false, 'Install updates automatically')}</div>
       <div class="row"><label class="name">${COMPUTER_TEXT.trayUpdatePulse}</label>${toggle('trayupdatepulse', m.config.trayUpdatePulse !== false, COMPUTER_TEXT.trayUpdatePulse)}</div>
-      <div class="row"><label class="name">${COMPUTER_TEXT.updateChannel}<span class="desc">${COMPUTER_TEXT.updateChannelHelp}</span></label><select data-update-channel>${channels}</select></div>`;
+      <div class="row"><label class="name">${COMPUTER_TEXT.updateChannel}<span class="desc">${COMPUTER_TEXT.updateChannelHelp}</span></label><select aria-label="${esc(COMPUTER_TEXT.updateChannel)}" data-update-channel>${channels}</select></div>`;
 }
 
 function phoneSection(m: SettingsModel): string {

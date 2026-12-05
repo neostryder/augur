@@ -1,10 +1,11 @@
 import Sortable from 'sortablejs';
+import { esc, ICON } from './util';
 import { NODE_TEXT, nodeAddReason, nodeCanRestore, copyMix, initialNodeState, nodeCatalog, stepActivity, suggestedThree, type NodeState } from '@augur/view-model';
 import { registerNodeView, type NodeModel } from './views/node-view';
 import { ACTIVITY_LABELS, DATA_TIER_LABELS, WEIGHT_LABELS, addModels, applyEdit, batchPolicyChanges, emptyEditState, emptyPolicy, mergePolicy, policyDigest, setField, setFieldMany, setModelStatus, undoChange, type AppConfig, type DataTier, type EditState, type ModelCatalog, type ModelEntry, type ProviderPlugin, type Shell, type Snapshot, feedFor, feedFromUsage, type AlertKind, type Outlet, type PushStatus, type ClaudeStatus } from '@augur/core';
 import * as core from './core';
 import type { HistoryRow } from './core';
-import { renderDashboard, tightest, updateTip, type DashboardModel } from './views/dashboard';
+import { renderDashboard, tightest, type DashboardModel } from './views/dashboard';
 import { BULK_FIELDS, RULES_TEXT, type AwaitingItem, dialEndChoices, heldRows, localPage, parseCustom, parsePercents, pauseResets, pauseValue, planDialBack, previewBulk, validModelId, type BulkPreview, type DialBackPlan } from '@augur/view-model';
 import { renderPair } from './views/pair';
 import { CUSTOM_EXAMPLE, PUSH_TEXT, WEB_SESSION_TEXT, renderSettings, type LoginUi, type SettingsModel } from './views/settings';
@@ -16,7 +17,9 @@ import { planHtml } from './views/add-provider';
 import { renderBalance, type BalanceModel } from './views/balance';
 import { renderLocal } from './views/local';
 import { renderService, type ConfigLine, type ServiceModel } from './views/service';
-import { renderStrip } from './views/strip';
+import { DESTINATIONS, renderStrip } from './views/strip';
+import { pendingCount } from './views/rules';
+import type { ShareView } from './views/share';
 import { PROVIDER_FORM_TEXT, ROUTES_PATH, applyProvider, checkDraft, draftOf, emptyDraft, emptyProviderForm, parseRoutesText, planOfForm, writeRoute, type ProviderFormState, type SetupCurrent } from '@augur/view-model';
 import { LedgerModel, jobsCards, ledgerJobsSnapshot, ledgerDuration, type LedgerTransport } from '@augur/view-model';
 import { routeSecretName } from '@augur/dispatch-protocol';
@@ -25,7 +28,6 @@ import { renderTrayIcon, trayPulseDelay, trayPulsePhase, trayTooltip } from './t
 import qrcode from 'qrcode-generator';
 import { HOSTED } from './hosted';
 import { attachPullToRefresh } from './pull-refresh';
-import { heightAtWidth } from './measure';
 import { isApprovalLevel, acceptPairing, applySharedConfig, askDesktop, mergeSynced, parsePairing, isNewerSnapshot, pullPhoneState, pullRules, pullSnapshot, pushPhoneState, pushRules, type PhoneState, FeedKeeper, type Raise, tooltip } from '@augur/core';
 import { acceptPairingFromUrl, pairingQuestion, replacesPairing } from './pairing';
 import { connectEngine } from './engine-link';
@@ -70,6 +72,14 @@ export class App {
   private baselineEnabled: Map<string, boolean> | null = null;
   private busy = false;
   private expanded: string | null = null;
+  private attentionOnly = false;
+  private draggingCards = false;
+  private share: ShareView = { state: 'disconnected', canCheck: false };
+  private shareLoading = false;
+  private shareRevision = 0;
+  private shareRequests = new Map<string, 'pending' | 'approved' | 'denied'>();
+  private shareSending = new Set<string>();
+  private loginInvoker = '';
   private twoColumns = false;
   private secrets = new Set<string>();
   private autostart: boolean | null = null;
@@ -105,6 +115,7 @@ export class App {
   private timer: ReturnType<typeof setInterval> | undefined;
   private lastRun = 0;
   private sortables: Sortable[] = [];
+  private sortableHosts: HTMLElement[] = [];
   private systemDark = matchMedia('(prefers-color-scheme: dark)');
   private reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
   private trayPulseTimer: ReturnType<typeof setTimeout> | undefined;
@@ -230,17 +241,19 @@ export class App {
     this.shell.on('web-session-ready', () => {
       this.webSessionNotice = null;
       void this.engine?.refreshSignIns();
-      if (this.view === 'settings' || this.view === 'setup') void this.render();
+      if (this.view === 'dashboard' || this.view === 'settings' || this.view === 'setup') void this.render();
     });
     this.shell.on('web-session-interrupted', (event) => {
       if (!event) return;
       this.webSessionNotice = `${event.site}: ${event.reopened ? WEB_SESSION_TEXT.reopened : WEB_SESSION_TEXT.closed}`;
-      if (this.view === 'settings' || this.view === 'setup') void this.render();
+      if (this.view === 'dashboard' || this.view === 'settings' || this.view === 'setup') void this.render();
     });
     this.shell.on('settings-requested', () => { if (this.firstRun) { if (this.view !== 'setup') void this.openInterview(true); else void this.render(); return; } this.view = 'settings'; void this.render(); });
     if (this.shell.kind === 'desktop') this.resizeWatch.observe(this.root);
     this.shell.on('popup-shown', () => this.onPopupShown());
-    setInterval(() => { if (this.view === 'dashboard' && document.visibilityState === 'visible') void this.render(); }, 30000);
+    setInterval(() => {
+      if (this.view === 'dashboard' && document.visibilityState === 'visible') { void this.render(); void this.loadShare(); }
+    }, 30000);
     const sessionLink = new URLSearchParams(location.search);
     const sessionId = sessionLink.get('session') ?? '';
     if (sessionId) { this.jobs.ledger.session = sessionId; this.jobs.ledger.setScope('session'); }
@@ -249,6 +262,7 @@ export class App {
     await this.loadJobAlertSettings();
     await this.loadGateStatus();
     await this.render();
+    if (this.view === 'dashboard') void this.loadShare();
     await this.updateTray();
     if (!this.firstRun && !this.engine) { this.schedule(); void this.refresh(); }
     // A panel pinned at the last exit comes back where it was, whatever Open at launch says.
@@ -282,6 +296,7 @@ export class App {
   private onEngine(keys: EngineKey[]): void {
     const own = this.ownSaves > 0 && keys.every((k) => k === 'config' || k === 'policyError' || k === 'secrets');
     this.takeState(keys);
+    if (keys.includes('config')) this.applyTheme();
     if (!own && this.setup && (keys.includes('config') || keys.includes('secrets') || keys.includes('snapshot'))) this.syncSetupFromConfig();
     if (keys.includes('feed')) this.drawStrip();
     if (keys.includes('snapshot')) void this.loadSignIns();
@@ -499,14 +514,21 @@ export class App {
   }
 
   private applyTheme(): void {
-    document.documentElement.dataset.theme = this.isDark() ? 'dark' : 'light';
+    const root = document.documentElement;
+    root.dataset.theme = this.isDark() ? 'dark' : 'light';
+    root.toggleAttribute('data-sans-headings', this.config.layout.serifHeadings === false);
+    root.toggleAttribute('data-no-starfield', this.config.layout.starfield === false);
+    const themeColor = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+    if (themeColor) themeColor.content = getComputedStyle(root).getPropertyValue('--page').trim();
   }
 
   private dashboardModel(): DashboardModel {
     return {
       config: this.config, snapshot: this.snapshot, history: this.history, plugins: this.pluginMap(), busy: this.busy,
       twoColumns: this.twoColumns, expanded: this.expanded, dark: this.isDark(), shellKind: this.shell.kind, desktopWait: this.desktopWait, update: this.update,
-      canDispatch: !!(this.shell.dispatch || this.shell.ledgerCall),
+      canWebSignIn: !!this.shell.openSignIn, paired: !!this.sync?.channel && this.shell.kind === 'pwa',
+      attentionOnly: this.attentionOnly, signIn: this.engine ? { status: this.signIns, login: this.login } : null,
+      webSessionNotice: this.webSessionNotice, share: this.share, heldCount: heldRows(this.editState).length,
       gates: this.gates, awaiting: this.awaiting, awaitingNote: this.awaitingNote,
     };
   }
@@ -533,10 +555,16 @@ export class App {
 
   private async render(): Promise<void> {
     this.ensureStrip();
+    const usage = this.view === 'dashboard';
+    if (usage && this.draggingCards) return;
     const expandedNodeDetails = [...this.root.querySelectorAll<HTMLDetailsElement>('augur-node-view details[open]')].map(detail => detail.dataset.nodeDetails);
+    const releaseNotesOpen = this.root.querySelector<HTMLDetailsElement>('#update-release-notes')?.open;
     const active = document.activeElement as HTMLInputElement | null, nodeFocused = !!active?.closest('augur-node-view'), focusId = active?.id, caret = active?.selectionStart ?? null, caretEnd = active?.selectionEnd, caretDirection = active?.selectionDirection;
     if (this.view === 'dashboard') {
-      await this.chooseColumns();
+      const mode = this.config.layout.columns;
+      this.twoColumns = mode === 2;
+      this.root.dataset.usageColumns = String(mode);
+      this.patchView(this.root, renderDashboard(this.dashboardModel()));
     } else if (this.view === 'jobs') {
       this.twoColumns = this.shell.kind === 'desktop';
       this.root.innerHTML = renderJobs(this.jobs);
@@ -573,28 +601,50 @@ export class App {
       this.twoColumns = false;
       this.root.innerHTML = renderSettings(this.settingsModel());
     }
+    if (!usage) delete this.root.dataset.usageColumns;
+    const releaseNotes = this.root.querySelector<HTMLDetailsElement>('#update-release-notes');
+    if (releaseNotesOpen && releaseNotes) releaseNotes.open = true;
     for (const key of expandedNodeDetails) { const detail = this.root.querySelector<HTMLDetailsElement>(`augur-node-view [data-node-details="${key}"]`); if (detail) detail.open = true; }
     if (focusId) {
       const el = document.getElementById(focusId) as HTMLInputElement | null;
-      if (el) el.focus({ preventScroll: true });
-      else if (nodeFocused) this.root.querySelector<HTMLElement>('#nv-activity')?.focus({ preventScroll: true });
+      if (el && el !== document.activeElement) el.focus({ preventScroll: true });
+      else if (!el && nodeFocused) this.root.querySelector<HTMLElement>('#nv-activity')?.focus({ preventScroll: true });
+      else if (!el && active?.closest('.attention')) (document.getElementById('shell-refresh') as HTMLButtonElement | null)?.focus({ preventScroll: true });
       if (el && caret !== null && el.type === 'search') el.setSelectionRange(caret, caretEnd ?? caret, caretDirection ?? undefined);
     }
     this.bindSortables();
     await this.sizePopup();
   }
 
-  /** Auto mode tries one column and switches to two only when one would not fit the screen. */
-  private async chooseColumns(): Promise<void> {
-    const mode = this.config.layout.columns;
-    const draw = () => { this.root.innerHTML = renderDashboard(this.dashboardModel()); };
-    if (mode === 1 || mode === 2) { this.twoColumns = mode === 2; draw(); return; }
-    if (this.shell.kind === 'pwa' || this.shell.served) { this.twoColumns = innerWidth >= 760; draw(); return; }
-    const maxH = (await this.shell.maxPopupHeight?.().catch(() => 0)) || screen.availHeight - 40;
-    this.twoColumns = false;
-    draw();
-    // Measured at the one-column width: the window may still be at the two-column width, where the same cards come out shorter and the choice would flip on every refresh.
-    if (heightAtWidth(this.root, ONE_COL) > maxH) { this.twoColumns = true; draw(); }
+  /** Keeps controls mounted across readings so a timer cannot interrupt the current interaction. */
+  private patchView(host: HTMLElement, html: string): void {
+    const template = document.createElement('template');
+    template.innerHTML = html;
+    const key = (node: ChildNode) => node instanceof Element ? node.id || node.getAttribute('data-pid') : null;
+    const patch = (parent: Node, next: Node): void => {
+      const old = [...parent.childNodes];
+      let cursor = parent.firstChild;
+      for (const fresh of [...next.childNodes]) {
+        const id = key(fresh);
+        const at = id ? old.findIndex(node => key(node) === id && node.nodeName === fresh.nodeName)
+          : old.findIndex(node => !key(node) && node.nodeName === fresh.nodeName);
+        if (at === -1) { parent.insertBefore(fresh, cursor); continue; }
+        const [existing] = old.splice(at, 1) as [ChildNode];
+        if (existing !== cursor) parent.insertBefore(existing, cursor);
+        cursor = existing.nextSibling;
+        if (existing.isEqualNode(fresh)) continue;
+        if (existing instanceof Element && fresh instanceof Element) {
+          for (const attr of [...existing.attributes]) {
+            if (!fresh.hasAttribute(attr.name) && !(attr.name === 'open' && existing instanceof HTMLDetailsElement)) existing.removeAttribute(attr.name);
+          }
+          for (const attr of [...fresh.attributes]) if (existing.getAttribute(attr.name) !== attr.value) existing.setAttribute(attr.name, attr.value);
+          if (existing instanceof HTMLInputElement && fresh instanceof HTMLInputElement && existing.type === 'checkbox') existing.checked = fresh.checked;
+          patch(existing, fresh);
+        } else existing.nodeValue = fresh.nodeValue;
+      }
+      for (const node of old) node.remove();
+    };
+    patch(host, template.content);
   }
 
   private async sizePopup(): Promise<void> {
@@ -620,19 +670,22 @@ export class App {
   }
 
   private bindSortables(): void {
+    const hosts = ['cards', 'provider-list'].flatMap(id => document.getElementById(id) ?? []);
+    if (this.sortableHosts.length === hosts.length && hosts.every((el, i) => el === this.sortableHosts[i])) return;
     this.sortables.forEach((s) => s.destroy());
     this.sortables = [];
-    for (const id of ['cards', 'provider-list']) {
-      const el = document.getElementById(id);
-      if (!el) continue;
+    this.sortableHosts = hosts;
+    for (const el of hosts) {
       this.sortables.push(Sortable.create(el, {
-        handle: '.handle', animation: 150, draggable: '.card',
+        handle: '.handle', animation: 0, draggable: '.card',
+        onStart: () => { if (el.id === 'cards') this.draggingCards = true; },
         onEnd: () => {
+          this.draggingCards = false;
           const order = [...el.querySelectorAll<HTMLElement>('.card')].map((c) => c.dataset.pid!);
           const pos = new Map(order.map((pid, i) => [pid, i]));
           // Cards not on screen (disabled ones on the dashboard) keep their place after the visible ones.
           this.config.providers.sort((a, b) => (pos.get(a.id) ?? 1e3 + this.config.providers.indexOf(a)) - (pos.get(b.id) ?? 1e3 + this.config.providers.indexOf(b)));
-          void this.saveConfig();
+          void this.saveConfig().then(() => this.render());
         },
       }));
     }
@@ -903,10 +956,8 @@ export class App {
 
   // ------------------------------------------------------------------ events
 
-  /** The desktop always shows the title strip. A phone shows it once paired, which is when the bell has something to show. */
   private ensureStrip(): void {
-    const wanted = this.shell.kind === 'desktop' ? !!this.shell.setPopupPinned : !!this.sync?.channel;
-    if (wanted && !this.strip) {
+    if (!this.strip) {
       const strip = this.strip = document.createElement('div');
       strip.id = 'strip';
       this.root.before(strip);
@@ -915,23 +966,22 @@ export class App {
       // Only a press on the strip's row moves the window, so its buttons still get their clicks. The second press of a double-click is ignored.
       strip.addEventListener('mousedown', (e) => {
         const t = e.target as HTMLElement;
-        if (this.pinned && e.button === 0 && e.detail === 1 && t.closest('.strip-row') && !t.closest('button')) void this.shell.startPopupDrag?.();
+        if (this.pinned && e.button === 0 && e.detail === 1 && t.closest('.strip-row') && !t.closest('button, a, nav')) void this.shell.startPopupDrag?.();
       });
-    } else if (!wanted && this.strip) {
-      this.strip.remove();
-      this.strip = null;
-      this.stripHtml = '';
     }
     this.drawStrip();
   }
 
   private drawStrip(): void {
     if (!this.strip) return;
-    const html = renderStrip({ pinned: this.pinned, canPin: this.shell.kind === 'desktop', alerts: feedFor(this.currentFeed(), 'augur'), open: this.alertsOpen });
+    const html = renderStrip({ pinned: this.pinned, canPin: !!this.shell.setPopupPinned, alerts: feedFor(this.currentFeed(), 'augur'), open: this.alertsOpen,
+      shell: { view: this.view, theme: this.config.layout.theme, pending: pendingCount(this.config), dispatch: !!(this.shell.dispatch || this.shell.ledgerCall), update: this.update, busy: this.busy, setup: this.firstRun } });
     this.strip.classList.toggle('pinned', this.pinned);
     if (html === this.stripHtml) return;
     this.stripHtml = html;
-    this.strip.innerHTML = html;
+    const id = this.strip.contains(document.activeElement) ? (document.activeElement as HTMLElement).id : '';
+    this.patchView(this.strip, html);
+    if (id && document.activeElement === document.body) (document.getElementById(id) ?? document.getElementById('shell-bell'))?.focus({ preventScroll: true });
   }
 
   private async onStripClick(e: Event): Promise<void> {
@@ -941,10 +991,11 @@ export class App {
       case 'bell': this.alertsOpen = !this.alertsOpen; this.drawStrip(); break;
       case 'dismiss-alert': await this.dismissAlerts([b.dataset.value ?? '']); break;
       case 'dismiss-all': await this.dismissAlerts(feedFor(this.currentFeed(), 'augur').map((a) => a.id)); break;
+      default: if (b) await this.onClick(e); break;
     }
   }
 
-  private currentFeed(): AlertFeed { return this.engine ? this.feed ?? { schema: 1, generatedAt: new Date(0).toISOString(), alerts: [] } : this.keeper.feed; }
+  private currentFeed(): AlertFeed { return (this.engine ? this.feed : this.keeper?.feed) ?? { schema: 1, generatedAt: new Date(0).toISOString(), alerts: [] }; }
 
   /** An unpaired phone notifies on its own. A paired phone raises nothing, because the desktop pushes its alerts to it. */
   private async raise(items: Raise[]): Promise<void> {
@@ -1012,13 +1063,15 @@ export class App {
     });
     this.root.addEventListener('keydown', (e) => {
       const t = e.target as HTMLElement;
-      if ((e.key === 'Enter' || e.key === ' ') && t.matches('[data-meter]')) { e.preventDefault(); this.toggleMeter(t.dataset.meter!); }
       if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && t.matches('.handle')) { e.preventDefault(); void this.moveCard(t.closest<HTMLElement>('.card')!, e.key === 'ArrowUp' ? -1 : 1); }
       if (e.key === 'Enter' && t.matches('input[type=password]')) {
         (t.parentElement?.querySelector('[data-secret-save]') as HTMLButtonElement | null)?.click();
       }
     });
     document.addEventListener('keydown', (e) => {
+      if (document.querySelector('dialog[open]')) return;
+      if (!this.firstRun && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); this.openSearch(); return; }
+      if (e.key === 'Escape' && this.alertsOpen) { this.alertsOpen = false; this.drawStrip(); document.getElementById('shell-bell')?.focus(); return; }
       if (e.key === 'Escape') {
         if (this.view === 'service' || this.view === 'balance' || this.view === 'local') { this.view = 'dashboard'; void this.render(); }
         else if (this.view === 'routes') { if (this.routesPage.add) this.closeAddProvider(); else if (this.routesPage.sel) this.closeRoute(); else this.view = 'dashboard'; void this.render(); }
@@ -1027,7 +1080,7 @@ export class App {
         else if (this.view === 'setup' && !this.firstRun) { this.view = 'settings'; void this.render(); }
         else if (this.view === 'settings' && !this.firstRun) { this.view = 'dashboard'; void this.render(); } else void this.shell.hidePopup?.();
       }
-      if (e.key === 'F5') { e.preventDefault(); void this.refresh(true); }
+      if (e.key === 'F5') { e.preventDefault(); void this.refresh(true); if (this.view === 'dashboard') void this.loadShare(); }
     });
     this.root.addEventListener('mousemove', (e) => this.onHover(e));
     this.root.addEventListener('focusin', (event) => { if ((event.target as Element).closest('[data-node-tip]')) this.onHover({ target: event.target } as MouseEvent); });
@@ -1145,6 +1198,7 @@ export class App {
     this.pendingJobNotification = false;
     void this.render();
     void this.engine?.viewShown();
+    if (this.view === 'dashboard') void this.loadShare();
   }
 
   private async openJobNotification(id: string): Promise<void> {
@@ -1276,7 +1330,11 @@ export class App {
       }
       return;
     }
-    if (!message) { this.linkNote?.remove(); this.linkNote = null; void this.sizePopup(); return; }
+    if (!message) { this.linkNote?.remove(); this.linkNote = null; void this.sizePopup(); if (this.view === 'dashboard') void this.loadShare(); return; }
+    this.shareRevision++;
+    this.shareLoading = false;
+    this.share = { state: 'unavailable', canCheck: true };
+    if (this.view === 'dashboard') this.renderSoon();
     if (!this.linkNote) {
       this.linkNote = document.createElement('div');
       this.linkNote.className = 'card rbanner bad';
@@ -1595,7 +1653,7 @@ export class App {
     return true;
   }
 
-  private async onClick(e: MouseEvent): Promise<void> {
+  private async onClick(e: Event): Promise<void> {
     if ((e.target as Element).closest('augur-node-view')) this.hideNodeTip();
     const t = (e.target as HTMLElement).closest<HTMLElement>('[data-action],[data-open],[data-collapse],[data-meter],[data-secret-save],[data-secret-del],[data-set],[data-open-provider],[data-color-reset],[data-signin],[data-rsel],[data-rprov],[data-rfilter],[data-status],[data-bulk],[data-undo],[data-add-model],[data-pause-clear],[data-list-now],[data-job],[data-route],[data-dial],[data-provider-kind]');
     if (!t) return;
@@ -1611,7 +1669,7 @@ export class App {
       this.config.layout.collapsed = list.includes(pid) ? list.filter((x) => x !== pid) : [...list, pid];
       await this.saveConfig(false); await this.render(); return;
     }
-    if (t.dataset.meter) { if (!(e.target as HTMLElement).closest('a,button')) this.toggleMeter(t.dataset.meter); return; }
+    if (t.dataset.meter) { this.toggleMeter(t.dataset.meter); return; }
     if (t.dataset.openProvider) { this.openProvider = this.openProvider === t.dataset.openProvider ? null : t.dataset.openProvider; await this.render(); return; }
     if (t.dataset.set) {
       const v = t.dataset.value!;
@@ -1627,12 +1685,7 @@ export class App {
         const input = document.getElementById(`f-${pid}-${key}`) as HTMLInputElement | null;
         const value = input?.value.trim();
         if (!value) return;
-        if (this.engine) await this.engine.setProviderKey(pid, key, value);
-        else {
-          await this.shell.setSecret(name, value);
-          this.provider(pid).enabled = true;
-          await this.saveConfig(false);
-        }
+        await this.saveProviderKey(pid, key, value);
         if (input) input.value = '';
       } else if (this.engine) await this.engine.deleteSecret(name);
       else await this.shell.deleteSecret(name);
@@ -1645,20 +1698,41 @@ export class App {
       return;
     }
     switch (t.dataset.action) {
-      case 'refresh': await this.refresh(true); break;
+      case 'refresh': if (this.view === 'dashboard') void this.loadShare(); await this.refresh(true); break;
+      case 'search': this.openSearch(t); break;
+      case 'usage-filter': this.attentionOnly = t.dataset.value === 'needs'; await this.render(); break;
+      case 'usage-retry': await this.refresh(true, [t.dataset.value ?? '']); break;
+      case 'usage-highest': {
+        this.attentionOnly = false;
+        this.expanded = t.dataset.value ?? null;
+        const pid = this.expanded?.split('|')[0];
+        this.config.layout.collapsed = this.config.layout.collapsed.filter(id => id !== pid);
+        await this.render();
+        this.focusTarget(`meter-${this.expanded}`);
+        break;
+      }
+      case 'usage-credential': await this.openCredential(t); break;
+      case 'share-kind': if (this.share.state === 'connected') { this.share.kind = t.dataset.value === 'model' ? 'model' : 'role'; await this.render(); } break;
+      case 'share-request': this.openShareRequest(); break;
+      case 'share-retry': await this.loadShare(); break;
+      case 'open-updates': await this.goToSettings('settings-updates'); break;
       case 'login-begin': await this.beginLogin(t.dataset.value ?? ''); break;
       case 'login-finish': await this.finishLogin(); break;
-      case 'login-cancel': this.stopLogin(); await this.render(); break;
+      case 'login-cancel': this.stopLogin(); await this.render(); this.returnToLoginInvoker(); break;
       case 'login-out': await this.signOutOf(t.dataset.value ?? ''); break;
       case 'update-check': await this.engine?.checkUpdate(); break;
-      case 'update-install': await this.installUpdate(); break;
+      case 'update-install': {
+        const version = this.update.available?.version;
+        if (version && window.confirm(`Install Augur ${version} and restart?`)) await this.installUpdate();
+        break;
+      }
       case 'settings': if (this.firstRun) { if (this.view !== 'setup') await this.openInterview(true); break; } this.leaveJobs(); this.view = 'settings'; await this.loadJobAlertSettings(); await this.render(); break;
       case 'setup-again': await this.openInterview(false); break;
       case 'pair-alone': await this.openInterview(true); break;
       case 'retry-policy': await this.engine?.retryPolicy(); break;
       case 'backlog-approve': { const r = await this.augur(['backlog', 'approve', t.dataset.backlog ?? '', '--yes']); this.awaitingNote = r.code === 0 ? '' : r.err || r.text || 'The approval did not go through.'; await this.loadGateStatus(); await this.render(); break; }
       case 'edit-accept': case 'edit-dismiss': await this.engine?.answerEdit(t.dataset.edit ?? '', t.dataset.action === 'edit-accept'); break;
-      case 'rules': this.view = 'rules'; this.rules.showHistory = false; if (t.dataset.value) this.rules.filter = t.dataset.value as RulesFilter; await this.render(); void this.loadStances(); break;
+      case 'rules': this.leaveJobs(); this.view = 'rules'; this.rules.showHistory = false; if (t.dataset.value) this.rules.filter = t.dataset.value as RulesFilter; await this.render(); void this.loadStances(); break;
       case 'rules-view': {
         const mode = t.dataset.value === 'node' ? 'node' : 'list';
         if (mode !== this.rulesMode) { this.rulesMode = mode; await this.render(); }
@@ -1677,8 +1751,8 @@ export class App {
       }
       case 'rules-dial': this.rules.dialOpen = !this.rules.dialOpen; this.rules.dialPlan = null; this.rules.dialError = ''; await this.render(); break;
       case 'rules-history': this.rules.showHistory = !this.rules.showHistory; await this.render(); break;
-      case 'back': this.leaveJobs(); this.view = 'dashboard'; await this.render(); break;
-      case 'local': this.view = 'local'; await this.render(); void this.loadLocalJobs(); break;
+      case 'back': this.leaveJobs(); this.view = 'dashboard'; await this.render(); if (this.share.state !== 'connected') void this.loadShare(); break;
+      case 'local': this.leaveJobs(); this.view = 'local'; await this.render(); void this.loadLocalJobs(); break;
       case 'local-machine': this.localSel = t.dataset.value ?? null; await this.render(); break;
       case 'jobs': await this.enterJobs(); break;
       case 'dispatch-tab':
@@ -1801,6 +1875,229 @@ export class App {
     if (this.update.status === 'available' && !this.update.available?.managedBy && this.config.autoUpdate !== false && document.visibilityState === 'hidden') await this.installUpdate();
   }
 
+  private focusTarget(id: string): void {
+    const element = document.getElementById(id);
+    if (!element) return;
+    element.focus({ preventScroll: true });
+    element.scrollIntoView({ block: 'nearest' });
+  }
+
+  private async goToSettings(section: string): Promise<void> {
+    this.leaveJobs();
+    this.view = 'settings';
+    await this.render();
+    this.focusTarget(section);
+    void this.loadJobAlertSettings();
+  }
+
+  private showDialog(title: string, body: string, invoker = document.activeElement as HTMLElement | null): HTMLDialogElement {
+    const dialog = document.createElement('dialog');
+    dialog.className = 'shell-dialog';
+    dialog.setAttribute('aria-label', title);
+    dialog.innerHTML = `<header><h2>${esc(title)}</h2><button type="button" class="icon" data-dialog-close aria-label="Close">${ICON.close}</button></header>${body}`;
+    dialog.querySelector('[data-dialog-close]')?.addEventListener('click', () => dialog.close());
+    dialog.addEventListener('close', () => {
+      dialog.remove();
+      if (dialog.returnValue === 'navigate') return;
+      const target = invoker?.isConnected ? invoker : invoker?.id ? document.getElementById(invoker.id) : null;
+      (target ?? document.getElementById('shell-refresh'))?.focus({ preventScroll: true });
+    }, { once: true });
+    this.root.after(dialog);
+    dialog.showModal();
+    return dialog;
+  }
+
+  private openSearch(invoker?: HTMLElement): void {
+    if (document.querySelector('dialog[open]')) return;
+    const dialog = this.showDialog('Search Augur', '<label for="shell-query">Search</label><input type="search" id="shell-query" autocomplete="off" autofocus><div class="search-results"></div><p class="help">Use Up and Down to move, Enter to open, and F5 to refresh outside Search.</p>', invoker);
+    const input = dialog.querySelector<HTMLInputElement>('input')!;
+    const results = dialog.querySelector<HTMLElement>('.search-results')!;
+    const entries: Array<{ label: string; group: string; open: () => void }> = [];
+    const add = (group: string, label: string, open: () => void) => entries.push({ group, label, open });
+    for (const d of DESTINATIONS) {
+      if (document.getElementById(`nav-${d.view}`)) add('Pages', d.label, () => document.getElementById(`nav-${d.view}`)?.click());
+    }
+    for (const p of this.config.providers) {
+      const plugin = this.pluginMap().get(p.id);
+      if (!plugin) continue;
+      add('Providers', plugin.name, () => {
+        if (p.enabled) {
+          this.leaveJobs();
+          this.attentionOnly = false;
+          this.view = 'dashboard';
+          void this.render().then(() => this.focusTarget(`provider-${p.id}`));
+        } else {
+          this.openProvider = p.id;
+          void this.goToSettings(`setting-provider-${p.id}`);
+        }
+      });
+    }
+    for (const route of (this.routesPage.file?.routes ?? []).map(row => row.name)) {
+      add('Routes', route, () => {
+        this.leaveJobs();
+        this.view = 'routes';
+        this.openRoute(route);
+        void this.render();
+      });
+    }
+    if (document.getElementById('nav-jobs')) {
+      for (const job of this.jobs.ledger.jobs ?? []) add('Jobs', `${job.summary || job.id} (${job.id})`, () => void this.enterJobs(job.id));
+    }
+    for (const model of this.knownModels()) add('Rules', model, () => {
+      this.rulesMode = 'list';
+      this.rules.query = model;
+      this.rules.filter = 'all';
+      document.getElementById('nav-rules')?.click();
+    });
+    add('Settings', 'Look', () => void this.goToSettings('settings-look'));
+    if (this.shell.kind === 'desktop') add('Settings', 'Updates', () => void this.goToSettings('settings-updates'));
+    let shown: typeof entries = [], selected = 0;
+    const draw = () => {
+      const query = input.value.trim().toLowerCase();
+      shown = entries.filter(entry => query ? `${entry.label} ${entry.group}`.toLowerCase().includes(query) : entry.group === 'Pages').slice(0, 30);
+      selected = 0;
+      results.innerHTML = shown.map(({ group, label }, i) => `<button type="button" data-result="${i}"><b>${esc(label)}</b><span>${group}</span></button>`).join('') || '<p>No matches.</p>';
+    };
+    const open = (i: number) => {
+      if (!shown[i]) return;
+      dialog.close('navigate');
+      shown[i].open();
+    };
+    input.addEventListener('input', draw);
+    results.addEventListener('click', e => {
+      const button = (e.target as Element).closest<HTMLButtonElement>('[data-result]');
+      if (button) open(Number(button.dataset.result));
+    });
+    dialog.addEventListener('keydown', e => {
+      if (!shown.length) return;
+      if (e.key === 'Enter' && e.target === input) { e.preventDefault(); open(selected); }
+      if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return;
+      e.preventDefault();
+      const active = results.contains(document.activeElement) ? Number((document.activeElement as HTMLElement).dataset.result) : e.key === 'ArrowDown' ? -1 : 0;
+      selected = (active + (e.key === 'ArrowDown' ? 1 : -1) + shown.length) % shown.length;
+      results.querySelector<HTMLElement>(`[data-result="${selected}"]`)?.focus();
+    });
+    draw();
+  }
+
+  private async saveProviderKey(pid: string, key: string, value: string): Promise<void> {
+    if (this.engine) await this.engine.setProviderKey(pid, key, value);
+    else {
+      await this.shell.setSecret(`${pid}.${key}`, value);
+      this.provider(pid).enabled = true;
+      await this.saveConfig(false);
+    }
+  }
+
+  private async openCredential(button: HTMLElement): Promise<void> {
+    const pid = button.dataset.value ?? '', key = button.dataset.fieldKey ?? '';
+    const plugin = this.pluginMap().get(pid);
+    if (!plugin) return;
+    switch (button.dataset.credential) {
+      case 'web':
+        this.webSessionNotice = `Waiting for ${plugin.name} sign-in.`;
+        try { await this.shell.openSignIn?.(key); }
+        catch { this.webSessionNotice = 'Could not open sign-in. Try again.'; }
+        await this.render();
+        break;
+      case 'login':
+        this.loginInvoker = button.id;
+        await this.beginLogin(pid);
+        (document.getElementById('login-link') ?? document.getElementById('login-cancel'))?.focus();
+        break;
+      case 'cli': {
+        const help = pid === 'copilot' ? 'Run gh auth login on this computer.' : `Sign in to the ${plugin.name} command-line app on this computer.`;
+        const dialog = this.showDialog(`Sign in to ${plugin.name}`, `<p>${esc(help)} Then retry the reading here.</p><button type="button" class="btn primary">Retry reading</button>`, button);
+        dialog.querySelector('.primary')?.addEventListener('click', () => { dialog.close(); void this.refresh(true, [pid]); });
+        break;
+      }
+      case 'key': {
+        const field = plugin.fields.find(f => f.kind === 'secret' && f.key === key);
+        if (!field) return;
+        const dialog = this.showDialog(`${button.textContent} for ${plugin.name}`,
+          `<form><label for="usage-secret">${esc(field.label)}</label><input type="password" id="usage-secret" autocomplete="off" spellcheck="false" required autofocus>${field.help ? `<p>${esc(field.help)}</p>` : ''}<p role="status"></p><button class="btn primary">Save key</button></form>`, button);
+        const form = dialog.querySelector('form')!, input = form.querySelector<HTMLInputElement>('input')!, save = form.querySelector('button')!;
+        form.addEventListener('submit', e => {
+          e.preventDefault();
+          const value = input.value.trim();
+          if (!value || save.disabled) return;
+          save.disabled = true;
+          void this.saveProviderKey(pid, key, value).then(async () => {
+            input.value = '';
+            delete this.keyTests[pid];
+            this.keyEpoch[pid] = (this.keyEpoch[pid] ?? 0) + 1;
+            dialog.close();
+            if (!this.engine) { await this.refreshSecrets(); await this.refresh(true, [pid]); }
+          }, () => {
+            form.querySelector('[role="status"]')!.textContent = 'Could not save the key. Try again.';
+          }).finally(() => { save.disabled = false; });
+        });
+        break;
+      }
+    }
+  }
+
+  private returnToLoginInvoker(): void {
+    if (this.loginInvoker) {
+      (document.getElementById(this.loginInvoker) ?? document.getElementById('shell-refresh'))?.focus({ preventScroll: true });
+      this.loginInvoker = '';
+    }
+  }
+
+  private async loadShare(): Promise<void> {
+    if (!this.shell.ledgerCall || this.firstRun || this.shareLoading) return;
+    const revision = ++this.shareRevision;
+    this.shareLoading = true;
+    if (this.share.state === 'disconnected' && !this.share.canCheck) {
+      this.share = { state: 'checking', canCheck: true };
+      if (this.view === 'dashboard') void this.render();
+    }
+    try {
+      const result = await this.shell.ledgerCall('share', { action: 'status' }) as Methods['share']['result'];
+      if (revision !== this.shareRevision) return;
+      if (result.action !== 'status') throw new Error('Could not read share status.');
+      const kind = this.share.state === 'connected' ? this.share.kind : 'role';
+      this.share = { state: 'connected', data: result, checkedAt: new Date().toISOString(), kind };
+    } catch (error) {
+      if (revision !== this.shareRevision) return;
+      const unjoined = error instanceof Error && error.message.startsWith('Join a Cogitator share');
+      this.share = { state: unjoined ? 'disconnected' : 'unavailable', canCheck: true };
+    } finally { if (revision === this.shareRevision) this.shareLoading = false; }
+    if (this.view === 'dashboard') await this.render();
+  }
+
+  private openShareRequest(): void {
+    if (this.share.state !== 'connected' || !this.shell.ledgerCall) return;
+    const call = this.shell.ledgerCall.bind(this.shell);
+    const { person, device } = this.share.data;
+    const dialog = this.showDialog('Request access', '<form><label for="share-want">Role or model name</label><input type="text" id="share-want" maxlength="256" required autofocus><label for="share-note">Note (optional)</label><textarea id="share-note" maxlength="1024"></textarea><p>The share owner receives the name and your note.</p><p role="status"></p><button class="btn primary">Send request</button></form>');
+    const form = dialog.querySelector('form')!, want = form.querySelector<HTMLInputElement>('input')!, note = form.querySelector('textarea')!, send = form.querySelector('button')!;
+    const feedback = form.querySelector<HTMLElement>('[role="status"]')!;
+    const labels = { pending: 'Pending', approved: 'Granted', denied: 'Denied' } as const;
+    form.addEventListener('submit', e => {
+      e.preventDefault();
+      const name = want.value.trim(), text = note.value.trim();
+      if (!name || send.disabled) return;
+      const requestKey = JSON.stringify([person, device, name]);
+      if (this.shareSending.has(requestKey)) { feedback.textContent = 'Sending request...'; return; }
+      this.shareSending.add(requestKey);
+      send.disabled = true;
+      feedback.textContent = 'Checking requests...';
+      void (async () => {
+        const previous = await call('share', { action: 'requests' }) as Methods['share']['result'];
+        if (previous.action !== 'requests') throw new Error('Could not read requests.');
+        const existing = previous.requests.find(item => item.want === name)?.state ?? this.shareRequests.get(requestKey);
+        if (existing) { feedback.textContent = labels[existing]; return; }
+        if (!dialog.open || this.share.state !== 'connected') return;
+        const result = await call('share', { action: 'request', want: name, ...(text ? { note: text } : {}) }) as Methods['share']['result'];
+        const request = result.action === 'request' ? result.requests.find(item => item.want === name) : null;
+        if (!request) throw new Error('Could not read the request result.');
+        this.shareRequests.set(requestKey, request.state);
+        feedback.textContent = labels[request.state];
+      })().catch(() => { feedback.textContent = 'Could not send the request. Try again.'; }).finally(() => { this.shareSending.delete(requestKey); send.disabled = false; });
+    });
+  }
+
   private async loadSignIns(): Promise<void> {
     if (this.engine) this.signIns = await this.engine.signInStatus().catch(() => this.signIns);
   }
@@ -1815,16 +2112,20 @@ export class App {
   private async beginLogin(provider: string): Promise<void> {
     if (!this.engine || !provider) return;
     this.stopLogin();
-    this.login = { provider, mode: 'paste', url: '', error: '', busy: true, id: '' };
+    const starting: NonNullable<App['login']> = { provider, mode: 'paste', url: '', error: '', busy: true, id: '' };
+    this.login = starting;
     await this.render();
+    if (this.login !== starting) return;
     try {
       const s = await this.engine.signInBegin(provider);
+      if (this.login !== starting) return;
       this.login = { provider, mode: s.mode, url: s.url, ...(s.code ? { code: s.code } : {}), error: '', busy: false, id: s.id };
       if (s.mode === 'device') {
         this.loginEnds = Date.now() + s.expiresInS * 1000;
         this.loginTimer = setInterval(() => void this.pollLogin(), 5000);
       }
     } catch (e) {
+      if (this.login !== starting) return;
       this.login = { provider, mode: 'paste', url: '', error: e instanceof Error ? e.message : String(e), busy: false, id: '' };
     }
     await this.render();
@@ -1867,6 +2168,7 @@ export class App {
     await this.loadSignIns();
     this.savedFlash = 'Signed in';
     await this.render();
+    this.returnToLoginInvoker();
     setTimeout(() => { this.savedFlash = null; if (this.view === 'settings') void this.render(); }, 1500);
   }
 
@@ -2130,6 +2432,9 @@ export class App {
     }
     if (this.view === 'rules' && await this.onRulesChange(t)) return;
     if (this.view === 'routes' && this.onRouteField(t)) return;
+    if (d.look === 'serifHeadings' || d.look === 'starfield') {
+      this.config.layout[d.look] = t.checked; this.applyTheme(); await this.saveConfig(false); return;
+    }
     if (d.nodeEffect) { this.config.layout.nodeView = { sheen: true, animation: true, ticks: true, ...this.config.layout.nodeView, [d.nodeEffect]: t.checked }; await this.saveConfig(false); return; }
     if (this.view === 'service' && await this.onServiceField(t)) return;
     if (this.view === 'setup' && this.setup && await this.onSetupChange(t)) return;
@@ -2192,7 +2497,6 @@ export class App {
 
   private onHover(e: MouseEvent): void {
     const target = e.target as Element;
-    const sparkEl = target.closest?.('svg[data-spark]') as SVGElement | null;
     const chartEl = target.closest?.('svg[data-chart]') as SVGElement | null;
     const tip = this.tip;
     const nodeTip = target.closest('augur-node-view') ? target.closest<HTMLElement>('[data-node-tip]') : null;
@@ -2204,26 +2508,10 @@ export class App {
       tip.style.opacity = '1'; return;
     }
     if (tip.classList.contains('node-tip')) tip.classList.remove('rich', 'node-tip');
-    const updateEl = target.closest?.('[data-update]') as HTMLElement | null;
-    if (updateEl) {
-      tip.innerHTML = updateTip(this.update);
-      tip.classList.add('rich');
-      const r = updateEl.getBoundingClientRect();
-      tip.style.left = Math.max(6, Math.min(r.right - tip.offsetWidth, innerWidth - tip.offsetWidth - 6)) + 'px';
-      tip.style.top = r.bottom + 6 + 'px';
-      tip.style.opacity = '1';
-      return;
-    }
     tip.classList.remove('rich');
-    if (!sparkEl && !chartEl) { tip.style.opacity = '0'; this.root.querySelectorAll('.xhair').forEach((l) => l.setAttribute('opacity', '0')); return; }
+    if (!chartEl) { tip.style.opacity = '0'; this.root.querySelectorAll('.xhair').forEach((l) => l.setAttribute('opacity', '0')); return; }
     let label = '';
-    if (sparkEl) {
-      const [pid, mid] = sparkEl.dataset.spark!.split('|') as [string, string];
-      const r = sparkEl.getBoundingClientRect(), cut = Date.now() - 24 * 3600e3;
-      const t = cut + ((e.clientX - r.left) / r.width) * (Date.now() - cut);
-      const near = nearest(core.series(this.history, pid, mid), t);
-      if (near) label = `${Math.round(near[1])}% at ${new Date(near[0]).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}`;
-    } else if (chartEl) {
+    {
       const pts = JSON.parse(chartEl.dataset.chart!) as Array<[number, number]>;
       const x0 = Number(chartEl.dataset.x0), now = Number(chartEl.dataset.now), L = Number(chartEl.dataset.l), W = Number(chartEl.dataset.w);
       const r = chartEl.getBoundingClientRect();

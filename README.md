@@ -78,7 +78,7 @@ To see your Claude API credit, open Claude API in settings, turn on Read credit 
 
 To see your OpenAI usage, open the OpenAI API card in settings or on the Usage page. It shows one activity line for jobs Augur ran on `openai-api` routes, such as "12 requests, 48,200 tokens, last 7 days". To see your organization's spend as well, turn on Read OpenAI billing page and choose Sign in. Augur keeps that session in its own window and uses it only to read the billing and Usage pages of platform.openai.com. It reads the billing page at most every 30 minutes. The card then shows the month's spend so far and a Monthly budget bar that compares it with the budget you set in settings, or $250 if you leave it empty. From the Usage page, the card adds a "Project spend, last 7 days" line, a small bar strip of daily spend, and a line with the last 7 days' requests and tokens for the project selected on that page. Augur leaves the project figures out when that page's filter says All projects. If your account has no billing permission, the card says so and shows the project figures only. If a Cloudflare check appears, open the billing page from settings and pass it.
 
-If the sign-in window closes within 90 seconds, before it reaches your identity provider and before you sign in, Augur reopens it once, one second later. Whenever the window closes without a signed-in reading, the settings and setup screens show a notice that names the site and says whether the window was reopened.
+If the sign-in window closes within 90 seconds, before it reaches your identity provider and before you sign in, Augur reopens it once, one second later. Whenever the window closes without a signed-in reading, the Usage, Settings and setup screens show a notice that names the site and says whether the window was reopened.
 
 ## Signing in to Claude and Codex
 
@@ -113,15 +113,15 @@ Click the icon to open the panel. The ring on the icon shows your most-used limi
   <sub>Hovering over the tray icon shows every provider at a glance.</sub>
 </p>
 
-Each meter shows how much is used, when it resets, and a thin mark on the bar for where even pace would put you. Click a meter to see the last seven days, with dashed lines at each reset. Drag a card by its handle to change the order, and collapse cards you only check now and then. The panel switches to two columns when one column would not fit on the screen, or you can pick one or two columns in settings.
+Usage summarizes provider health, the highest use and the next reset. Needs attention lists unresolved refresh and sign-in problems with actions. Provider rings show the first two visible meters, and a tick shows expected pace where it can be calculated. Each meter lists its reset when known. Open a meter to see the last seven days. Drag a card by its handle or press Alt+Up or Alt+Down on the handle to reorder it. Collapse a card to keep its main reading and hide the extra details. Wide windows use two columns in Auto, and the tray starts in one column.
 
-Augur checks for a new version every 5 minutes. When one is ready, an Update button appears next to refresh: hover over it to see what changed, or click it to install and restart. Augur also installs it on its own while the panel is closed, unless you turn that off in settings.
+Augur checks for a new version every 5 minutes. Update available opens Settings > Updates, where you can read the release notes and choose Install and restart. Augur can also install updates while the panel is closed, depending on your Settings choice and how Augur was installed.
 
 The tray icon shows an amber up arrow inside the usage ring while an update is available or installing, including updates handled by a package manager. The tooltip shows the available version. The arrow pulses by default and stays steady when "Pulse the tray arrow" is off in Settings. The arrow also stays steady when your system requests reduced motion.
 
 The Release channel choice in Settings sets where Augur gets its updates, and Stable, the default, offers tagged releases only. Early gets a new build of the main branch after each merge for testing features before a release, and these builds can break. Moving from Early back to Stable keeps the installed version until a newer tagged release appears.
 
-Settings also cover the theme (system, light or dark), which meters each card shows, card colors, how often each provider refreshes (from every 15 seconds to once a week), and alerts. Providers refresh every 15 minutes by default and Jev once a week, a provider whose last read failed tries again after 5 minutes, and the refresh button reads every provider at once.
+Settings > Look offers Dark, Light and System. New installs start in Dark, with serif headings and a static starfield. The two switches in Look apply independently. Settings also controls visible meters, card colors, provider refresh intervals and alerts. Providers refresh every 15 minutes by default and Jev once a week, a provider whose last read failed tries again after 5 minutes, and the refresh button reads every provider at once.
 
 ## Alerts
 

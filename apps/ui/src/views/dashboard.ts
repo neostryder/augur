@@ -1,12 +1,14 @@
 import type { AwaitingItem } from '@augur/view-model';
-import type { AppConfig, Meter, ProviderPlugin, ProviderSnapshot, Snapshot } from '@augur/core';
+import { credentialFailure, type AppConfig, type Meter, type ProviderPlugin, type ProviderSnapshot, type Snapshot } from '@augur/core';
 import type { UpdateState } from '../app';
 import { series, type HistoryRow } from '../core';
 import { BACKLOG_TEXT, COMPUTER_TEXT, USAGE_TEXT, errorText, localCard, paceInfo, statusLabel, tightest as tightestMeter, openaiDays, usageRows, windowed } from '@augur/view-model';
-import { ICON, ago, esc, money, sevOf, until, when } from '../util';
+import { ICON, ago, esc, money, sevOf, span, when } from '../util';
 import { chart, dailySpendStrip } from './chart';
 import { localCardBody } from './local';
 import { pendingCount } from './rules';
+import { renderProviderLogin, type SettingsModel } from './settings';
+import { renderShare, type ShareView } from './share';
 
 export interface DashboardModel {
   config: AppConfig;
@@ -22,16 +24,19 @@ export interface DashboardModel {
   desktopWait?: 'waiting' | 'timeout' | null;
   /** Set only by the desktop shell; the phone app never checks for updates. */
   update?: UpdateState;
-  /** True where the app carries the dispatch service, which is what the Jobs page reads. */
-  canDispatch?: boolean;
+  canWebSignIn?: boolean;
+  paired?: boolean;
+  attentionOnly?: boolean;
+  signIn?: SettingsModel['signIn'];
+  webSessionNotice?: string | null;
+  share?: ShareView;
+  heldCount?: number;
   gates?: Array<{ provider: string; state: 'open' | 'closed'; gap: number | null; window?: string | null; close: number; labels: string[] }>;
   /** Premium tasks an agent added that wait for the owner's approval. */
   awaiting?: AwaitingItem[];
   /** Why the last approval failed, shown under the waiting items. */
   awaitingNote?: string;
 }
-
-const WINDOWED = windowed;
 
 export function colorOf(model: DashboardModel, pid: string): string {
   const custom = (model.config.providers.find((p) => p.id === pid)?.settings?.color as string | undefined) || '';
@@ -44,40 +49,75 @@ export function tightest(model: DashboardModel): { p: ProviderSnapshot; m: Meter
   return tightestMeter(model.config, model.snapshot);
 }
 
-/** Shown while any model waits for its rules to be confirmed, since routers skip it until then. */
-function reviewButton(model: DashboardModel): string {
-  const n = pendingCount(model.config);
-  return n ? `<button class="review-pill" data-action="rules" data-value="needs" title="Models waiting for rules">${n} ${n === 1 ? 'model' : 'models'} to review</button>` : '';
+function resetText(iso: string | null | undefined, now = Date.now()): string {
+  const ms = Date.parse(iso ?? '') - now;
+  if (!Number.isFinite(ms)) return '';
+  if (ms <= 0) return 'Resetting now';
+  return ms < 86400e3 ? `Resets in ${span(ms).replace(/(\d)([hm])/g, '$1 $2')}` : `Resets ${when(iso!, ms)}`;
 }
 
-function spark(rows: HistoryRow[], pid: string, m: Meter): string {
-  const cut = Date.now() - 24 * 3600e3;
-  const pts = series(rows, pid, m.id).filter(([t]) => t >= cut);
-  if (pts.length < 2) return '';
-  const W = 64, H = 18, x1 = Date.now();
-  const X = (t: number) => ((t - cut) / (x1 - cut)) * W;
-  const Y = (v: number) => H - 1 - (Math.min(100, Math.max(0, v)) / 100) * (H - 2);
-  const d = pts.map(([t, v], i) => `${i ? 'L' : 'M'}${X(t).toFixed(1)},${Y(v).toFixed(1)}`).join('');
-  const [lt, lv] = pts[pts.length - 1]!;
-  return `<svg class="spark" viewBox="0 0 ${W} ${H}" data-spark="${esc(pid)}|${esc(m.id)}" aria-hidden="true">
-    <line x1="0" y1="${H - 0.5}" x2="${W}" y2="${H - 0.5}" stroke="var(--line)" stroke-width="1"/>
-    <path d="${d}" fill="none" stroke="var(--spark)" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/>
-    <circle cx="${X(lt).toFixed(1)}" cy="${Y(lv).toFixed(1)}" r="2.2" fill="var(--accent)"/></svg>`;
+function readAge(p: ProviderSnapshot): string {
+  return p.fetchedAt ? `Last good reading ${ago(p.fetchedAt)}` : 'No previous reading';
+}
+
+type Credential = { label: string; kind: 'key' | 'web' | 'login' | 'cli' | 'desktop'; value: string; action: string };
+
+function credential(model: DashboardModel, p: ProviderSnapshot): Credential | null {
+  const plugin = model.plugins.get(p.id);
+  const web = plugin?.fields.find(f => f.kind === 'signin');
+  const webRequired = !!(p.notes?.consoleSignIn || p.notes?.consoleChallenge || p.notes?.openaiSignIn || p.notes?.openaiChallenge ||
+    p.notes?.resetsSignIn || p.notes?.resetsChallenge || p.notes?.signInNeeded || p.notes?.cloudflareCheck);
+  const issue = p.credentialIssue ?? (plugin && p.error ? credentialFailure(plugin, p.error) : undefined);
+  if (!webRequired && !issue) return null;
+  if (issue === 'session') {
+    const kind = model.signIn?.status && p.id in model.signIn.status ? 'login' : model.shellKind === 'desktop' ? 'cli' : 'desktop';
+    return { label: 'Sign-in required', kind, value: p.id, action: 'Sign in' };
+  }
+  if (!issue && webRequired && web) return { label: 'Web sign-in required', kind: model.canWebSignIn ? 'web' : 'desktop', value: web.site ?? p.id, action: 'Sign in' };
+  const key = plugin?.fields.find(f => f.kind === 'secret');
+  if (!issue || !key) return null;
+  return { label: issue === 'missing' ? 'Key missing' : 'Key rejected', kind: 'key', value: key.key, action: issue === 'missing' ? 'Add key' : 'Replace key' };
+}
+
+function credentialAction(p: ProviderSnapshot, c: Credential, place: 'card' | 'attention'): string {
+  if (c.kind === 'desktop') return '<span class="chip caution">Sign in on desktop</span>';
+  return `<button id="${place}-credential-${esc(p.id)}" class="btn small caution" data-action="usage-credential" data-value="${esc(p.id)}" data-credential="${c.kind}" data-field-key="${esc(c.value)}" aria-label="${esc(c.action)} for ${esc(p.name)}">${c.action}</button>`;
+}
+
+function ring(model: DashboardModel, pid: string, meters: Meter[], credentialFailed: boolean): string {
+  if (!meters.length && !credentialFailed) return '';
+  const [primary, secondary] = meters;
+  const arc = (m: Meter | undefined, r: number, width: number): string => {
+    const pct = m?.usedPct;
+    const track = `<circle cx="50" cy="50" r="${r}" stroke="var(--track)" stroke-width="${width}"/>`;
+    if (credentialFailed) return track + `<circle cx="50" cy="50" r="${r}" stroke="var(--warn)" stroke-width="${width}" stroke-dasharray="2 5"/>`;
+    if (pct == null) return track;
+    const severity = sevOf(pct) || 'accent';
+    const value = Math.min(100, Math.max(0, pct));
+    const progress = value ? `<circle cx="50" cy="50" r="${r}" pathLength="100" stroke="var(--${severity})" stroke-width="${width}" stroke-linecap="round" stroke-dasharray="${value} 100" transform="rotate(-90 50 50)"/>` : '';
+    const elapsed = m && windowed(m) ? paceInfo(m, model.history, pid).elapsedPct : null;
+    if (elapsed == null) return track + progress;
+    const angle = 3.6 * elapsed;
+    return track + progress + `<line x1="50" x2="50" y1="${50 - r - 5}" y2="${50 - r + 5}" stroke="var(--ink)" stroke-width="1.5" transform="rotate(${angle} 50 50)"/>`;
+  };
+  const value = primary?.usedPct;
+  return `<div class="usage-ring" aria-hidden="true"><svg viewBox="0 0 100 100" fill="none">${arc(primary, 44, 7)}${secondary ? arc(secondary, 33, 5) : ''}</svg><span class="${credentialFailed ? 'caution' : ''}">${value == null ? (credentialFailed ? ICON.warn : '-') : `${Math.round(value)}<small>%</small>`}</span></div>`;
 }
 
 function meterHtml(model: DashboardModel, pid: string, m: Meter): string {
   const pct = m.usedPct;
   const sev = pct == null ? '' : sevOf(pct);
   const pc = paceInfo(m, model.history, pid);
-  const foot = [until(m.resetsAt), m.detail ?? ''].filter(Boolean).map(esc).join(' &middot; ');
   const key = `${pid}|${m.id}`;
   const open = model.expanded === key;
-  const tick = pc.elapsedPct != null && WINDOWED(m) ? `<b style="left:calc(${pc.elapsedPct.toFixed(1)}% - 1px)" title="Even pace"></b>` : '';
-  return `<div class="meter clickable" data-meter="${esc(key)}" role="button" tabindex="0" aria-expanded="${open}">
-    <div class="mrow"><span class="label" title="${esc(m.label)}">${esc(m.label)}</span>${spark(model.history, pid, m)}<span class="pct">${pct == null ? '-' : Math.round(pct) + '%'}</span></div>
-    <div class="bar" role="meter" aria-label="${esc(m.label)}" aria-valuenow="${pct ?? 0}" aria-valuemin="0" aria-valuemax="100"><i class="${sev}" style="width:${Math.min(100, pct ?? 0)}%"></i>${tick}</div>
-    <div class="mfoot"><span class="grow">${foot}</span>${pc.text ? `<span class="pace${pc.bad ? ' bad' : ''}">${esc(pc.text)}</span>` : ''}${sev ? `<span class="sev ${sev}">${sev === 'crit' ? ICON.crit : ICON.warn}${sev === 'crit' ? 'Near limit' : 'High'}</span>` : ''}</div>
-    ${open ? chart(model.history, pid, m) : ''}
+  const label = m.windowKind === 'session' && m.windowSeconds === 18000 && /^(?:Current session|Session|5h)$/i.test(m.label) ? 'Session (5 h)' : m.label;
+  const reset = resetText(m.resetsAt);
+  return `<div class="meter">
+    <button class="usage-meter" id="meter-${esc(key)}" data-meter="${esc(key)}" aria-expanded="${open}">
+      <span>${esc(label)}</span><b>${pct == null ? 'No reading' : Math.round(pct) + '%'}</b>${reset ? `<span class="meter-reset">${esc(reset)}</span>` : ''}
+    </button>
+    ${open ? `<div class="mfoot">${m.detail ? `<span>${esc(m.detail)}</span>` : ''}${pc.text ? `<span class="pace${pc.bad ? ' bad' : ''}">${esc(pc.text)}</span>` : ''}</div>${chart(model.history, pid, m)}` : ''}
+    ${sev ? `<span class="sev ${sev}">${sev === 'crit' ? ICON.crit : ICON.warn}${sev === 'crit' ? 'Near limit' : 'High'}</span>` : ''}
   </div>`;
 }
 
@@ -98,13 +138,15 @@ function cardHtml(model: DashboardModel, pid: string): string {
   const plugin = model.plugins.get(pid);
   const name = p?.name ?? plugin?.name ?? pid;
   const collapsed = model.config.layout.collapsed.includes(pid);
+  const issue = p ? credential(model, p) : null;
+  const rows = p ? usageRows(p, model.config.layout) : null;
+  const meters = rows?.meters ?? [];
   const usage = p?.links?.usage ?? plugin?.links.usage;
   let body = '';
   const local = pid === 'cogitator' ? localCard(model.snapshot) : null;
   if (local) body += localCardBody(local);
-  if (p) {
-    const rows = usageRows(p, model.config.layout);
-    for (const m of rows.meters) body += meterHtml(model, pid, m);
+  if (p && rows) {
+    for (const m of meters.slice(2)) body += meterHtml(model, pid, m);
     const gate = model.gates?.find(x => x.provider === pid);
     if (gate) {
       const state = `${gate.state === 'open' ? 'Open' : 'Closed'}${gate.gap === null ? '' : `, ${Math.round(gate.gap)} points behind pace`}${gate.window ? `; ${esc(gate.window)}` : ''}`;
@@ -121,74 +163,84 @@ function cardHtml(model: DashboardModel, pid: string): string {
     const notes = rows.shown.map(esc).join(' &middot; ');
     if (rows.status && !local && !gate) body += `<div class="notes" role="status">${esc(rows.status)}</div>`;
     if (notes || rows.more.length) body += `<div class="notes">${notes}${rows.more.length ? `${notes ? ' ' : ''}${infoMark(rows.more)}` : ''}</div>`;
-    if (p.error) body += `<div class="err">${ICON.warn}<span>${esc(errorText(p, ago))}</span></div>`;
+    if (p.error && !issue) body += `<div class="err">${ICON.warn}<span>${esc(errorText(p, ago))}</span></div>`;
   } else {
     body = `<div class="notes">${USAGE_TEXT.waiting}</div>`;
   }
-  return `<section class="card${collapsed ? ' collapsed' : ''}" data-pid="${esc(pid)}">
-    <h2><span class="handle" id="handle-${esc(pid)}" role="button" tabindex="0" title="Drag to reorder, or press Alt with the Up or Down arrow" aria-label="Reorder ${esc(name)}. Press Alt with the Up or Down arrow to move it.">${ICON.grip}</span>
-      <span class="dot" style="background:${esc(colorOf(model, pid))}"></span>${esc(name)}
-      ${p?.plan ? `<span class="chip">${esc(p.plan)}</span>` : ''}${p ? statusBadge(p) : ''}<span class="grow"></span>
-      ${p?.stale ? '<span class="chip stale" title="The last refresh failed">Stale</span>' : ''}<span class="age">${p?.fetchedAt ? `${p.stale ? 'updated ' : ''}${ago(p.fetchedAt)}` : ''}</span>
-      ${usage ? `<a class="ext" href="${esc(usage)}" data-open="${esc(usage)}" title="Open ${esc(name)} usage page" aria-label="Open ${esc(name)} usage page">${ICON.ext}</a>` : ''}
-      <button class="link" data-collapse="${esc(pid)}" title="${collapsed ? 'Expand' : 'Collapse'}" aria-label="${collapsed ? 'Expand' : 'Collapse'} ${esc(name)}" style="transform:rotate(${collapsed ? -90 : 0}deg)">${ICON.chevron}</button></h2>
-    <div class="body">${body}</div></section>`;
-}
-
-/** Only the desktop shell can check for updates, so the phone never shows this. Hovering lists the changes from updateTip, and a click installs with no confirmation step. */
-function updateButton(model: DashboardModel): string {
-  const u = model.update, v = u?.available?.version;
-  if (!u || !v || u.status === 'current') return '';
-  if (u.status === 'installing') return `<button class="update-pill installing" disabled aria-label="Installing Augur ${esc(v)}">${ICON.update}<span>Installing</span></button>`;
-  return `<button class="update-pill" data-action="update-install" data-update aria-label="Install Augur ${esc(v)} and restart">${ICON.update}<span>Update to ${esc(v)}</span></button>`;
-}
-
-/** The tooltip for the update button: what to expect on click, then each newer release's changes. */
-export function updateTip(u: UpdateState): string {
-  const v = u.available?.version ?? '';
-  const head = u.status === 'error'
-    ? `Installing ${esc(v)} did not finish. Click to try again, or download it from the Augur releases page on GitHub.`
-    : `Click to install ${esc(v)}. Augur restarts when it finishes.`;
-  if (!u.changes) return `<b>${head}</b><p>Augur could not load the changes for this version. They are listed in CHANGELOG.md on the Augur GitHub page.</p>`;
-  return `<b>${head}</b>` + u.changes.map((r) => `<div class="ver">${esc(r.version)}</div><ul>${r.changes.map((c) => `<li>${esc(c)}</li>`).join('')}</ul>`).join('');
+  const login = model.signIn?.login?.provider === pid;
+  const badge = issue ? `<span class="chip caution">${issue.label}</span>` : p?.stale ? '<span class="chip caution">Stale</span>' : p ? statusBadge(p) || `<span class="chip ${p.ok ? 'healthy' : 'failed'}">${p.ok ? (p.fetchedAt ? 'Current' : 'Waiting') : 'Refresh failed'}</span>` : '<span class="chip">Waiting</span>';
+  return `<article class="card usage-card${collapsed ? ' collapsed' : ''}" id="provider-${esc(pid)}" data-pid="${esc(pid)}" tabindex="-1">
+    <header><span class="handle" id="handle-${esc(pid)}" role="button" tabindex="0" title="Drag to reorder, or press Alt with the Up or Down arrow" aria-label="Reorder ${esc(name)}. Press Alt with the Up or Down arrow to move it.">${ICON.grip}</span>
+      <span class="dot" style="background:${esc(colorOf(model, pid))}"></span><h3>${esc(name)}</h3><span class="grow"></span>
+      ${usage ? `<a class="ext" id="usage-link-${esc(pid)}" href="${esc(usage)}" data-open="${esc(usage)}" title="Open ${esc(name)} usage page" aria-label="Open ${esc(name)} usage page">${ICON.ext}</a>` : ''}
+      <button class="link" id="collapse-${esc(pid)}" data-collapse="${esc(pid)}" aria-expanded="${!collapsed}" aria-label="${collapsed ? 'Show' : 'Hide'} ${esc(name)} details">${ICON.chevron}</button></header>
+    <div class="usage-reading">${ring(model, pid, meters, !!issue && issue.label !== 'Web sign-in required')}<div>
+      <div class="usage-status">${badge}${p?.plan ? `<span>${esc(p.plan)}</span>` : ''}${p && issue ? credentialAction(p, issue, 'card') : ''}</div>
+      ${meters.slice(0, 2).map(m => meterHtml(model, pid, m)).join('')}
+      ${p?.fetchedAt || issue ? `<p class="age">${p!.stale || (issue && issue.label !== 'Web sign-in required') ? readAge(p!) : `Updated ${ago(p!.fetchedAt)}`}</p>` : ''}
+    </div></div>
+    ${login ? renderProviderLogin({ signIn: model.signIn ?? null }, pid, name) : ''}
+    <div class="body">${body}</div></article>`;
 }
 
 function subLine(model: DashboardModel): string {
-  if (model.desktopWait === 'waiting') return 'Asking your desktop to refresh Claude, Codex, Grok and Jev';
-  if (model.desktopWait === 'timeout') return 'Your desktop sent nothing new in 4 minutes. It may be asleep, or Augur may be closed there.';
-  return model.snapshot ? `Updated ${ago(model.snapshot.generatedAt)}` : 'Not refreshed yet';
-}
-
-/** The version this app is running, shown beside the page title; blank when the host cannot say. */
-function runningVersion(version: string | null | undefined): string {
-  const v = (version ?? '').trim();
-  return v ? `<span class="build" title="${esc(COMPUTER_TEXT.version(v))}">${esc(v)}</span>` : '';
+  if (model.desktopWait === 'waiting') return 'Waiting for a reading from your desktop.';
+  if (model.desktopWait === 'timeout') return 'Your desktop sent nothing new in 4 minutes.';
+  if (model.busy) return 'Refreshing usage';
+  return model.snapshot?.generatedAt ? `${model.paired ? 'Synced' : 'Refreshed'} ${ago(model.snapshot.generatedAt)}` : 'Waiting for the first reading';
 }
 
 export function renderDashboard(model: DashboardModel): string {
-  const themeIcon = model.config.layout.theme === 'light' ? ICON.sun : model.config.layout.theme === 'dark' ? ICON.moon : ICON.auto;
-  const themeName = model.config.layout.theme === 'system' ? 'System theme' : model.config.layout.theme === 'light' ? 'Light theme' : 'Dark theme';
-  let html = `<header class="top"><div><h1>Usage${runningVersion(model.update?.version)}</h1><div class="sub">${subLine(model)}</div></div><span class="grow"></span>
-    ${updateButton(model)}${reviewButton(model)}<button class="icon" data-action="theme" title="${themeName}, click to change" aria-label="${themeName}, click to change">${themeIcon}</button>
-    ${model.canDispatch ? `<button class="icon" data-action="jobs" title="Jobs and routes" aria-label="Jobs and routes">${ICON.jobs}</button>` : ''}
-    <button class="icon" data-action="rules" title="Model rules" aria-label="Model rules">${ICON.rules}</button>
-    <button class="icon" data-action="settings" title="Open settings" aria-label="Open settings">${ICON.gear}</button>
-    <button class="icon refresh" data-action="refresh" title="Refresh now" aria-label="Refresh now">${ICON.refresh}</button></header>`;
+  const enabled = model.config.providers.filter(p => p.enabled);
+  const snapshots = enabled.flatMap(({ id }) => model.snapshot?.providers[id] ?? []);
+  const issues = new Set<string>();
+  const attention: string[] = [];
+  const row = (label: string, detail: string, button: string) =>
+    `<li><span class="attention-icon" aria-hidden="true">${ICON.warn}</span><div><b>${esc(label)}</b>${detail ? `<span>${esc(detail)}</span>` : ''}</div>${button}</li>`;
+  let signIns = 0;
+  for (const p of snapshots) {
+    const c = credential(model, p);
+    if (!c) continue;
+    issues.add(p.id);
+    if (c.kind !== 'key') signIns++;
+    attention.push(row(`${p.name}: ${c.label}`, c.label === 'Web sign-in required' ? '' : readAge(p), credentialAction(p, c, 'attention')));
+  }
+  for (const p of snapshots) {
+    const status = statusLabel(p);
+    if (issues.has(p.id) || (!p.error && !status)) continue;
+    issues.add(p.id);
+    attention.push(row(`${p.name}: ${p.error ? 'Refresh failed' : status!.label}`, p.error ? errorText(p, ago) : status!.description,
+      p.error ? `<button class="btn small" id="retry-${esc(p.id)}" data-action="usage-retry" data-value="${esc(p.id)}" aria-label="Retry ${esc(p.name)} refresh">Retry</button>`
+        : p.links?.status ? `<a class="btn small" href="${esc(p.links.status)}" data-open="${esc(p.links.status)}">View status</a>` : ''));
+  }
+  const pending = pendingCount(model.config);
+  if (model.heldCount) attention.push(row(`${model.heldCount} ${model.heldCount === 1 ? 'policy change awaits' : 'policy changes await'} approval`, '', '<button class="btn small" id="review-edits" data-action="rules">Review changes</button>'));
+  if (pending) attention.push(row(`${pending} ${pending === 1 ? 'rule needs' : 'rules need'} review`, '', '<button class="btn small" id="review-rules" data-action="rules" data-value="needs">Review</button>'));
+  for (const item of model.awaiting ?? []) attention.push(row(BACKLOG_TEXT.item(item), '', `<button class="btn small" id="approve-${esc(item.id)}" data-action="backlog-approve" data-backlog="${esc(item.id)}">${BACKLOG_TEXT.approve}</button>`));
 
-  const enabled = model.config.providers.filter((p) => p.enabled);
-  if (!enabled.length) {
-    return html + `<div class="empty-state">No providers turned on yet.<br><button class="btn primary" data-action="settings">Choose providers</button></div>`;
-  }
-  html += `<label><input type="checkbox" data-show-hidden-rows ${model.config.layout.showHiddenRows ? 'checked' : ''}>${USAGE_TEXT.showHiddenRows}</label>`;
-  const t = tightest(model);
-  if (t) {
-    const sev = sevOf(t.m.usedPct!);
-    html += `<div class="tight"><span class="big">${Math.round(t.m.usedPct!)}%</span><div class="what">
-      <b>${esc(t.p.name)}, ${esc(t.m.label.charAt(0).toLowerCase() + t.m.label.slice(1))}</b><span>${esc(until(t.m.resetsAt)) || 'Most-used limit right now'}</span></div>
-      ${sev ? `<span class="grow"></span><span class="sev ${sev}">${sev === 'crit' ? ICON.crit : ICON.warn}</span>` : ''}</div>`;
-  }
-  for (const item of model.awaiting ?? []) html += `<div class="card rbanner held"><span class="grow">${esc(BACKLOG_TEXT.item(item))}</span><button class="btn small primary" data-action="backlog-approve" data-backlog="${esc(item.id)}">${BACKLOG_TEXT.approve}</button></div>`;
-  if (model.awaitingNote) html += `<div class="rnote" role="status">${esc(model.awaitingNote)}</div>`;
-  html += `<div class="cards${model.twoColumns ? ' two' : ''}" id="cards">${enabled.map((p) => cardHtml(model, p.id)).join('')}</div>`;
-  return html;
+  const headline = signIns ? `${signIns === 1 ? 'One provider needs' : signIns === 2 ? 'Two providers need' : `${signIns} providers need`} you to sign in.`
+    : attention.length ? `${attention.length === 1 ? 'One item needs' : `${attention.length} items need`} your attention.`
+    : !enabled.length ? 'Choose what to track.' : snapshots.length < enabled.length ? 'Waiting for usage readings.' : 'Everything is calm.';
+  const highest = tightest(model);
+  const next = snapshots.filter(p => p.ok).flatMap(p => usageRows(p, model.config.layout).meters.map(m => ({ p, m, at: Date.parse(m.resetsAt ?? '') })))
+    .filter(x => x.at > Date.now()).sort((a, b) => a.at - b.at)[0];
+  const stat = (value: string, label: string, tone = '') => `<div><b class="${tone}">${esc(value)}</b><span>${esc(label)}</span></div>`;
+  const version = model.update?.version?.trim();
+  const filtered = model.attentionOnly ? enabled.filter(p => issues.has(p.id)) : enabled;
+  return `<div class="usage">
+  <section class="usage-hero"><div><div class="usage-eyebrow">Usage${version ? ` <span class="build" title="${esc(COMPUTER_TEXT.version(version))}">${esc(version)}</span>` : ''}</div><h1>${esc(headline)}</h1><p>${esc(subLine(model))}</p></div>
+    ${attention.length ? `<section class="card attention" aria-labelledby="attention-title"><h2 id="attention-title">Needs attention <span class="chip caution">${attention.length}</span></h2><ul>${attention.join('')}</ul>${model.awaitingNote ? `<p class="rnote" role="status">${esc(model.awaitingNote)}</p>` : ''}</section>` : ''}</section>
+  ${model.webSessionNotice ? `<p class="rnote" role="status">${esc(model.webSessionNotice)}</p>` : ''}
+  <section class="card usage-band" aria-label="At a glance">
+    ${stat(`${snapshots.filter(p => p.ok && !issues.has(p.id)).length} of ${enabled.length}`, 'Providers healthy')}
+    ${highest ? `<div><b class="${sevOf(highest.m.usedPct!)}">${Math.round(highest.m.usedPct!)}%</b><button id="usage-highest" data-action="usage-highest" data-value="${esc(`${highest.p.id}|${highest.m.id}`)}">${highest.p.stale ? 'Last reading' : 'Highest use'}, ${esc(highest.p.name)} ${esc(highest.m.label)}</button></div>` : stat(model.snapshot ? 'Unknown' : 'Pending', 'Highest use')}
+    ${next ? stat(resetText(next.m.resetsAt).replace(/^Resets (?:in )?/, ''), `Next reset, ${next.p.name} ${next.m.label}`) : stat('Unknown', 'Next reset')}
+    ${model.share?.state === 'connected' ? stat(String(model.share.data.grants.filter(g => g.kind === 'role' && g.state === 'ready').length), 'Share roles ready') : ''}
+  </section>
+  ${renderShare(model.share)}
+  <section aria-labelledby="usage-providers"><header class="usage-section-head"><h2 id="usage-providers">Providers</h2><span class="sub">${filtered.length} shown</span><span class="grow"></span>
+    ${enabled.length ? `<div class="seg" role="group" aria-label="Provider filter"><button id="usage-all" data-action="usage-filter" data-value="all" aria-pressed="${!model.attentionOnly}">All</button><button id="usage-needs" data-action="usage-filter" data-value="needs" aria-pressed="${!!model.attentionOnly}">Needs attention ${issues.size}</button></div>
+    <label class="usage-hidden"><input type="checkbox" id="usage-hidden" data-show-hidden-rows ${model.config.layout.showHiddenRows ? 'checked' : ''}>${USAGE_TEXT.showHiddenRows}</label>` : ''}</header>
+  ${enabled.length ? `<div class="cards${model.twoColumns ? ' two' : ''}" id="cards">${filtered.map(p => cardHtml(model, p.id)).join('')}</div>${filtered.length ? '' : '<p class="empty-state">No providers need attention.</p>'}`
+    : '<div class="empty-state"><button class="btn primary" data-action="settings">Choose providers</button></div>'}</section></div>`;
 }
