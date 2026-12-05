@@ -1004,7 +1004,7 @@ export class App {
   private drawStrip(): void {
     if (!this.strip) return;
     const html = renderStrip({ pinned: this.pinned, canPin: !!this.shell.setPopupPinned, alerts: feedFor(this.currentFeed(), 'augur'), open: this.alertsOpen,
-      shell: { view: this.view, theme: this.config.layout.theme, pending: pendingCount(this.config), dispatch: !!(this.shell.dispatch || this.shell.ledgerCall), update: this.update, busy: this.busy, setup: this.firstRun } });
+      shell: { view: this.view, theme: this.config.layout.theme, pending: pendingCount(this.config), dispatch: !!(this.shell.dispatch || this.shell.ledgerCall), update: this.update, canInstall: !!this.shell.installUpdate, busy: this.busy, setup: this.firstRun } });
     this.strip.classList.toggle('pinned', this.pinned);
     if (html === this.stripHtml) return;
     this.stripHtml = html;
@@ -1828,11 +1828,7 @@ export class App {
       case 'login-cancel': this.stopLogin(); await this.render(); this.returnToLoginInvoker(); break;
       case 'login-out': await this.signOutOf(t.dataset.value ?? ''); break;
       case 'update-check': await this.engine?.checkUpdate(); break;
-      case 'update-install': {
-        const version = this.update.available?.version;
-        if (version && window.confirm(`Install Augur ${version} and restart?`)) await this.installUpdate();
-        break;
-      }
+      case 'update-install': await this.installUpdate(); break;
       case 'settings': if (this.firstRun) { if (this.view !== 'setup') await this.openInterview(true); break; } this.leaveJobs(); this.view = 'settings'; await this.loadJobAlertSettings(); await this.render(); break;
       case 'setup-again': await this.openInterview(false); break;
       case 'pair-alone': await this.openInterview(true); break;

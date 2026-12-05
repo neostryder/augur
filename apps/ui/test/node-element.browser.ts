@@ -333,7 +333,7 @@ export async function exerciseUsage(theme: 'dark' | 'light', kind: 'desktop' | '
     kind, host: { platform: kind === 'desktop' ? 'windows' : 'browser' },
     async setSecret(name: string) { if (name === 'minimax.apiKey') saved++; },
     async saveConfig() {},
-    ...(kind === 'desktop' ? { async setPopupPinned() {}, async maxPopupHeight() { return 560; }, async setPopupSize(...size: number[]) { popup.push(size); },
+    ...(kind === 'desktop' ? { async setPopupPinned() {}, async installUpdate() {}, async maxPopupHeight() { return 560; }, async setPopupSize(...size: number[]) { popup.push(size); },
       async ledgerCall(method: string, params: { action: string; want?: string }) {
         if (method !== 'share') return null;
         if (!online) throw new Error('The share could not be reached.');
@@ -388,7 +388,7 @@ export async function exerciseUsage(theme: 'dark' | 'light', kind: 'desktop' | '
   if (kind === 'desktop') {
     const [width, height] = popup.at(-1) ?? [0, 0];
     check(q('#app').dataset.usageFit !== '1' ? width > 400 && height <= 560 : height <= 560, 'The popup must add a column before it scrolls.');
-    check(q('#shell-update').dataset.action === 'open-updates', 'The header update control must lead to release review.');
+    check(q('#shell-update').dataset.action === 'update-install', 'The header update control must install in one click.');
     check(q('.usage-share').textContent?.includes('Serving backup') && q('.usage-share').textContent?.includes('24 h'), 'Connected roles must show serving and reported counts.');
     q('#share-model').click(); await wait(0);
     check(q('.usage-share').textContent?.includes('Field notes') && !q('.usage-share').textContent?.includes('24 h'), 'Unreported model counts must be omitted.');
