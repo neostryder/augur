@@ -180,11 +180,13 @@ The ledger accepts a fixed metadata schema. It rejects request, prompt, answer, 
 
 ## Alert events
 
-`LedgerAlert` is a versioned JSON object with these fields: `version`, a stable `id`, `type`, `at`, `jobId`, `node`, `state`, `route`, a nullable `sessionId`, `summary`, `elapsedMs`, a nullable `usualMs`, and `samples`. The type is `job.stalled`, `job.failed`, or `job.over-usual-time`, and the id combines the qualified job id with the type. The service persists each type at most once per job, and that limit holds across restarts.
+`LedgerAlert` is a versioned JSON object with these fields: `version`, a stable `id`, `type`, `at`, `jobId`, `node`, `state`, `route`, a nullable `sessionId`, `summary`, `elapsedMs`, a nullable `usualMs`, and `samples`. The type is `job.stalled`, `job.failed`, `job.over-usual-time`, or `job.coding-tripwire`, and the id combines the qualified job id with the type. The service persists each type at most once per job, and that limit holds across restarts.
 
 By default, the duration rule looks at completed jobs from the same node, kind, and route. It needs at least eight samples before it acts. Once it has them, it takes their median duration and flags a running job whose elapsed time is more than three times that median and also more than one minute. Stalled and failed jobs follow their own rules. A node outage alone does not raise a failure alert.
 
-The service raises `job.failed` only for the first failure with the same reason on a node and route since its last successful job. It compares reasons with digit sequences replaced by a placeholder, so changing numbers do not create new alerts. It checks ledger history across restarts, including older failures, and alerts only for recent failures within the one-hour window. Jobs with `retriedAs` are skipped. The retry is evaluated as a separate job, and a failure whose retry is recorded after the alert check can still alert once.
+The service normally raises `job.failed` for the first failure with the same reason on a node and route since its last successful job. It compares reasons with digit sequences replaced by a placeholder, so changing numbers do not create new alerts. It checks ledger history across restarts, including older failures, and alerts only for recent failures within the one-hour window. Jobs with `retriedAs` are skipped. The retry is evaluated as a separate job, and a failure whose retry is recorded after the alert check can still alert once.
+
+Each [coding workflow](configuring.md#coding-workflow) that exhausts its review rounds raises `job.failed` on its parent when failure alerts are enabled. `job.coding-tripwire` applies to each implementation attempt and fires once when either configured coding threshold is exceeded. Neither threshold stops the job.
 
 Delivery goes through `AlertSink.emit(LedgerAlert)`. The standalone ledger defaults to a no-op sink, the running service attaches durable delivery, and `MemoryAlertSink` records events for tests. An exception in a sink does not stop jobs. `ledger_alerts` hands the persisted events to a later delivery process. The service delivers events to desktop, outbox, and optional webhook sinks.
 
@@ -230,7 +232,7 @@ Each outbox line, and each webhook body in the default `augur` format, is exactl
 | --- | --- |
 | `version` | Number, always `1` |
 | `id` | String, stable event identity |
-| `type` | `job.stalled`, `job.failed`, or `job.over-usual-time` |
+| `type` | `job.stalled`, `job.failed`, `job.over-usual-time`, or `job.coding-tripwire` |
 | `at` | Number, event creation time in Unix milliseconds |
 | `jobId`, `node` | Strings, qualified job id and node id |
 | `state` | Ledger state when the event was created |
@@ -266,7 +268,7 @@ To send job alerts to Cresset, set `ledgerAlerts.webhookFormat` to `cresset` and
 | --- | --- |
 | `host` | `node`, at most 255 characters |
 | `component` | `augur.job:<route>` when the route is non-empty, otherwise `augur.job`; at most 120 characters |
-| `class`, `severity` | `job.failed`: `failed`, 2; `job.stalled`: `stalled`, 3; `job.over-usual-time`: `over_usual_time`, 4 |
+| `class`, `severity` | `job.failed`: `failed`, 2; `job.stalled`: `stalled`, 3; `job.over-usual-time`: `over_usual_time`, 4; `job.coding-tripwire`: `coding_tripwire`, 3 |
 | `title` | `summary`, at most 120 characters. An empty summary becomes a fixed sentence naming the alert type. |
 | `description` | Structured text giving the alert type, node, route, state, elapsed time, usual time when available, and sample count; at most 1000 characters |
 | `assessment`, `owner` | `unknown`, `Augur` |

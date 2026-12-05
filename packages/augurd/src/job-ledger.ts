@@ -415,11 +415,25 @@ export class JobLedger {
       const type = settings.stalled && job.state === 'stalled' ? 'job.stalled' : fresh && firstFailures.has(job.id) ? 'job.failed'
         : settings.overUsualTime && job.state === 'running' && usualMs !== null && elapsedMs > Math.max(60000, usualMs * settings.usualMultiple) ? 'job.over-usual-time' : null;
       if (!type) continue;
-      const alert: LedgerAlert = { version: 1, id: `${job.id}:${type}`, type, at: this.now(), jobId: job.id, node: job.node, state: job.state, route: job.route, sessionId: job.stamp.sessionId ?? null, summary: job.summary, elapsedMs, usualMs, samples: durations.length };
-      const result = this.db.prepare('insert or ignore into ledger_alerts(id,body) values(?,?)').run(alert.id, JSON.stringify(alert));
-      if (Number(result.changes)) { emitted.push(alert); try { void Promise.resolve(this.sink.emit(alert)).catch(() => {}); } catch { /* A sink cannot interrupt jobs. */ } }
+      const alert = this.emitAlert(job, type, elapsedMs, usualMs, durations.length);
+      if (alert) emitted.push(alert);
     }
     return emitted;
   }
+  alertLocal(id: string, type: LedgerAlert['type'], summary: string): void {
+    const rec = this.local.get(id);
+    if (!rec) return;
+    const job = { ...this.localJob(rec), summary };
+    this.emitAlert(job, type, Math.max(0, (job.endedAt ?? this.now()) - (job.startedAt ?? job.createdAt)), null, 0);
+  }
+
+  private emitAlert(job: LedgerJob, type: LedgerAlert['type'], elapsedMs: number, usualMs: number | null, samples: number): LedgerAlert | null {
+    const alert: LedgerAlert = { version: 1, id: `${job.id}:${type}`, type, at: this.now(), jobId: job.id, node: job.node, state: job.state, route: job.route, sessionId: job.stamp.sessionId ?? null, summary: job.summary, elapsedMs, usualMs, samples };
+    const result = this.db.prepare('insert or ignore into ledger_alerts(id,body) values(?,?)').run(alert.id, JSON.stringify(alert));
+    if (!Number(result.changes)) return null;
+    try { void Promise.resolve(this.sink.emit(alert)).catch(() => {}); } catch { /* A sink cannot interrupt jobs. */ }
+    return alert;
+  }
+
   alerts(): LedgerAlert[] { return (this.db.prepare('select body from ledger_alerts order by rowid').all() as Array<{ body: string }>).map(r => JSON.parse(r.body) as LedgerAlert); }
 }

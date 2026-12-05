@@ -4,6 +4,10 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ## [Unreleased]
 
+### Added
+
+- [Visible] [Platform] `augur code` and `augur_code` plan, implement, and review a coding request under one Jobs ledger entry.
+
 ### Changed
 
 - [Visible] [UI] Provider cards on the Usage page stack flush down each column in order, instead of lining up in rows with gaps.

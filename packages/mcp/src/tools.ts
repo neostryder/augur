@@ -8,7 +8,7 @@ import type { ActivityId, DataTier, OutputMode, PolicyEdit, PolicyFile, Snapshot
 import { TOOL_TIERS, checkBalanceSetting, describeCapabilities, isTerminal, rank, renderReport, renderResets, renderResetStatus, routeAddShapeProblems, seatLines, validateRunOptions } from '@augur/dispatch-protocol';
 import { SMOKE_EVAL_TIMEOUT_S, ledgerDate, ledgerDetail, ledgerPage, ledgerQuery, ledgerTime, nameLine, smokeResultLine } from '@augur/dispatch-protocol';
 import type { LedgerFilters, LedgerJob, LedgerQuery } from '@augur/dispatch-protocol';
-import type { JobRecord, JobRequest, ProseAddParams, ProseQueueStatus, ProseStatus, ResetAction, ShareCommand, ToolTier, UsageSnapshot } from '@augur/dispatch-protocol';
+import type { JobRecord, JobRequest, Methods, ProseAddParams, ProseQueueStatus, ProseStatus, ResetAction, ShareCommand, ToolTier, UsageSnapshot } from '@augur/dispatch-protocol';
 
 export interface ToolResult { text: string; isError?: boolean; data?: Record<string, unknown> }
 
@@ -166,8 +166,25 @@ export function createTools(d: McpDeps) {
       caller: { kind: 'mcp', label: 'augur-mcp', session: d.session, intent: 'interactive' } };
     let sub;
     try { sub = await d.call('submit', req, d.opts); } catch (e) { return fail(e instanceof Error ? e.message : String(e)); }
+    return waitForSubmission(sub, a.wait_s);
+  }
+
+  async function code(a: { prompt: string; data_tier: string; cwd?: string; wait_s?: number; name?: string }): Promise<ToolResult> {
+    const dataTier = oneOf(DATA_TIERS, a.data_tier);
+    if (!dataTier || !a.prompt.trim()) return fail('Give a coding request and its data tier.');
+    const stamp = { ...d.stamp, origin: 'mcp' as const, originLabel: 'augur-mcp', sessionId: d.stamp?.sessionId ?? d.session };
+    if (a.name !== undefined) stamp.name = nameLine(a.name);
+    let sub;
+    try {
+      sub = await d.call('code', { prompt: a.prompt, dataTier, cwd: a.cwd ?? d.cwd, stamp,
+        caller: { kind: 'mcp', label: 'augur-mcp', session: d.session, intent: 'automated' } }, d.opts);
+    } catch (e) { return fail(e instanceof Error ? e.message : String(e)); }
+    return waitForSubmission(sub, a.wait_s);
+  }
+
+  async function waitForSubmission(sub: Methods['submit']['result'], seconds?: number): Promise<ToolResult> {
     if ('rejected' in sub) return fail(`Rejected (${sub.rejected.code}): ${sub.rejected.reason}`, { rejected: sub.rejected });
-    const waitS = Math.min(Math.max(a.wait_s ?? WAIT_DEFAULT_S, 0), WAIT_MAX_S), until = Date.now() + waitS * 1000;
+    const waitS = Math.min(Math.max(seconds ?? WAIT_DEFAULT_S, 0), WAIT_MAX_S), until = Date.now() + waitS * 1000;
     let lastId = sub.id;
     while (Date.now() < until) {
       const r = await followed(sub.id).catch(() => null);
@@ -500,7 +517,7 @@ export function createTools(d: McpDeps) {
     return `${x.id}  ${x.author}  ${x.status}  ${x.route}  activity=${x.activity} requester=${x.requester} repo=${x.repo}  data=${x.data} tools=${x.tools} output=${x.output} cwd=${x.cwd} prompt=${source} estimate=${x.estimate ?? 1} deadline=${x.deadline ?? 'none'}  ${x.task}`;
   }
 
-  return { models, aliases, pick, run, smoke, share, replay, job, jobs, jobCounts, nodes, alerts, cancel, pressure, balance, resets, resetPlan, routes, routeAdd, policy, editPolicy, pickPreview, proseAdd, proseList, proseStatus, gateStatus, gateReport, backlogAdd, backlogList, backlogStatus };
+  return { models, aliases, pick, run, code, smoke, share, replay, job, jobs, jobCounts, nodes, alerts, cancel, pressure, balance, resets, resetPlan, routes, routeAdd, policy, editPolicy, pickPreview, proseAdd, proseList, proseStatus, gateStatus, gateReport, backlogAdd, backlogList, backlogStatus };
 }
 
 export type Tools = ReturnType<typeof createTools>;

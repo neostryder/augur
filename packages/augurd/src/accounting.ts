@@ -1,6 +1,7 @@
 // Builds the accounting answer from the job store and the owner's rate card. The arithmetic is in dispatch-protocol; this only gathers the inputs.
 import { BUDGET_WINDOW_MS, account, budgetStatus, calibrateRoutes, totalOf } from '@augur/dispatch-protocol';
 import type { AccountingAnswer, Accounted, JobRecord, RateCard, RouteConfig } from '@augur/dispatch-protocol';
+import { CODING_ADAPTER } from './coding.js';
 
 /** Reads rates.json: `{ "provider/model": { "inputPerM": 1, "outputPerM": 5, "cachedReadPerM": 0.1 } }`. An entry that is not numbers is left out. */
 export function parseRates(text: string | null): RateCard {
@@ -21,6 +22,7 @@ export function parseRates(text: string | null): RateCard {
 }
 
 export function buildAccounting(jobs: readonly JobRecord[], routes: Record<string, RouteConfig> | null, rates: RateCard, limit: number, now = Date.now()): AccountingAnswer {
+  jobs = jobs.filter(job => job.adapter !== CODING_ADAPTER);
   const calibrations = calibrateRoutes(jobs);
   const model = (route: string): string | null => routes?.[route]?.model ?? null;
   const list = jobs.map(j => ({ id: j.id, route: j.route, model: model(j.route), accounted: account(j, model(j.route), rates, calibrations[j.route]) }));

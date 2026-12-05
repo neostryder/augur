@@ -24,6 +24,7 @@ export function cressetPayload(event: LedgerAlert) {
     'job.failed': { class: 'failed', severity: 2, words: 'failed', action: 'failed' },
     'job.stalled': { class: 'stalled', severity: 3, words: 'stalled', action: 'stalled' },
     'job.over-usual-time': { class: 'over_usual_time', severity: 4, words: 'over usual time', action: 'exceeded its usual time' },
+    'job.coding-tripwire': { class: 'coding_tripwire', severity: 3, words: 'over its coding threshold', action: 'exceeded its coding threshold' },
   }[event.type];
   const node = clean(event.node) || 'unknown', route = clean(event.route ?? '');
   const jobId = clean(event.jobId) || 'unknown', id = clean(event.id) || 'unknown';

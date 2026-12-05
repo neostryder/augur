@@ -82,6 +82,18 @@ async function boot(extra: Record<string, unknown> = {}) {
   return { e, run, pipe };
 }
 
+describe('augur code', () => {
+  it('submits a parent and reports a planner refusal when it waits', async () => {
+    const { e, run } = await boot();
+    const cwd = join(e.root, 'project');
+    mkdirSync(cwd);
+    expect((await run(['code', '--prompt', 'Change the parser.'])).code).toBe(1);
+    const result = await run(['code', '--data', 'internal', '--cwd', cwd, '--prompt-file', '-', '--name', 'Parser changes', '--wait', '--json'], 'Change the parser.');
+    expect(result.code).toBe(4);
+    expect(JSON.parse(result.out)).toMatchObject({ job: { route: 'coding', state: 'failed', reason: expect.stringContaining('No coding plan route'), ledger: { name: 'Parser changes' } }, answer: null });
+  });
+});
+
 describe('smoke', () => {
   it.skipIf(process.platform === 'win32' && !existsSync(JOBHOST))('prints one result as JSON with unreported metrics', async () => {
     const { e, run, pipe } = await boot();

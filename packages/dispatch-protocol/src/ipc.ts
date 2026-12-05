@@ -15,7 +15,7 @@ import type { LedgerAlert, LedgerAlertSettings, LedgerDeliveryState, LedgerChain
 import type { ShareCommand, ShareResult } from './share.js';
 
 export const PROTOCOL_VERSION = 1;
-export const AUGUR_API_VERSION = '0.2.0';
+export const AUGUR_API_VERSION = '0.3.0';
 
 /**
  * A task is given either as its activity and data tier, or as a `task` description that the decision backend classifies. `fits` are per-model
@@ -46,6 +46,7 @@ export interface RpcRequest { id: number; token: string; method: keyof Methods; 
 export type RpcResponse<T = unknown> = { id: number; result: T } | { id: number; error: { code: string; message: string } };
 
 export interface Methods {
+  code: { params: Pick<JobRequest, 'cwd' | 'dataTier' | 'caller' | 'stamp' | 'parent'> & { prompt: string }; result: { id: string; warnings: string[] } | { rejected: Rejection } };
   ledger_list: { params: LedgerQuery | undefined; result: LedgerPage };
   ledger_get: { params: { id: string }; result: LedgerChain | null };
   ledger_counts: { params: LedgerQuery | undefined; result: Record<LedgerState, number> };

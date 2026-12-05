@@ -649,6 +649,24 @@ On Codex, Copilot, and Claude Code the servers load for no other job. A job on a
 
 To use the example, point `args` at your own server, put the instructions in `packs/reverse-engineering.md`, and register the server with `grok mcp add` if Grok routes take reverse-engineering work. The denied tool is an example of a tool that runs the target program, which a job can be kept from using. Removing a name from `denyTools` lets jobs use that tool.
 
+## Coding workflow
+
+`augur code --data internal --prompt "Add tests for parse()" --wait` runs planning, implementation, and review. The command accepts `--prompt-file <file|->` in place of `--prompt`, `--cwd <dir>` to choose the source folder, and `--name <text>` to name the parent job. Without `--wait`, it returns the parent job ID immediately. The MCP `augur_code` tool and the service `code` method submit the same workflow. The API returns a parent job ID that `status`, `result`, and `ledger_get` can read.
+
+The planner reads a copy of the source and writes a numbered plan of up to 60 lines with files, invariants, and edge cases. Implementation receives the full request and plan, and writes to a job folder. Augur applies the implementation patch to the workflow's working copy, including patches from `mcode-exec`. The reviewer gets the full request, plan, and diff and reports a JSON `verdict` (`pass` or `fail`) and a `findings` array with `file`, `line`, and `failingCase`. Reviewers use read tools in a separate copy, and Augur discards changes there. A failing review sends its findings back for up to two fixes. A third failing review fails the parent, attaches the report to its result, and sends a job failure alert when enabled. After a pass, `augur apply <parent-id>` applies the reviewed patch to the source folder. `augur result <parent-id>` prints the final report.
+
+The picker uses the normal weights, usage pressure, pauses, data tiers, ask-first rules, and [premium gate](#the-premium-gate). Planning and implementation use `write_code` policy weights, and review uses `review_code`. The workflow matches candidate labels and their catalog aliases to existing enabled routes in `routes.json`. For example, `codex/terra` matches `terra`, and `minimax/minimax` matches the `minimax` route using `mcode-exec`. Copilot routes serve as fallbacks. The reviewer always uses a different route and label from the coder. Configured route failover still checks the current pool and rules.
+
+| Policy role | Default candidate labels |
+| --- | --- |
+| `coding-plan` | `claude-api/opus`, `codex/sol`, `claude/opus`, `xai/grok` |
+| `coding-code` | `claude-api/opus`, `claude-api/sonnet`, `codex/sol`, `codex/terra`, `claude/opus`, `claude/sonnet`, `xai/grok`, `copilot/opus`, `copilot/sonnet`, `copilot/sol`, `copilot/terra`, `copilot/grok`, `minimax/minimax` |
+| `coding-review` | `claude-api/sonnet`, `codex/terra`, `claude/sonnet`, `copilot/sonnet`, `copilot/terra`, `minimax/minimax` |
+
+Use the owner's [role settings](#roles), such as `augur roles set coding-review --activity review_code --candidates codex/terra,claude/sonnet`, to replace a pool. The workflow picks its own candidate. Each Claude API label needs an existing `claude-exec` route, which runs Claude Code on the Anthropic API key. Bare `anthropic-api` routes such as `claude-api-opus` are refused in every role. MiniMax is eligible for implementation and review on `public` or `internal` data only. An automated caller, including MCP, needs a permitted non-premium planner. The owner can set the planner pool if the available default routes are gated.
+
+Both tripwire settings are config-file only. Set `codingInputTokens` (a positive integer, default `2000000`) or `codingWallMinutes` (at least `0.001` minutes, default `15`) in the service's `config.json` and restart the service. A coder that exceeds either limit raises one alert. Augur checks input tokens as the adapter reports them, which can be at exit, and the alert leaves the coder running. The ledger records each attempt's route, elapsed time, and available usage, and the parent totals reported usage across its children. If the service restarts during the workflow, it marks the parent failed and continues watching any running child under the usual runner rules.
+
 ## Prose requests
 
 `augur prose add` and the `augur_prose_add` tool put writing requests in a queue, and the service sends them to one route in batches. The README's [section on it](../README.md#prose-requests) has the commands. These service settings shape the batches, and `augur config set` changes them:
