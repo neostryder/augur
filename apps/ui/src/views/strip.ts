@@ -9,7 +9,8 @@ export interface StripModel {
   alerts: FeedAlert[];
   open: boolean;
   now?: Date;
-  shell?: { view: string; theme: AppConfig['layout']['theme']; pending: number; dispatch: boolean; update: UpdateState; canInstall?: boolean; busy: boolean; setup: boolean };
+  shell?: { view: string; theme: AppConfig['layout']['theme']; pending: number; dispatch: boolean; update: UpdateState; canInstall?: boolean; busy: boolean; setup: boolean;
+    restart?: { busy: boolean; note?: string; error?: string } };
 }
 
 export const STRIP_TEXT = {
@@ -50,7 +51,8 @@ function shellActions(shell: NonNullable<StripModel['shell']>): string {
   const updating = shell.update.status === 'installing';
   const direct = !!shell.canInstall && shell.update.status === 'available' && !shell.update.available?.managedBy;
   const update = version && shell.update.status !== 'current' ? `<button class="update-pill" id="shell-update" data-action="${direct ? 'update-install' : 'open-updates'}" aria-label="${updating ? 'Installing' : direct ? 'Install and restart' : 'Update available for'} Augur ${esc(version)}">${ICON.update}<span>${updating ? 'Installing' : 'Update<span class="update-long"> available</span>'}</span></button>` : '';
-  return `<button class="strip-btn shell-search" id="shell-search" data-action="search" aria-keyshortcuts="Control+k Meta+k" aria-label="Search (Ctrl+K or Command+K)" title="Search (Ctrl+K or Command+K)">${ICON.search}<span>Search</span></button>${update}
+  const restart = shell.restart ? `<button class="strip-btn shell-restart" id="shell-restart" data-action="service-restart" aria-label="${shell.restart.busy ? 'Restarting service' : 'Restart service'}" aria-busy="${shell.restart.busy}"${shell.restart.busy ? ' disabled' : ''}>${shell.restart.busy ? 'Restarting' : 'Restart'}</button>` : '';
+  return `<button class="strip-btn shell-search" id="shell-search" data-action="search" aria-keyshortcuts="Control+k Meta+k" aria-label="Search (Ctrl+K or Command+K)" title="Search (Ctrl+K or Command+K)">${ICON.search}<span>Search</span></button>${update}${restart}
     <button class="strip-btn" id="shell-theme" data-action="theme" title="${mode} theme. Change theme" aria-label="${mode} theme. Change theme">${themeIcon}</button>
     <button class="strip-btn refresh" id="shell-refresh" data-action="refresh" aria-keyshortcuts="F5" title="Refresh now (F5)" aria-label="${shell.busy ? 'Refreshing usage' : 'Refresh now'}" aria-busy="${shell.busy}">${ICON.refresh}</button>`;
 }
@@ -72,11 +74,14 @@ export function renderStrip(m: StripModel): string {
     ${m.shell && !m.shell.setup ? shellActions(m.shell) : ''}
     <button id="shell-bell" class="strip-btn bell${m.open ? ' on' : ''}" data-action="bell" aria-expanded="${m.open}" title="${bellLabel}" aria-label="${bellLabel}">${ICON.bell}${n ? `<span class="badge">${n > 99 ? '99+' : n}</span>` : ''}</button>
     ${m.canPin ? `<button id="shell-pin" class="strip-btn pin${m.pinned ? ' on' : ''}" data-action="pin" aria-pressed="${m.pinned}" title="${label}" aria-label="${label}">${ICON.pin}</button>` : ''}</div></div>`;
-  if (!m.open) return row;
+  const restart = m.shell?.restart;
+  const feedback = restart?.error ? `<p class="rnote bad restart-note" role="alert">${esc(restart.error)}</p>`
+    : restart?.note ? `<p class="rnote restart-note" role="status">${esc(restart.note)}</p>` : '';
+  if (!m.open) return row + feedback;
   const list = n
     ? `<ul class="alert-list">${m.alerts.map((a) => alertRow(a, now)).join('')}</ul>`
     : `<p class="alert-empty">${STRIP_TEXT.empty}</p>`;
-  return `${row}<div class="alerts-panel" role="region" aria-label="${STRIP_TEXT.heading}">
+  return `${row}${feedback}<div class="alerts-panel" role="region" aria-label="${STRIP_TEXT.heading}">
     <div class="alerts-head"><span>${STRIP_TEXT.heading}</span><span class="grow"></span>${n > 1 ? `<button class="text-btn" id="dismiss-all" data-action="dismiss-all">${STRIP_TEXT.dismissAll}</button>` : ''}</div>
     ${list}${n ? `<p class="alerts-foot">${STRIP_TEXT.foot}</p>` : ''}</div>`;
 }

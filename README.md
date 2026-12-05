@@ -115,7 +115,9 @@ Click the icon to open the panel. The ring on the icon shows your most-used limi
 
 Usage summarizes provider health, the highest use and the next reset. Needs attention lists unresolved refresh and sign-in problems with actions. Provider rings show the first two visible meters, and a tick shows expected pace where it can be calculated. Each meter lists its reset when known. Open a meter to see the last seven days. Drag a card by its handle or press Alt+Up or Alt+Down on the handle to reorder it. Collapse a card to keep its main reading and hide the extra details. Wide windows use two columns in Auto, and the tray starts in one column.
 
-Augur checks for a new version every 5 minutes. Update available opens Settings > Updates, where you can read the release notes and choose Install and restart. Augur can also install updates while the panel is closed, depending on your Settings choice and how Augur was installed.
+In the window app, click Restart in the Usage top bar to restart the service in one click. The button sits beside Update when an update is available. Running jobs keep going, and the top bar reports the result.
+
+Augur checks for a new version every 5 minutes. When Augur can install it directly, Update available installs it and restarts the app in one click. For other updates, the button opens Settings > Updates. That page has the release notes and update options. Augur can also install updates while the panel is closed, depending on your Settings choice and how Augur was installed.
 
 The tray icon shows an amber up arrow inside the usage ring while an update is available or installing, including updates handled by a package manager. The tooltip shows the available version. The arrow pulses by default and stays steady when "Pulse the tray arrow" is off in Settings. The arrow also stays steady when your system requests reduced motion.
 
@@ -284,6 +286,8 @@ Use `augur smoke <route> [--json]` to test a fixed write task in a temporary dir
 ### Local models
 
 Cogitator is a gateway that serves models from your own machines, and Augur works with it in two ways: it reads the gateway like a provider, and it sends jobs to it through API routes. To read it, open the Cogitator card in Settings, set Gateway address (`http://127.0.0.1:8470` by default, or another machine on your network such as `http://eru:8470`), and save a Cogitator key with the manage scope as its Manage key, which goes in the key store. The routes use a separate key with the infer scope. Augur reads the gateway every 30 seconds, and when the gateway stops answering, the last reading stays on screen marked stale.
+
+Augur waits up to 20 seconds per hosts request and retries once if the request times out or the connection fails.
 
 The dashboard card shows how many machines are up and one chip per role, such as `judge Eru`, `summarize Bilbo, degraded` when a later machine in the role's chain is serving it, `embed cold` when the model is installed but not loaded, and `transcribe down` when no machine can serve it. Open on the card goes to the Local page in the window app, which lists each machine with its memory and models, each role with its chain and the link serving it, and the recent jobs a gateway served. The terminal app has the same page on its Local tab, and the phone shows only the machine names and any degraded roles.
 

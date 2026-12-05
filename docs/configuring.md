@@ -32,6 +32,8 @@ Settings > Look saves `layout.theme`, `layout.serifHeadings`, `layout.starfield`
 
 Usage keeps the last successful reading when a refresh fails. When a provider rejects a key, Replace key opens its masked entry from the card. Sign in opens the provider's sign-in flow where available. For providers that use a command-line login, the card gives the sign-in instructions and a retry. A paired phone directs desktop-only sign-ins to the desktop.
 
+The window app's Usage top bar has a Restart button beside Update when an update is available. Restart stops and starts the service in one click, leaves running jobs going, and reports the result below the top bar.
+
 On the Usage page, each provider card shows notes about usage and availability, such as reset counts and sign-in prompts, directly on the card, and keeps background notes, such as the models a gate holds back or a provider's refill rule, behind a small info mark that shows them on hover or keyboard focus. The terminal screen prints every note.
 
 On Anthropic-style routes, a prompt may hold one `<!-- augur:cache-break -->` line, and the text above it becomes a cached system block while the text below it plus any attachments becomes the user message. A prompt with no line, or with the line at the very end, is sent as one user message. Only Anthropic-style routes act on the line, and the route option `cacheTtl` accepts `5m` (default) or `1h` and is rejected on an OpenAI-style route. Cached reads cost a small fraction of the input price, and writes cost 1.25 times the input price with `5m` or 2 times with `1h`. On Opus 5.5, Sonnet 5.5, and Haiku 5.5, nothing is cached unless the text above the line reaches 512 tokens, and usage reports list cache reads and cache writes separately.
@@ -141,7 +143,7 @@ The ledger keeps full job metadata for `balance.ledger.retentionDays` days, set 
 
 `augur models` and the read-only `augur_models` tool list the live Cogitator entries and roles, with the uses, strengths, and limits of each, plus the ordered chain for each role. Both report when the reading was taken and whether the provider marked it stale. The catalog in `packages/core/src/cogitator-catalog.ts` supplies descriptions for the known Gemmas, the reasoning distill, Apple on-device text, embeddings, transcription, diarization, Laya, prose rewriting, prompt guarding, and image generation. When an entry reports no parameter count, its size stays unknown. Augur never invents a chain, and it does not treat a seed as proof that an entry is installed.
 
-The reader calls `GET /api/v1/hosts`, then `GET /api/v1/catalog`, with the same manage key and a 5 second timeout each. A failed catalog call keeps the fleet reading and the seeded catalog.
+The reader calls `GET /api/v1/hosts`, then `GET /api/v1/catalog`, with the same manage key. The hosts request has a 20-second timeout and gets one retry after a timeout or network failure. An HTTP error ends the hosts read. The catalog request has a 5-second timeout. A failed catalog call keeps the fleet reading and the seeded catalog.
 
 A catalog engine row overrides the seeded `uses`, `strengths`, and `limits` only when `uses_declared` is true. Catalog engines also join the machine's inventory, and catalog roles supply the chains.
 
