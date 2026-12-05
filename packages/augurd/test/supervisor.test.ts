@@ -401,7 +401,8 @@ describe('what a job can see', () => {
     const files = readdirSync(join(e.dir, 'jobs', id));
     expect(files).not.toContain('prompt.in');
     expect(files).not.toContain('prompt.txt');
-    for (const f of files) expect(readFileSync(join(e.dir, 'jobs', id, f), 'utf8')).not.toContain(secret);
+    // A file written through a temporary name can be renamed away between the listing and the read.
+    for (const f of files.filter(name => !name.endsWith('.tmp'))) expect(readFileSync(join(e.dir, 'jobs', id, f), 'utf8')).not.toContain(secret);
     await terminal(e.sup, e.store, id);
 
     const kept = setup({ persistPrompts: true });
