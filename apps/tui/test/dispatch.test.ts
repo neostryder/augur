@@ -23,11 +23,11 @@ it('keeps the standalone pane text and card projection identical', () => {
   const { JOBS_TEXT, paneRows } = new Function(`${stripTypeScriptTypes(source).replace(/^export /gm, '')}\nreturn { JOBS_TEXT, paneRows };`)() as typeof import('../../claude-mod/hooks/jobs.js');
   expect(JOBS_TEXT).toEqual(JOBS_CARD_TEXT);
   const base: JobsLiveRow = { id: 'a', route: 'local', activity: 'research', state: 'running', startedAt: NOW - 1000, lastActivityAt: NOW - 1000, activityLine: 'Output activity', stalled: false };
-  const rows = [base, { ...base, stalled: true, depth: 0, tools: 'read', dataTier: 'internal', parentJobId: 'parent', origin: { sessionTitle: 'Review', sessionId: 's', host: 'desktop', pid: 42 }, usage: { inputTokens: 1, outputTokens: 0 } }, { ...base, origin: { label: 'Process' }, startedAt: null }, { ...base, state: 'failed', endedAt: NOW, exitCode: 1, reason: 'Permission denied' }];
+  const rows = [base, { ...base, name: 'Review changes', stalled: true, depth: 0, tools: 'read', dataTier: 'internal', parentJobId: 'parent', origin: { sessionTitle: 'Review', sessionId: 's', host: 'desktop', pid: 42 }, usage: { inputTokens: 1, outputTokens: 0 } }, { ...base, origin: { label: 'Process' }, startedAt: null }, { ...base, state: 'failed', endedAt: NOW, exitCode: 1, reason: 'Permission denied' }];
   for (const closed of [false, true]) {
     for (const row of rows) {
       const pane = paneRows([row as Parameters<typeof paneRows>[0][number]], NOW, closed, 's')[0]!;
-      expect(pane.lines.map(line => ({ kind: line.kind, label: line.label, text: line.segs.map(seg => seg.text).join('') }))).toEqual(jobCard(row, NOW, closed, 's').lines);
+      expect(pane.lines.map(line => ({ kind: line.kind, label: line.label, text: line.segs.map(seg => seg.text).join(''), muted: line.segs[0]?.dim }))).toEqual(jobCard(row, NOW, closed, 's').lines);
     }
   }
 });
@@ -100,15 +100,21 @@ describe('dispatch page: jobs', () => {
     expect(tail(lines, 3)).toEqual(['...', 'l97', 'l98', 'l99']); expect(tail('a\nb', 3)).toEqual(['a', 'b']);
   });
 
-  it('renders card lines and handles scope and closed shortcuts outside text entry', async () => {
-    const t = dispatch({ ledger_list: { jobs: [job({ usage: { inputTokens: 2, outputTokens: 3, source: 'reported' } }), job({ id: 'node:closed', state: 'failed', endedAt: NOW - 1000, failureReason: 'Permission denied' })], next: null } });
+  it.each(['', 'Review changes'])('renders the name "%s" and handles scope and closed shortcuts outside text entry', async name => {
+    const nameFields = { name, nameSource: name ? 'caller' as const : 'none' as const };
+    const t = dispatch({ ledger_list: { jobs: [job({ ...nameFields, usage: { inputTokens: 2, outputTokens: 3, source: 'reported' } }), job({ ...nameFields, id: 'node:closed', state: 'failed', endedAt: NOW - 1000, failureReason: 'Permission denied' })], next: null } });
     await t.load();
     const text = t.draw(120, 70);
-    for (const label of ['ORIGIN:', 'JOB:', 'TIMING:', 'ACTIVITY:', 'USAGE:']) expect(text).toContain(label);
+    for (const label of ['NAME:', 'ORIGIN:', 'JOB:', 'TIMING:', 'ACTIVITY:', 'USAGE:']) expect(text).toContain(label);
+    const nameLine = `NAME: ${name || 'not named yet'}`;
+    expect(text.indexOf(nameLine)).toBeLessThan(text.indexOf('ORIGIN:'));
     expect(text).toContain('Review'); expect(text).not.toContain('RESULT:');
     await t.app.key(ch('c'));
     expect(t.page.jobs.closedExpanded).toBe(true);
-    expect(t.draw(120, 70)).toContain('RESULT: Permission denied');
+    const closed = t.draw(120, 70);
+    expect(closed).toContain('RESULT: Permission denied');
+    expect(closed.lastIndexOf(nameLine)).toBeGreaterThan(closed.indexOf(nameLine));
+    expect(closed.lastIndexOf(nameLine)).toBeLessThan(closed.lastIndexOf('ORIGIN:'));
     t.page.jobs.session = 's'; await t.app.key(ch('f'));
     expect(t.page.jobs.scope).toBe('session');
     expect(t.calls).toContainEqual(['ledger_list', [{ session: 's', limit: 50 }]]);

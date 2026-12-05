@@ -29,8 +29,9 @@ const servedOf = (text: string | null): Served | undefined => {
 
 const toRecord = (r: Row): JobRecord => {
   const charter = stringList(r.charter), charterNotes = stringList(r.charter_notes);
+  const ledger = r.ledger ? JSON.parse(r.ledger) as NonNullable<JobRecord['ledger']> : undefined;
   return {
-    ...(r.ledger ? { ledger: JSON.parse(r.ledger) as NonNullable<JobRecord['ledger']> } : {}),
+    ...(ledger ? { ledger: { ...ledger, name: ledger.name ?? '', nameSource: ledger.nameSource ?? 'none' } } : {}),
     id: r.id, state: r.state as JobState, route: r.route, adapter: r.adapter, activity: r.activity as JobRecord['activity'], dataTier: r.data_tier as JobRecord['dataTier'],
     tools: r.tools as JobRecord['tools'], output: r.output as JobRecord['output'], cwd: r.cwd, createdAt: r.created_at, startedAt: r.started_at, endedAt: r.ended_at,
     exitCode: r.exit_code, reason: r.reason, rootJobId: r.root_job_id, parentJobId: r.parent_job_id, replayOf: r.replay_of, depth: r.depth, caller: JSON.parse(r.caller) as JobRecord['caller'],

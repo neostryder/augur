@@ -21,8 +21,15 @@ const stateOf = (job: JobRecord): LedgerState => job.state === 'completed' ? 'do
   : ['failed', 'artifact_validation_failed', 'killed'].includes(job.state) ? 'failed'
   : job.state === 'cancelled' ? 'canceled' : job.state === 'lost' ? 'node-lost'
   : ['running', 'cancel_requested'].includes(job.state) ? 'running' : 'queued';
-const metadata = (): LedgerMetadata => ({ stamp: {}, attribution: { ...UNKNOWN }, summary: '', summarySource: 'none', model: null, compacted: false });
-const payload = (job: LedgerJob): string => { const { activityLine: _line, ...safe } = job; return JSON.stringify(safe); };
+const metadata = (): LedgerMetadata => ({ stamp: {}, attribution: { ...UNKNOWN }, summary: '', summarySource: 'none', name: '', nameSource: 'none', model: null, compacted: false });
+const payload = (job: LedgerJob): string => {
+  const { activityLine: _line, name = '', nameSource = 'none', ...safe } = job;
+  return JSON.stringify({ ...safe, name, nameSource });
+};
+const readJob = (body: string): LedgerJob => {
+  const job = JSON.parse(body) as LedgerJob;
+  return { ...job, name: job.name ?? '', nameSource: job.nameSource ?? 'none' };
+};
 const numberCursor = (v: unknown): string => { if (!validCursor(v)) throw new Error('The ledger cursor is invalid.'); return v; };
 
 export class JobLedger {
@@ -72,7 +79,7 @@ export class JobLedger {
     return {
       id: ledgerId(this.node, job.id), node: this.node, localId: job.id, kind: 'augur-job',
       state: !ledgerTerminal(state) && live?.stalled ? 'stalled' : state,
-      stamp: meta.stamp, attribution: meta.attribution, summary: meta.summary, summarySource: meta.summarySource,
+      stamp: meta.stamp, attribution: meta.attribution, summary: meta.summary, summarySource: meta.summarySource, name: meta.name, nameSource: meta.nameSource,
       route: job.route, model: job.served?.model ?? meta.model, activity: job.activity,
       createdAt: job.createdAt, startedAt: job.startedAt, endedAt: job.endedAt,
       durationMs: job.endedAt === null ? null : Math.max(0, job.endedAt - (job.startedAt ?? job.createdAt)),
@@ -90,8 +97,9 @@ export class JobLedger {
 
   private append(job: LedgerJob): void {
     const body = payload(job), last = this.db.prepare(LEDGER_LAST_JOB_CHANGE_SQL).get(job.id) as { body: string } | undefined;
-    this.recordSession(job, !last || (JSON.parse(last.body) as LedgerJob).stamp.sessionTitle !== job.stamp.sessionTitle);
-    if (last?.body === body) return;
+    const previous = last && readJob(last.body);
+    this.recordSession(job, !previous || previous.stamp.sessionTitle !== job.stamp.sessionTitle);
+    if (previous && (last.body === body || payload(previous) === body)) return;
     this.appendChange('jobs', job.id, body);
   }
 
@@ -155,8 +163,8 @@ export class JobLedger {
     if (this.closed) return;
     const job = this.local.get(id);
     if (!job) return;
-    if (!validLedgerJob({ ...this.localJob(job), stamp: meta.stamp, attribution: meta.attribution, summary: meta.summary, summarySource: meta.summarySource, model: meta.model, compacted: meta.compacted })) throw new Error('The ledger metadata is invalid.');
-    const safe: LedgerMetadata = { stamp: meta.stamp, attribution: meta.attribution, summary: meta.summary, summarySource: meta.summarySource, model: meta.model, compacted: meta.compacted };
+    const safe: LedgerMetadata = { stamp: meta.stamp, attribution: meta.attribution, summary: meta.summary, summarySource: meta.summarySource, name: meta.name, nameSource: meta.nameSource, model: meta.model, compacted: meta.compacted };
+    if (!validLedgerJob({ ...this.localJob(job), ...safe })) throw new Error('The ledger metadata is invalid.');
     this.db.prepare('update jobs set ledger=? where id=?').run(JSON.stringify(safe), id);
     this.flush();
   }
@@ -183,7 +191,7 @@ export class JobLedger {
 
   private all(): LedgerJob[] {
     this.flush();
-    const remote = (this.db.prepare('select body from ledger_remote').all() as Array<{ body: string }>).map(r => this.remoteJob(JSON.parse(r.body) as LedgerJob));
+    const remote = (this.db.prepare('select body from ledger_remote').all() as Array<{ body: string }>).map(r => this.remoteJob(readJob(r.body)));
     return [...this.local.all().map(j => this.localJob(j)), ...remote];
   }
 
@@ -270,7 +278,7 @@ export class JobLedger {
     const rows = this.db.prepare('select cast(seq as text) as seq,at,body from ledger_changes where seq>? and channel=? order by ledger_changes.seq limit ?').all(since, channel, limit + 1) as Array<{ seq: string; at: number; body: string }>;
     const changes = rows.slice(0, limit).map(r => channel === 'sessions'
       ? { cursor: r.seq, at: r.at, channel: 'sessions' as const, session: JSON.parse(r.body) as LedgerSession }
-      : { cursor: r.seq, at: r.at, channel: 'jobs' as const, job: JSON.parse(r.body) as LedgerJob }) as LedgerChange<C>[];
+      : { cursor: r.seq, at: r.at, channel: 'jobs' as const, job: readJob(r.body) }) as LedgerChange<C>[];
     const more = rows.length > limit;
     return { changes, cursor: more ? changes.at(-1)!.cursor : BigInt(current) > BigInt(since) ? current : since, more };
   }
@@ -338,7 +346,7 @@ export class JobLedger {
         const row: LedgerJob = { ...job, stamp: trimmed, attribution, compacted: true, lastActivityAt: null };
         delete row.activityLine;
         if (job.node === this.node) {
-          const meta: LedgerMetadata = { stamp: trimmed, attribution, summary: job.summary, summarySource: job.summarySource, model: job.model, compacted: true };
+          const meta: LedgerMetadata = { stamp: trimmed, attribution, summary: job.summary, summarySource: job.summarySource, name: job.name ?? '', nameSource: job.nameSource ?? 'none', model: job.model, compacted: true };
           const old = this.local.get(job.localId)!;
           const caller = { kind: old.caller.kind, ...(trimmed.sessionId ? { session: trimmed.sessionId } : {}), ...(trimmed.originLabel ? { label: trimmed.originLabel } : {}) };
           this.db.prepare(`update jobs set ledger=?,caller=?,cwd='',harness_version=null,warnings=null,runner_pid=null,child_pid=null,

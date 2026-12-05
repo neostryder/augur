@@ -32,14 +32,14 @@ function detail(m: JobsModel): string {
   if (ledger.detailError) return `<div class="rempty big" role="alert">${esc(ledger.detailError)}</div>`;
   if (!d) return `<div class="rempty big">${ledger.selected ? T.loading : T.pick}</div>`;
   const job = d.job;
-  return `<section class="jdetail" aria-label="Job details"><div class="jhead"><h2>${esc(job.summary || job.id)}</h2>${chip(job)}${job.compacted ? `<span class="jchip">${T.compacted}</span>` : ''}${job.kind === 'augur-job' && !ledgerTerminal(job.state) ? `<button class="btn small" data-action="job-cancel" data-id="${esc(job.localId)}" ${m.busy ? 'disabled' : ''}>Cancel job</button>` : ''}</div>
+  return `<section class="jdetail" aria-label="Job details"><div class="jhead"><h2>${esc(job.name || job.summary || job.id)}</h2>${chip(job)}${job.compacted ? `<span class="jchip">${T.compacted}</span>` : ''}${job.kind === 'augur-job' && !ledgerTerminal(job.state) ? `<button class="btn small" data-action="job-cancel" data-id="${esc(job.localId)}" ${m.busy ? 'disabled' : ''}>Cancel job</button>` : ''}</div>
     <dl class="jfields">${ledgerFacts(job).map(([label, value]) => `<div class="jf"><dt>${esc(label)}</dt><dd${label === 'Running time' ? ` data-ledger-elapsed="${esc(job.id)}"` : ''}>${esc(value)}</dd></div>`).join('')}${Object.entries(job.usage ?? {}).filter(([key]) => !['inputTokens', 'outputTokens', 'costUsd'].includes(key)).map(([key, value]) => `<div class="jf"><dt>${esc(key)}</dt><dd>${esc(String(value))}</dd></div>`).join('')}</dl>
     <h3>Parent</h3>${job.parentId ? link(job.parentId) : '<p class="help">None</p>'}<h3>Children</h3>${d.children.length ? d.children.map(child => link(child.id)).join('') : '<p class="help">None</p>'}<h3>Retries</h3>${d.retries.length ? d.retries.map(retry => link(retry.id)).join('') : '<p class="help">None</p>'}</section>`;
 }
 
 function row(card: JobCard, selected: string | null): string {
   return `<button class="ledger-row job-card tone-${card.tone} ${selected === card.id ? 'on' : ''} ${card.stalled ? 'stalled' : ''}" data-job="${esc(card.id)}" aria-pressed="${selected === card.id}"><span class="jmain">${card.lines.map(line =>
-    `<span class="job-card-line job-card-${line.kind}"><b>${line.label}</b> <span${line.kind === 'timing' ? ` data-job-timing="${esc(card.id)}"` : ''}>${esc(line.text)}</span></span>`).join('')}</span></button>`;
+    `<span class="job-card-line job-card-${line.kind}"><b>${line.label}</b> <span${line.muted ? ' class="jsub"' : ''}${line.kind === 'timing' ? ` data-job-timing="${esc(card.id)}"` : ''}>${esc(line.text)}</span></span>`).join('')}</span></button>`;
 }
 
 export function renderJobs(m: JobsModel): string {

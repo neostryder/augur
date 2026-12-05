@@ -218,18 +218,20 @@ describe('live jobs', () => {
     expect(statusLine(JSON.parse(usage()), 1, NOW, 5, jobs)).toBe('Claude 5h 27% | wk 48% | Grok wk 81% | 1 Augur alert | 2 jobs (1 stalled)')
   })
 
-  test('puts stalled rows first and gives each row an origin, job and activity line', () => {
-    const jobs = [liveJob(), { ...liveJob('b', true), lastActivityAt: NOW - 7200000 }, { ...liveJob('c'), lastActivityAt: NOW - 3000 }] as never[]
+  test('puts stalled rows first and starts each row with a name line', () => {
+    const jobs = [liveJob(), { ...liveJob('b', true), name: 'Run checks', lastActivityAt: NOW - 7200000 }, { ...liveJob('c'), lastActivityAt: NOW - 3000 }] as never[]
     const rows = paneRows(jobs, NOW, false, SESSION)
     expect(rows.map((row) => row.id)).toEqual(['b', 'a', 'c'])
-    expect(rows.map((row) => row.lines.map((l) => l.label))).toEqual(Array(3).fill(['ORIGIN:', 'JOB:', 'TIMING:', 'ACTIVITY:']))
+    expect(rows.map((row) => row.lines.map((l) => l.label))).toEqual(Array(3).fill(['NAME:', 'ORIGIN:', 'JOB:', 'TIMING:', 'ACTIVITY:']))
     expect(flat(rows[0]!)).toEqual([
+      'NAME: Run checks',
       'ORIGIN: Augur | this session | cli',
       'JOB: b | local | write_code',
       'TIMING: running | STALLED | started 2m ago | elapsed 2m 0s',
       'ACTIVITY: last output 2h ago | Running checks',
     ])
-    expect(flat(rows[2]!)[3]).toBe('ACTIVITY: last output 3s ago | Running checks')
+    expect(rows[1]!.lines[0]!.segs[0]).toMatchObject({ text: 'not named yet', dim: true })
+    expect(flat(rows[2]!)[4]).toBe('ACTIVITY: last output 3s ago | Running checks')
     expect(rows[0]!.color).toBe('warning')
     expect(rows[1]!.color).toBe('success')
     expect(jobs[0]).toMatchObject({ id: 'a' })
@@ -237,20 +239,23 @@ describe('live jobs', () => {
 
   test('names the origin when the session title is missing', () => {
     const [bare, noOrigin] = paneRows([{ ...liveJob('a'), origin: { kind: 'cli', sessionId: 'abcdef0123456789' } }, liveJob('b', false, '')] as never[], NOW).map(flat)
-    expect(bare![0]).toBe('ORIGIN: session abcdef01 | cli')
-    expect(noOrigin![0]).toBe('ORIGIN: no session | unknown origin')
+    expect(bare![1]).toBe('ORIGIN: session abcdef01 | cli')
+    expect(noOrigin![1]).toBe('ORIGIN: no session | unknown origin')
   })
 
-  test('draws closed rows with an origin, job and result line', () => {
-    const failed = { ...closedJob('f', 'failed'), reason: 'Route refused: data tier' }
-    const [done, bad] = paneRows([closedJob(), failed] as never[], NOW, true, SESSION)
-    expect(done!.lines.map((l) => l.label)).toEqual(['ORIGIN:', 'JOB:', 'TIMING:', 'RESULT:', 'USAGE:'])
-    expect(flat(done!)[1]).toBe('JOB: z | local | write_code')
-    expect(flat(done!)[2]).toBe('TIMING: completed | started 2m ago | ended 1m ago | took 1m 0s')
-    expect(flat(done!)[3]).toBe('RESULT: exit 0')
-    expect(flat(done!)[4]).toBe('USAGE: 12.3k in / 812 out | $0.0123')
-    expect(flat(bad!)[3]).toBe('RESULT: exit 1 | Route refused: data tier')
-    expect(bad!.lines[3]!.segs[0]?.color).toBe('error')
+  test('keeps the name first in closed rows', () => {
+    const failed = { ...closedJob('f', 'failed'), name: 'Review changes', reason: 'Route refused: data tier' }
+    const feed = parseJobs(jobsFeed(NOW, [], [closedJob(), failed]), NOW)
+    const [done, bad] = paneRows(feed.recent, NOW, true, SESSION)
+    expect(done!.lines.map((l) => l.label)).toEqual(['NAME:', 'ORIGIN:', 'JOB:', 'TIMING:', 'RESULT:', 'USAGE:'])
+    expect(flat(done!)[0]).toBe('NAME: not named yet')
+    expect(flat(done!)[2]).toBe('JOB: z | local | write_code')
+    expect(flat(done!)[3]).toBe('TIMING: completed | started 2m ago | ended 1m ago | took 1m 0s')
+    expect(flat(done!)[4]).toBe('RESULT: exit 0')
+    expect(flat(done!)[5]).toBe('USAGE: 12.3k in / 812 out | $0.0123')
+    expect(flat(bad!)[0]).toBe('NAME: Review changes')
+    expect(flat(bad!)[4]).toBe('RESULT: exit 1 | Route refused: data tier')
+    expect(bad!.lines[4]!.segs[0]?.color).toBe('error')
   })
 
   test('rejects missing, malformed, stale and invalid job snapshots', () => {

@@ -6,6 +6,8 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ### Added
 
+- [Visible] [UI] Live and closed job cards start with a short job name.
+
 - [Visible] [UI] The tray icon shows an amber arrow while an update is available or installing, and the tooltip lists the available version. Settings can turn off the pulse, and the arrow respects reduced motion.
 
 - [Visible] [Providers] Cogitator shares show 24-hour and 7-day usage counts per grant, support fallback routes when the share cannot serve a job, and expose status, sync, and grant requests through `augur_share`.

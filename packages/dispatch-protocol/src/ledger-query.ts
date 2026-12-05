@@ -83,6 +83,7 @@ export function ledgerDuration(job: LedgerJob, now = Date.now()): string {
 export function ledgerDetail(chain: LedgerChain): string {
   const j = chain.job;
   return [
+    `NAME: ${j.name || 'not named yet'}`,
     `${j.id}  ${j.state}  ${j.kind}`,
     `Summary (${j.summarySource}): ${j.summary || '-'}`,
     ...(['session', 'origin', 'process', 'host'] as const).map(group => `${group} attribution: ${j.attribution[group]}`),

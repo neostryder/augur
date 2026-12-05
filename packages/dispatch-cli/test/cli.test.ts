@@ -10,7 +10,7 @@ import { readFleet } from '@augur/core';
 
 vi.setConfig({ testTimeout: 90000 });
 const cleanup: Array<() => Promise<void> | void> = [];
-const AMBIENT = ['AUGUR_SESSION', 'AUGUR_SESSION_TITLE', 'AUGUR_ORIGIN', 'AUGUR_SUMMARY', 'CLAUDE_CODE_SESSION_ID', 'AUGUR_IN_JOB', 'AUGUR_CALLER', 'AUGUR_JOB_ID', 'AUGUR_ROOT_JOB_ID'];
+const AMBIENT = ['AUGUR_SESSION', 'AUGUR_SESSION_TITLE', 'AUGUR_ORIGIN', 'AUGUR_SUMMARY', 'AUGUR_NAME', 'CLAUDE_CODE_SESSION_ID', 'AUGUR_IN_JOB', 'AUGUR_CALLER', 'AUGUR_JOB_ID', 'AUGUR_ROOT_JOB_ID'];
 /** The process environment without the markers a calling session sets, so a test never inherits the stamp or job identity of whoever runs it. */
 const quietEnv = (): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(process.env).filter(([key]) => !AMBIENT.includes(key)));
 afterEach(async () => { while (cleanup.length) await cleanup.pop()!(); });
@@ -100,16 +100,16 @@ describe('pick', () => {
 });
 
 describe('run attribution', () => {
-  it('takes stamp flags over the four environment fallbacks and stores no other environment field', async () => {
+  it('takes stamp flags over environment fallbacks and stores no other environment field', async () => {
     const { e, run } = await boot({ maxConcurrent: 1 });
-    const result = await run(['run', 'fake', '--prompt', 'hi', '--session', 'flag-session', '--session-title', 'Flag title', '--origin', 'claude-code', '--summary', 'Read notes', '--json'], '', { AUGUR_SESSION: 'env-session', AUGUR_SESSION_TITLE: 'Env title', AUGUR_ORIGIN: 'other', AUGUR_SUMMARY: 'Env summary', PRIVATE_STAMP_TEST: 'private-sentinel' });
+    const result = await run(['run', 'fake', '--prompt', 'hi', '--session', 'flag-session', '--session-title', 'Flag title', '--origin', 'claude-code', '--summary', 'Read notes', '--name', '"Review notes."', '--json'], '', { AUGUR_SESSION: 'env-session', AUGUR_SESSION_TITLE: 'Env title', AUGUR_ORIGIN: 'other', AUGUR_SUMMARY: 'Env summary', AUGUR_NAME: 'Read drafts', PRIVATE_STAMP_TEST: 'private-sentinel' });
     expect(result.code).toBe(0);
     const id = JSON.parse(result.out).id;
-    expect(e.store.get(id)?.ledger).toMatchObject({ stamp: { sessionId: 'flag-session', sessionTitle: 'Flag title', origin: 'claude-code' }, summary: 'Read notes', summarySource: 'caller' });
+    expect(e.store.get(id)?.ledger).toMatchObject({ stamp: { sessionId: 'flag-session', sessionTitle: 'Flag title', origin: 'claude-code' }, summary: 'Read notes', summarySource: 'caller', name: 'Review notes', nameSource: 'caller' });
     expect(JSON.stringify(e.store.get(id)?.ledger)).not.toContain('private-sentinel');
-    const envOnly = await run(['run', 'fake', '--prompt', 'hi', '--json'], '', { AUGUR_SESSION: 'env-session', AUGUR_SESSION_TITLE: 'Env title', AUGUR_ORIGIN: 'service', AUGUR_SUMMARY: 'Read notes' });
+    const envOnly = await run(['run', 'fake', '--prompt', 'hi', '--json'], '', { AUGUR_SESSION: 'env-session', AUGUR_SESSION_TITLE: 'Env title', AUGUR_ORIGIN: 'service', AUGUR_SUMMARY: 'Read notes', AUGUR_NAME: 'Read\tdrafts.' });
     expect(envOnly.code).toBe(0);
-    expect(e.store.get(JSON.parse(envOnly.out).id)?.ledger?.stamp).toMatchObject({ sessionId: 'env-session', sessionTitle: 'Env title', origin: 'service' });
+    expect(e.store.get(JSON.parse(envOnly.out).id)?.ledger).toMatchObject({ stamp: { sessionId: 'env-session', sessionTitle: 'Env title', origin: 'service' }, name: 'Read drafts', nameSource: 'caller' });
   });
   it('rejects a multiline summary or unknown origin without submitting', async () => {
     const { e, run } = await boot();
@@ -760,7 +760,7 @@ describe('ledger commands', () => {
       e.store.insert({ id, route: 'raw', adapter: 'exec', activity: 'research', dataTier: 'public', tools: 'read', output: 'text_only', cwd: e.root, createdAt: at, rootJobId: 'one', parentJobId: id === 'two' ? 'one' : null, depth: id === 'two' ? 1 : 0, caller: { kind: 'cli' }, named: false, expectFile: null, timeoutS: null, harnessVersion: null, workspace: null });
       e.store.transition(id, 'running', { startedAt: at + 1 }, at + 1);
       e.store.transition(id, id === 'one' ? 'completed' : 'failed', { endedAt: at + 1000 }, at + 1000);
-      e.store.ledger.setLocalMetadata(id, { stamp: { sessionId: session, sessionTitle: 'Review', origin: 'cli' }, attribution: { session: 'stamped', origin: 'stamped', process: 'unknown', host: 'unknown' }, summary: `Read notes ${id}`, summarySource: 'caller', model: 'test/raw', compacted: false });
+      e.store.ledger.setLocalMetadata(id, { stamp: { sessionId: session, sessionTitle: 'Review', origin: 'cli' }, attribution: { session: 'stamped', origin: 'stamped', process: 'unknown', host: 'unknown' }, summary: `Read notes ${id}`, summarySource: 'caller', name: '', nameSource: 'none', model: 'test/raw', compacted: false });
     }
     const remote = { id: 'eru:remote', node: 'eru', localId: 'remote', kind: 'download', state: 'running', stamp: { sessionId: 's1', origin: 'service' }, attribution: { session: 'stamped', origin: 'stamped', process: 'unknown', host: 'unknown' }, summary: 'Download files', summarySource: 'caller', route: null, model: 'asset', activity: 'download', createdAt: now - 3600000, startedAt: now - 3600000, endedAt: null, durationMs: null, updatedAt: now - 3600000, lastActivityAt: now - 3600000, parentId: null, retryOf: null, retriedAs: null, usage: null, exitReason: null, compacted: false };
     e.store.ledger.ingest('eru', { version: 1, node: 'eru', events: [{ seq: '1', at: now, job: remote }], next: '1', more: false });
@@ -840,7 +840,7 @@ describe('ledger commands', () => {
     e.store.transition('three', 'running', { startedAt: at + 1 }, at + 1);
     e.store.transition('three', 'failed', { endedAt: at + 1000 }, at + 1000);
     e.store.db.prepare('update jobs set reason=? where id=?').run('copying the working directory failed', 'three');
-    e.store.ledger.setLocalMetadata('three', { stamp: { sessionId: 's2', sessionTitle: 'Review', origin: 'cli' }, attribution: { session: 'stamped', origin: 'stamped', process: 'unknown', host: 'unknown' }, summary: 'Read notes three', summarySource: 'caller', model: 'test/raw', compacted: false });
+    e.store.ledger.setLocalMetadata('three', { stamp: { sessionId: 's2', sessionTitle: 'Review', origin: 'cli' }, attribution: { session: 'stamped', origin: 'stamped', process: 'unknown', host: 'unknown' }, summary: 'Read notes three', summarySource: 'caller', name: '', nameSource: 'none', model: 'test/raw', compacted: false });
     e.store.ledger.unreachable('eru'); e.store.ledger.checkAlerts();
     expect((await run(['nodes'])).out).toContain('unreachable since');
     expect(JSON.parse((await run(['nodes', '--json'])).out)[0]).toMatchObject({ node: 'eru', cursor: '1' });

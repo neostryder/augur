@@ -1,11 +1,29 @@
 import { describe, expect, it } from 'vitest';
 import { ledgerPage, ledgerQuery, ledgerTime } from '../src/ledger-query.js';
-import { checkBalanceSetting, ledgerId, resolveBalance, stampFromEnv, stampFromHeaders, stampHeaders, summaryLine, validCursor, validLedgerGap, validLedgerJob, validLedgerSession, validNodeJobPage, validStamp } from '../src/index.js';
+import { checkBalanceSetting, ledgerId, nameLine, resolveBalance, stampFromEnv, stampFromHeaders, stampHeaders, summaryLine, validCursor, validLedgerGap, validLedgerJob, validLedgerSession, validNodeJobPage, validStamp } from '../src/index.js';
 import type { LedgerJob } from '../src/index.js';
 
 const job = (): LedgerJob => ({ id: 'eru:1', node: 'eru', localId: '1', kind: 'llm-request', state: 'running', stamp: {}, attribution: { session: 'unknown', origin: 'unknown', process: 'unknown', host: 'unknown' }, summary: '', summarySource: 'none', route: null, model: 'summarize', activity: 'summarize', createdAt: 1, startedAt: 2, endedAt: null, durationMs: null, updatedAt: 2, lastActivityAt: 2, parentId: null, retryOf: null, retriedAs: null, usage: null, exitReason: null, compacted: false });
 
 describe('the job ledger contract', () => {
+  it('normalizes job names to a bounded ASCII line', () => {
+    expect(nameLine('  "Review\u2014work\nnotes."  ')).toBe('Review work notes');
+    expect(nameLine("'Read notes'.")).toBe('Read notes');
+    expect(nameLine('Read notes. . .')).toBe('Read notes');
+    expect(nameLine('one two three four five six seven eight nine ten eleven')).toBe('one two three four five six seven eight nine ten');
+    expect(nameLine('x'.repeat(79) + ' next')).toBe('x'.repeat(79));
+    expect(nameLine('x'.repeat(81))).toBe('x'.repeat(80));
+    expect(nameLine('\u2603\t')).toBe('');
+    expect(nameLine('')).toBe('');
+  });
+
+  it('accepts older jobs and validates normalized name and source pairs', () => {
+    expect(validLedgerJob(job())).toBe(true);
+    expect(validLedgerJob({ ...job(), name: '', nameSource: 'none' })).toBe(true);
+    expect(validLedgerJob({ ...job(), name: 'Read notes', nameSource: 'local-model' })).toBe(true);
+    for (const fields of [{ name: '' }, { nameSource: 'none' }, { name: 'Read notes', nameSource: 'none' }, { name: '', nameSource: 'caller' }, { name: 'Read\nnotes.', nameSource: 'caller' }, { name: 'Read notes', nameSource: ['caller'] }]) expect(validLedgerJob({ ...job(), ...fields })).toBe(false);
+  });
+
   it('accepts session metadata only and rejects private and unknown fields', () => {
     const session = { sessionId: 'session', title: 'Notes', firstSeenAt: 1, lastActiveAt: 2 };
     expect(validLedgerSession(session)).toBe(true); expect(validLedgerSession({ ...session, title: null })).toBe(true);
@@ -55,19 +73,24 @@ describe('the job ledger contract', () => {
     expect(summaryLine('  a\nb\t' + 'x'.repeat(200))).toHaveLength(120);
   });
   it('round-trips a stamp through one header prefix without exposing other environment values', () => {
-    const stamp = { sessionId: 's 1', sessionTitle: 'Title', origin: 'mcp' as const, originLabel: 'Tool', pid: 12, parentPid: 1, host: 'host', summary: 'Read notes' };
+    const stamp = { sessionId: 's 1', sessionTitle: 'Title', origin: 'mcp' as const, originLabel: 'Tool', pid: 12, parentPid: 1, host: 'host', summary: 'Read notes', name: 'Review notes' };
     const headers = stampHeaders(stamp);
     expect(Object.keys(headers).every(k => k.startsWith('X-Augur-'))).toBe(true);
     expect(stampFromHeaders(headers)).toEqual(stamp);
+    expect(headers['X-Augur-Name']).toBe('Review%20notes');
+    expect(stampFromHeaders({ 'x-augur-name': encodeURIComponent('"Review\nnotes."') })).toEqual({ name: 'Review notes' });
     expect(stampFromHeaders({ 'x-augur-session': '%' })).toBeNull();
-    expect(stampFromEnv({ AUGUR_SESSION: 's', PRIVATE: 'private' }, 'cli')).toEqual({ sessionId: 's', origin: 'cli' });
-    for (const fields of [{ origin: 'invalid' }, { pid: 0 }, { pid: 1.5 }, { summary: 'x'.repeat(121) }, { summary: 'two\nlines' }, { token: 'private' }]) expect(validStamp(fields)).toBe(false);
+    expect(stampFromEnv({ AUGUR_SESSION: 's', AUGUR_NAME: '  Review\tnotes.  ', PRIVATE: 'private' }, 'cli')).toEqual({ sessionId: 's', origin: 'cli', name: 'Review notes' });
+    for (const fields of [{ origin: 'invalid' }, { pid: 0 }, { pid: 1.5 }, { summary: 'x'.repeat(121) }, { summary: 'two\nlines' }, { name: '  Review notes.' }, { nameSource: 'caller' }, { token: 'private' }]) expect(validStamp(fields)).toBe(false);
   });
   it('uses decimal uint64 cursors and a strict node-event envelope', () => {
     expect(validCursor('18446744073709551615')).toBe(true);
     for (const v of ['18446744073709551616', '-1', '01', 1, '1.1']) expect(validCursor(v)).toBe(false);
     const page = { version: 1, node: 'eru', events: [{ seq: '1', at: 2, job: job() }], next: '1', more: false };
     expect(validNodeJobPage(page)).toBe(true);
+    const named = (name: string) => ({ ...page, events: [{ ...page.events[0]!, job: { ...job(), name, nameSource: 'caller' } }] });
+    expect(validNodeJobPage(named('Review notes'))).toBe(true);
+    expect(validNodeJobPage(named('Review notes.'))).toBe(false);
     for (const fields of [{ version: 2 }, { node: 'bilbo' }, { next: '2' }, { prompt: 'private' }, { events: [{ seq: '1', at: 1, job: job() }, { seq: '1', at: 2, job: job() }] }, { events: [], more: true }]) expect(validNodeJobPage({ ...page, ...fields })).toBe(false);
   });
   it('resolves and validates the retention policy without changing route weights', () => {

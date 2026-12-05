@@ -161,7 +161,7 @@ export const register: Register = (on) => {
     const draw = (row: PaneRow) => (
       <Box key={`${row.closed ? 'closed' : 'live'}-${row.id}`} flexDirection="column" borderStyle="round" borderColor={row.closed ? 'inactive' : row.color} paddingX={1} marginBottom={1}>
         {row.lines.map((l) => (
-          <Text key={l.label}>
+          <Text key={l.label} wrap={l.kind === 'name' ? 'truncate-end' : undefined}>
             <Text bold color={LABEL_COLORS[l.kind]}>{l.label.padEnd(LABEL_WIDTH)}</Text>
             {l.segs.map((s, i) => seg(s, i, row.closed))}
           </Text>

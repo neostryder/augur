@@ -3,7 +3,8 @@ type JobsLiveRow = ModJob
 
 export const JOBS_TEXT = {
   title: 'Augur live jobs', description: 'Open the Augur live jobs pane', opened: 'The live jobs pane is open.', waiting: 'Waiting for a place to show the pane.',
-  labels: { origin: 'ORIGIN:', job: 'JOB:', timing: 'TIMING:', activity: 'ACTIVITY:', result: 'RESULT:', usage: 'USAGE:' },
+  labels: { name: 'NAME:', origin: 'ORIGIN:', job: 'JOB:', timing: 'TIMING:', activity: 'ACTIVITY:', result: 'RESULT:', usage: 'USAGE:' },
+  notNamed: 'not named yet',
   scopeSession: 'This session', scopeAll: 'All sessions', scope: 'Job scope',
   empty: 'No jobs are running.', emptyScope: 'No jobs from this session are running.', noClosed: 'No closed jobs yet.',
   closed: 'closed', closedSection: 'Closed', closedHeading: 'CLOSED', session: 'session', noSession: 'no session', unknownOrigin: 'unknown origin', thisSession: 'this session',
@@ -51,7 +52,7 @@ function cleanJob(raw: unknown, states: readonly string[]): ModJob | null {
     activityLine: j.activityLine, stalled: j.stalled,
     createdAt: num(j.createdAt), endedAt: num(j.endedAt), exitCode: num(j.exitCode), reason: text(j.reason, 160), dataTier: text(j.dataTier, 20), tools: text(j.tools, 20),
     depth: num(j.depth), parentJobId: text(j.parentJobId, 64), cwd: text(j.cwd, 260), named: j.named === true ? true : undefined,
-    model: text(j.model, 120), summary: text(j.summary, 120), origin: origin(j.origin), usage: usage(j.usage),
+    model: text(j.model, 120), summary: text(j.summary, 120), name: text(j.name, 80), origin: origin(j.origin), usage: usage(j.usage),
   })
 }
 
@@ -113,16 +114,16 @@ export function closedSummary(recent: readonly ModJob[]): string {
 }
 
 export type Seg = { text: string; color?: string; bg?: string; bold?: boolean; dim?: boolean; italic?: boolean; underline?: boolean }
-export type LineKind = 'origin' | 'job' | 'timing' | 'activity' | 'result' | 'usage'
+export type LineKind = 'name' | 'origin' | 'job' | 'timing' | 'activity' | 'result' | 'usage'
 export type PaneLine = { kind: LineKind; label: string; segs: Seg[] }
 export type PaneRow = { id: string; closed: boolean; stalled: boolean; state: string; color: string; lines: PaneLine[] }
 
 /** Each line type has its own label color, so the three lines of a row read apart at a glance. */
-export const LABEL_COLORS: Record<LineKind, string> = { origin: 'suggestion', job: 'claude', timing: 'subtle', activity: 'permission', result: 'merged', usage: 'warning' }
+export const LABEL_COLORS: Record<LineKind, string> = { name: 'success', origin: 'suggestion', job: 'claude', timing: 'subtle', activity: 'permission', result: 'merged', usage: 'warning' }
 
 // The standalone bundle mirrors the card text and projection; the workspace parity test checks both.
 export type JobCardLineKind = keyof typeof JOBS_TEXT.labels
-export interface JobCardLine { kind: JobCardLineKind; label: string; text: string }
+export interface JobCardLine { kind: JobCardLineKind; label: string; text: string; muted?: boolean }
 export interface JobCard {
   id: string
   state: string
@@ -154,6 +155,7 @@ export function jobCard(job: JobsLiveRow, now: number, closed = false, mine = ''
   const kind = o?.kind ? o.label && o.label !== o.kind ? `${o.kind} / ${o.label}` : o.kind : o?.label || T.unknownOrigin
   const duration = span((closed ? job.endedAt ?? job.lastActivityAt : now) - (job.startedAt ?? job.createdAt ?? job.lastActivityAt))
   const lines = [
+    { ...line('name', job.name || T.notNamed), muted: !job.name },
     line('origin', join([name, mine && o?.sessionId === mine && T.thisSession, kind !== name && kind, o?.intent,
       o?.host && `${T.host} ${o.host}`, o?.pid != null && `${T.pid} ${o.pid}`, job.cwd])),
     line('job', join([job.id, job.route + (job.model ? ` (${job.model})` : ''), job.activity,
@@ -193,7 +195,7 @@ export function paneRows(jobs: readonly ModJob[], now: number, closed = false, m
   return [...jobs].sort(order).map((job) => ({
     id: job.id, closed, stalled: job.stalled, state: job.state, color: stateColor(job),
     lines: jobCard(job, now, closed, mine).lines.map((l) => ({
-      kind: l.kind, label: l.label, segs: [{ text: l.text, color: l.kind === 'timing' ? stateColor(job) : l.kind === 'result' && stateColor(job) === 'error' ? 'error' : undefined }],
+      kind: l.kind, label: l.label, segs: [{ text: l.text, dim: l.muted, color: l.kind === 'timing' ? stateColor(job) : l.kind === 'result' && stateColor(job) === 'error' ? 'error' : undefined }],
     })),
   }))
 }

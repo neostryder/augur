@@ -12,7 +12,7 @@ interface Base { id: string; label: string; desc?: string; indent?: boolean }
 
 export type Row =
   | { kind: 'heading'; text: string }
-  | { kind: 'note'; text: string; style?: 'muted' | 'warn' | 'crit' | 'good' | 'bold'; indent?: boolean }
+  | { kind: 'note'; text: string; style?: 'muted' | 'warn' | 'crit' | 'good' | 'bold'; indent?: boolean; wrap?: boolean }
   | (Base & { kind: 'toggle'; on: boolean; set(on: boolean): Done; disabled?: boolean; dot?: Style; badge?: string; enter?(): Done; open?: boolean })
   | (Base & { kind: 'choice'; value: string; options: ReadonlyArray<readonly [string, string]>; set(value: string): Done })
   | (Base & { kind: 'text'; value: string; placeholder?: string; mask?: boolean; badge?: string; save(value: string): Done })
@@ -85,7 +85,8 @@ export class Form {
       if (row.kind === 'note') {
         const style: Style = row.style === 'warn' ? theme.warn : row.style === 'crit' ? theme.crit : row.style === 'good' ? theme.good : row.style === 'bold' ? theme.heading : theme.muted;
         const ind = row.indent ? 2 : 0;
-        for (const text of wrap(row.text, Math.max(10, w - 4 - ind))) add((s, x, y, cw) => spans(s, x + 2 + ind, y, cw - 2 - ind, text, style));
+        const lines = row.wrap === false ? [row.text] : wrap(row.text, Math.max(10, w - 4 - ind));
+        for (const text of lines) add((s, x, y, cw) => spans(s, x + 2 + ind, y, cw - 2 - ind, text, style));
         return;
       }
       if (row.kind === 'columns') {

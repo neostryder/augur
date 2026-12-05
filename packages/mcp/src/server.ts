@@ -20,6 +20,7 @@ const runSchema = z.object({
   persistPrompt: z.boolean().optional().describe(REPLAY_TEXT.persistPrompt),
   route: z.string().describe('A route name from augur_pick or augur_models.'),
   prompt: z.string().describe('The full prompt for the model.'),
+  name: z.string().optional().describe('Job name, limited to 10 words and 80 ASCII characters. Defaults to AUGUR_NAME.'),
   activity: z.enum(ACTIVITIES).describe('What the work is.'),
   data_tier: z.enum(DATA_TIERS).describe('The most sensitive data the prompt or the folder contains.'),
   tools: z.enum(['read', 'write', 'full']).optional().describe('read (default), write, or full. The no-tools tier is available only on adapters that can enforce it.'),

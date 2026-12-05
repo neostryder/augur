@@ -6,7 +6,7 @@ import type { ClientOptions } from '@augur/augurd/client';
 import { ACTIVITIES, DATA_TIERS, OUTPUT_MODES, balanceField, balanceSegments, checkEdit, cogitatorEntry, editKind, fleetCatalog, fleetOf, fleetOffers, isBalanceField, parseEditState, parseInbox, previewEdits } from '@augur/core';
 import type { ActivityId, DataTier, OutputMode, PolicyEdit, PolicyFile, Snapshot } from '@augur/core';
 import { TOOL_TIERS, checkBalanceSetting, describeCapabilities, isTerminal, rank, renderReport, renderResets, renderResetStatus, routeAddShapeProblems, seatLines, validateRunOptions } from '@augur/dispatch-protocol';
-import { ledgerDate, ledgerDetail, ledgerPage, ledgerQuery, ledgerTime } from '@augur/dispatch-protocol';
+import { ledgerDate, ledgerDetail, ledgerPage, ledgerQuery, ledgerTime, nameLine } from '@augur/dispatch-protocol';
 import type { LedgerFilters, LedgerJob, LedgerQuery } from '@augur/dispatch-protocol';
 import type { JobRecord, JobRequest, ProseAddParams, ProseQueueStatus, ProseStatus, ResetAction, ShareCommand, ToolTier, UsageSnapshot } from '@augur/dispatch-protocol';
 
@@ -63,7 +63,7 @@ export interface RouteAddArgs {
 
 export interface RunArgs {
   route: string; prompt: string; activity: string; data_tier: string; tools?: string; output?: string; cwd?: string; timeout_s?: number; wait_s?: number;
-  effort?: string; schema?: Record<string, unknown>; persistPrompt?: boolean;
+  effort?: string; schema?: Record<string, unknown>; persistPrompt?: boolean; name?: string;
   packs?: string[]; no_charter?: boolean; conversation?: string; attachments?: string[]; urgent?: boolean;
 }
 
@@ -82,7 +82,7 @@ async function guarded<T>(work: () => Promise<T>, then: (v: T) => ToolResult): P
 export function createTools(d: McpDeps) {
   const sleep = d.sleep ?? ((ms: number) => new Promise<void>(r => setTimeout(r, ms)));
 
-  const jobLine = (j: LedgerJob) => `${j.id}  ${j.state}  ${j.kind}  ${j.route ?? j.model ?? '-'}  ${j.summary}${j.replayOf ? `  replay of ${j.replayOf}` : ''}`;
+  const jobLine = (j: LedgerJob) => `${j.id}  ${j.state}  ${j.kind}  ${j.route ?? j.model ?? '-'}  ${j.name || j.summary}${j.replayOf ? `  replay of ${j.replayOf}` : ''}`;
 
   async function models(): Promise<ToolResult> {
     const text = d.policyText();
@@ -149,7 +149,9 @@ export function createTools(d: McpDeps) {
     if (!a.route || !a.prompt) return fail('A route and a prompt are required.');
     const badOptions = validateRunOptions(a);
     if (badOptions) return fail(badOptions);
-    const req: JobRequest = { stamp: { ...d.stamp, origin: 'mcp', originLabel: 'augur-mcp', ...(d.stamp?.sessionId ? {} : { sessionId: d.session }) }, route: a.route, activity: activity as ActivityId, dataTier: dataTier as DataTier, tools: tools as ToolTier, output: output as OutputMode, cwd: a.cwd ?? d.cwd,
+    const stamp = { ...d.stamp, origin: 'mcp' as const, originLabel: 'augur-mcp', sessionId: d.stamp?.sessionId ?? d.session };
+    if (a.name !== undefined) stamp.name = nameLine(a.name);
+    const req: JobRequest = { stamp, route: a.route, activity: activity as ActivityId, dataTier: dataTier as DataTier, tools: tools as ToolTier, output: output as OutputMode, cwd: a.cwd ?? d.cwd,
       ...(a.effort !== undefined ? { effort: a.effort } : {}), ...(a.schema !== undefined ? { schema: a.schema } : {}),
       ...(a.persistPrompt !== undefined ? { persistPrompt: a.persistPrompt } : {}),
       prompt: { text: a.prompt }, ...(a.timeout_s ? { timeoutS: a.timeout_s } : {}), ...(a.packs ? { packs: a.packs } : {}), ...(a.no_charter ? { noCharter: true } : {}), ...(a.conversation ? { conversation: a.conversation } : {}),

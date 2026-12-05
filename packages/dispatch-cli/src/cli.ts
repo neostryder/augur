@@ -58,6 +58,7 @@ augur run <route> --prompt-file <file|-> | --prompt <text> [options]
   --session-title <t> session title; falls back to AUGUR_SESSION_TITLE
   --origin <kind>    origin kind; falls back to AUGUR_ORIGIN or cli
   --summary <line>   one ASCII line, at most 120 characters; falls back to AUGUR_SUMMARY
+  --name <text>      job name, at most 10 words and 80 ASCII characters; falls back to AUGUR_NAME
   --effort <level>   override the route's reasoning effort for this job (1-16 chars)
   --schema <file>    JSON Schema file the answer must match (max 64 KB)
   --expect-file <f>  file the job must leave in the working directory
@@ -182,7 +183,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
   const opt = (n: string) => { const v = p.flags.get(n); return typeof v === 'string' ? v : undefined; };
   const say = (human: string, data: unknown) => io.out(json ? JSON.stringify(data) + '\n' : human + '\n');
   let stamp: Stamp;
-  try { stamp = cliStamp(io, opt); } catch (error) { io.err(`${(error as Error).message}\n`); return EXIT_CODES.usage; }
+  try { stamp = cliStamp(io, opt, cmd === 'run' ? opt('name') : undefined); } catch (error) { io.err(`${(error as Error).message}\n`); return EXIT_CODES.usage; }
   const opts = { stamp, dir: dataDir(io.env), ...(io.env.AUGURD_PIPE ? { pipe: io.env.AUGURD_PIPE } : {}) };
   // With no command at a terminal, `augur` opens the full-screen app; piped or scripted, it prints the help.
   if (!cmd && !p.flags.size && io.interactive) {
@@ -626,9 +627,9 @@ async function conversationsCmd(p: Parsed, io: Io, opts: Opts, say: (h: string, 
 }
 
 const conversationLine = (c: Conversation) => `${c.name}  ${c.route}  ${c.adapter}  ${c.turns}  ${new Date(c.lastUsedAt).toISOString().slice(0, 19)}Z`;
-function cliStamp(io: Io, opt: (name: string) => string | undefined): Stamp {
+function cliStamp(io: Io, opt: (name: string) => string | undefined, name: string | undefined): Stamp {
   const stamp = stampFromEnv({ AUGUR_SESSION: opt('session') ?? io.env.AUGUR_SESSION ?? io.env.CLAUDE_CODE_SESSION_ID, AUGUR_SESSION_TITLE: opt('session-title') ?? io.env.AUGUR_SESSION_TITLE,
-    AUGUR_ORIGIN: opt('origin') ?? io.env.AUGUR_ORIGIN, AUGUR_SUMMARY: opt('summary') ?? io.env.AUGUR_SUMMARY }, 'cli');
+    AUGUR_ORIGIN: opt('origin') ?? io.env.AUGUR_ORIGIN, AUGUR_SUMMARY: opt('summary') ?? io.env.AUGUR_SUMMARY, AUGUR_NAME: name ?? io.env.AUGUR_NAME }, 'cli');
   const result = { ...stamp, originLabel: 'augur', host: hostname(), pid: process.pid, parentPid: process.ppid };
   if (!validStamp(result)) throw new ServiceError('usage', 'The job stamp is invalid.');
   return result;

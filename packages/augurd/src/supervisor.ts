@@ -27,7 +27,7 @@ export const REJECTION_CATEGORIES = {
   permanent: ['activity_not_permitted', 'data_tier_too_high', 'bad_request', 'prompt_too_large', 'attachment_rejected', 'depth_exceeded', 'descendants_exceeded', 'delegation_not_granted', 'unknown_job', 'no_saved_prompt', 'job_not_finished', 'inputs_not_replayable'],
 } as const;
 import { loadToolkits } from './toolkits.js';
-import { fillJobSummary, type JobSummarizer } from './job-summary.js';
+import { fillJobName, fillJobSummary, type JobSummarizer } from './job-summary.js';
 import { inferStamp, type PeerInfo } from './job-stamp.js';
 import { validStamp } from '@augur/dispatch-protocol';
 import { MAX_HOPS, classifyFailure, classifyNetworkFailure, networkBackoffS } from './failover.js';
@@ -496,11 +496,16 @@ export class Supervisor {
     }
     this.submitted.set(id, chain ?? { req, hops: [req.route] });
     const stamp = req.stamp ?? req.caller.stamp ?? {};
-    const { summary = '', ...fields } = stamp;
+    const { summary = '', name = '', ...fields } = stamp;
     this.d.store.ledger.setLocalMetadata(id, { stamp: fields,
       attribution: { session: fields.sessionId || fields.sessionTitle ? 'stamped' : 'unknown', origin: fields.origin || fields.originLabel ? 'stamped' : 'unknown', process: fields.pid || fields.parentPid ? 'stamped' : 'unknown', host: fields.host ? 'stamped' : 'unknown' },
-      summary, summarySource: summary ? 'caller' : 'none', model: route.model, compacted: false });
-    if (this.d.summarizer && !summary) void fillJobSummary(prompt, this.d.summarizer, () => this.d.store.get(id)?.ledger, meta => this.d.store.ledger.setLocalMetadata(id, meta));
+      summary, summarySource: summary ? 'caller' : 'none', name, nameSource: name ? 'caller' : 'none', model: route.model, compacted: false });
+    if (this.d.summarizer && (!summary || !name)) {
+      const get = () => this.d.store.get(id)?.ledger;
+      const patch = (meta: NonNullable<JobRecord['ledger']>) => this.d.store.ledger.setLocalMetadata(id, meta);
+      if (!summary) void fillJobSummary(prompt, this.d.summarizer, get, patch);
+      if (!name) void fillJobName(prompt, this.d.summarizer, get, patch);
+    }
     this.tick();
     return { id, warnings };
   }
