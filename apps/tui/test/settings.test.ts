@@ -204,7 +204,9 @@ describe('settings page', () => {
     const { app, page, saved } = settings();
     page.form.focus = 'theme';
     await app.key(k('right'));
-    expect(saved()[0]!.layout.theme).toBe('light');
+    expect(saved()[0]!.layout.theme).toBe('system');
+    await app.key(k('left'));
+    expect(saved()[1]!.layout.theme).toBe('light');
   });
 
   it('scrolls to keep the focused row in view', async () => {

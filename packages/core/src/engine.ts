@@ -2,7 +2,7 @@ import type { AppConfig, Host, ProviderPlugin, ProviderSnapshot, Snapshot } from
 import { builtinProviders } from './providers/index.js';
 import { genericProvider } from './generic.js';
 import { fetchStatus } from './status.js';
-import { userError } from './util.js';
+import { HttpError, userError } from './util.js';
 import { withResetSettings } from './reset-weeks.js';
 
 export interface CollectOptions {
@@ -36,6 +36,19 @@ export function dueProviders(config: AppConfig, previous: Snapshot | null | unde
     .filter(row => isDue(refreshInterval(config, available.get(row.id)!), previous?.providers[row.id], now)).map(row => row.id);
 }
 
+/** Some providers report credential failures in their own response instead of an HTTP status. */
+export function credentialFailure(plugin: ProviderPlugin, error: unknown): ProviderSnapshot['credentialIssue'] {
+  const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  if (plugin.fields.some(field => field.kind === 'secret')) {
+    if (/^No (?:API |admin |manage )?key yet\./i.test(message)) return 'missing';
+    if ((error instanceof HttpError && [401, 403].includes(error.status)) ||
+        /^(?:Sign in again or update the key|Access denied; check the key permissions|Key not accepted|Key cannot read the fleet|This key cannot read billing|MiniMax did not accept the key|The provider did not accept the request\. Check the key)/i.test(message)) return 'rejected';
+  }
+  if (plugin.needsLocalLogin && ((error instanceof HttpError && error.status === 401) ||
+      /^(?:Not signed in|Sign in again|The (?:saved )?(?:Claude|Codex|Grok) login (?:expired|was refused|could not be read)|Could not renew the Claude login)/i.test(message))) return 'session';
+  return undefined;
+}
+
 export async function collect(host: Host, config: AppConfig, previous?: Snapshot | null, plugins: ProviderPlugin[] = builtinProviders, options: CollectOptions = {}): Promise<Snapshot> {
   const now = (host.now?.() ?? new Date()).getTime();
   const available = new Map([...plugins, ...config.custom.map(genericProvider)].map(plugin => [plugin.id, plugin]));
@@ -53,9 +66,10 @@ export async function collect(host: Host, config: AppConfig, previous?: Snapshot
       return [row.id, item] as const;
     } catch (error) {
       const old = previous?.providers[row.id];
+      const credentialIssue = credentialFailure(plugin, error);
       const carried = old?.fetchedAt ? { ...old, id: plugin.id, name: plugin.name, ok: false, stale: true, attemptedAt,
-        error: userError(error), links: plugin.links, status: status ?? old.status, refreshSeconds: refreshInterval(config, plugin) } :
-        { id: plugin.id, name: plugin.name, ok: false, stale: false, fetchedAt: null, attemptedAt, error: userError(error), links: plugin.links,
+        error: userError(error), credentialIssue, links: plugin.links, status: status ?? old.status, refreshSeconds: refreshInterval(config, plugin) } :
+        { id: plugin.id, name: plugin.name, ok: false, stale: false, fetchedAt: null, attemptedAt, error: userError(error), credentialIssue, links: plugin.links,
           status, plan: null, meters: [], money: [], notes: {}, refreshSeconds: refreshInterval(config, plugin) };
       return [row.id, carried as ProviderSnapshot] as const;
     }

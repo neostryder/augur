@@ -21,6 +21,16 @@ describe('the web app install assets', () => {
     expect(manifest.icons.map((i: { purpose?: string }) => i.purpose)).toEqual(['any', 'any', 'maskable']);
   });
 
+  it('ships and precaches the bundled faces and their licenses', () => {
+    const worker = readFileSync(pub('sw.js'), 'utf8');
+    for (const face of ['Newsreader', 'InstrumentSans', 'JetBrainsMono']) {
+      const font = `fonts/${face}-Latin.woff2`, license = `fonts/${face}-OFL.txt`;
+      expect(readFileSync(pub(font)).subarray(0, 4).toString()).toBe('wOF2');
+      expect(readFileSync(pub(license), 'utf8')).toContain('SIL OPEN FONT LICENSE');
+      for (const file of [font, license]) expect(worker).toContain(`'./${file}'`);
+    }
+  });
+
   it('ships every icon the manifest and the root paths name', () => {
     for (const icon of manifest.icons) expect(existsSync(pub(icon.src))).toBe(true);
     for (const name of ['apple-touch-icon.png', 'apple-touch-icon-precomposed.png', 'favicon.ico', 'favicon-32.png']) expect(existsSync(pub(name))).toBe(true);

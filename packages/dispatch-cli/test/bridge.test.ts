@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { call, startService } from '@augur/augurd';
+import { fakeShareServer } from '../../augurd/test/fixtures/share-server.js';
 import { makeEnv } from '../../augurd/test/harness.js';
 import { bridge } from '../src/bridge.js';
 
@@ -29,7 +30,12 @@ describe('augur bridge', () => {
     const saved = { app: process.env.AUGUR_APP_DIR, keys: process.env.AUGUR_KEYSTORE };
     process.env.AUGUR_APP_DIR = appDir; process.env.AUGUR_KEYSTORE = 'file';
     const pipe = process.platform === 'win32' ? `\\\\.\\pipe\\augurd-bridge-${Date.now()}-${Math.floor(Math.random() * 1e6)}` : join(e.root, 'b.sock');
-    const svc = await startService({ dir: e.dir, home: e.home, pipe, routesPath: e.routesPath, engine: true });
+    const fake = await fakeShareServer(), entries = new Map<string, string>();
+    cleanup.push(fake.close);
+    const svc = await startService({ dir: e.dir, home: e.home, pipe, routesPath: e.routesPath, engine: true, scheduleAliasRefresh: false,
+      shareKeys: { kind: 'secret-service', async get(name) { return entries.get(name) ?? null; },
+        async set(name, value) { entries.set(name, value); }, async delete(name) { entries.delete(name); },
+        async has(name) { return entries.has(name); } } });
     cleanup.push(async () => {
       await svc.stop().catch(() => {}); e.dispose(); rmSync(appDir, { recursive: true, force: true });
       if (saved.app === undefined) delete process.env.AUGUR_APP_DIR; else process.env.AUGUR_APP_DIR = saved.app;
@@ -62,6 +68,18 @@ describe('augur bridge', () => {
     expect(svc.config.ledgerAlerts.failed).toBe(false);
     lines.push(JSON.stringify({ t: 'ledger-call', id: 23, method: 'engine_call', params: {} }));
     expect(await seen(message => message.t === 'result' && message.id === 23)).toMatchObject({ error: 'The ledger call is invalid.' });
+    const panelShare = async (id: number, params: unknown) => {
+      lines.push(JSON.stringify({ t: 'ledger-call', id, method: 'share', params }));
+      return seen(message => message.t === 'result' && message.id === id);
+    };
+    expect(await panelShare(24, { action: 'status' })).toMatchObject({ error: 'Join a Cogitator share with augur share join first.' });
+    await call('share', { action: 'join', code: fake.invite() }, o);
+    expect(await panelShare(25, { action: 'status' })).toMatchObject({ result: { grants: [{ id: 'chat', state: 'ready' }] } });
+    expect(await panelShare(26, { action: 'request', want: 'another-role' })).toMatchObject({ result: { requests: [{ want: 'another-role', state: 'pending' }] } });
+    expect(await panelShare(27, { action: 'requests' })).toMatchObject({ result: { requests: [{ want: 'another-role' }] } });
+    for (const [i, action] of ['join', 'leave', 'sync', 'fallback'].entries()) {
+      expect(await panelShare(28 + i, { action })).toMatchObject({ error: 'The ledger call is invalid.' });
+    }
     lines.push(JSON.stringify({ t: 'ledger-close' }));
 
     lines.push(JSON.stringify({ t: 'call', id: 7, method: 'setProviderKey', args: ['minimax', 'apiKey', 'sk-test'] }));

@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { once } from 'node:events';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -26,7 +27,7 @@ beforeAll(async () => {
   const executable = [process.env.CHROME_PATH, 'C:/Program Files/Google/Chrome/Application/chrome.exe', 'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe', '/usr/bin/chromium', '/usr/bin/google-chrome', '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'].find(path => path && existsSync(path));
   if (!executable) throw new Error('The element tests require Chrome or Chromium (CHROME_PATH).');
   server = await createServer({ root: fileURLToPath(new URL('..', import.meta.url)), configFile: false, clearScreen: false, server: { host: '127.0.0.1', port: 0 }, plugins: [{ name: 'element-fixture', configureServer(vite) {
-    vite.middlewares.use((req, res, next) => { if (req.url !== '/__node-test') return next(); res.setHeader('content-type', 'text/html'); res.end('<!doctype html><html><body></body></html>'); });
+    vite.middlewares.use((req, res, next) => { if (req.url !== '/__node-test') return next(); res.setHeader('content-type', 'text/html'); res.end('<!doctype html><html><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body></body></html>'); });
   } }] });
   await server.listen();
   profile = mkdtempSync(join(tmpdir(), 'augur-node-element-'));
@@ -54,7 +55,13 @@ beforeAll(async () => {
 }, 60000);
 
 afterAll(async () => {
-  if (child) { await command('Browser.close').catch(() => undefined); if (child.exitCode === null) await new Promise(resolve => child.once('close', resolve)); }
+  if (child && child.exitCode === null) {
+    const closed = once(child, 'close');
+    const kill = setTimeout(() => child.kill(), 2000);
+    void command('Browser.close').catch(() => undefined);
+    try { await closed; } finally { clearTimeout(kill); }
+  }
+  server?.httpServer?.closeAllConnections();
   await server?.close();
   if (profile) rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
@@ -87,6 +94,20 @@ describe('node element and app wiring in Chromium', () => {
     expect(result.exceptionDetails?.exception?.description ?? result.exceptionDetails?.text).toBeUndefined();
     expect(result.result.value).toBe('ledger browser flows');
   }, 30000);
+
+  it.each([['dark', 'desktop', 400, 560], ['light', 'desktop', 1200, 900], ['light', 'pwa', 390, 844]] as const)(
+    'renders Usage in %s on %s and keeps focus and recovery controls', async (theme, kind, width, height) => {
+      await command('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: kind === 'pwa' }, sessionId);
+      await command('Emulation.setTouchEmulationEnabled', { enabled: kind === 'pwa' }, sessionId);
+      const result = await command('Runtime.evaluate', { expression: `import('/test/node-element.browser.ts').then(module => module.exerciseUsage('${theme}', '${kind}'))`, awaitPromise: true, returnByValue: true }, sessionId);
+      expect(result.exceptionDetails?.exception?.description ?? result.exceptionDetails?.text).toBeUndefined();
+      expect(result.result.value).toBe('usage browser flows');
+      const screenshot = await command('Page.captureScreenshot', { format: 'png' }, sessionId);
+      await command('Emulation.setTouchEmulationEnabled', { enabled: false }, sessionId);
+      const folder = join(tmpdir(), 'augur-usage-screens');
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, `usage-${theme}-${kind}.png`), Buffer.from(screenshot.data, 'base64'));
+    }, 30000);
 
   it.each([['light', 1280], ['dark', 1280], ['phone', 390]] as const)('renders the Jobs page at %s width and saves its screenshot', async (name, width) => {
     await command('Emulation.setDeviceMetricsOverride', { width, height: 1100, deviceScaleFactor: 1, mobile: false }, sessionId);

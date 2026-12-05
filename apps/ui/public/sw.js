@@ -1,8 +1,13 @@
 // Caches the app shell so the PWA opens offline with the last numbers it saved.
-const CACHE = 'augur-v1';
+const CACHE = 'augur-v2';
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['./', './index.html', './manifest.webmanifest'])));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll([
+    './', './index.html', './manifest.webmanifest',
+    './fonts/Newsreader-Latin.woff2', './fonts/Newsreader-OFL.txt',
+    './fonts/InstrumentSans-Latin.woff2', './fonts/InstrumentSans-OFL.txt',
+    './fonts/JetBrainsMono-Latin.woff2', './fonts/JetBrainsMono-OFL.txt',
+  ])));
   self.skipWaiting();
 });
 
