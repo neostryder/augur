@@ -33,6 +33,8 @@ The job ledger contract lives in `packages/dispatch-protocol/src/job-ledger.ts`,
 
 The service tests for the ledger store, polling, attribution, summaries, and job names are in `packages/augurd/test/job-ledger.test.ts`. On Windows, peer attribution uses the existing native job host, so build it with `pnpm --filter @augur/augurd build:jobhost` before running the service tests. Ledger fixtures use temporary databases and fake node responses. For the CLI, `packages/dispatch-cli/test/cli.test.ts` and `test/ledger.test.ts` cover filters, session scope, paging, terminal widths, and watch reconnects. MCP schema and metadata tests live in `packages/mcp/test/mcp.test.ts`. Shared presentation and reconnect logic is tested in `packages/view-model/test/ledger.test.ts`, while alert delivery and settings are tested in `packages/augurd/test/ledger-delivery.test.ts`. The terminal ledger tests check the standalone pane's card text and order against the shared view. Jobs page interactions run in the Chromium element test harness. Desktop job notification clicks go through notify-rust because the existing Tauri plugin has no desktop actions.
 
+The [route smoke eval](docs/smoke-eval.md) uses fake adapters in `packages/augurd/test/smoke-eval.test.ts`. Its CLI JSON and MCP schema checks are in `packages/dispatch-cli/test/cli.test.ts` and `packages/mcp/test/mcp.test.ts`.
+
 ## Before opening a pull request
 
 Run these from the repository root:

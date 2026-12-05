@@ -110,6 +110,10 @@ export interface Extraction {
   /** The harness's final answer. Empty or null on a clean exit is a failed job. */
   answer: string | null;
   usage: UsageReport | null;
+  /** Tool names in call order, when the transcript carries them. */
+  toolCalls?: string[];
+  /** False when accounting filled a missing output count with zero. */
+  outputTokensReported?: boolean;
   /** A reason the job failed although the process exited cleanly. */
   failure?: string;
   /** A final error reported by the engine, including on a nonzero exit. */

@@ -1,7 +1,7 @@
 import { randomUUID, createHash } from 'node:crypto';
 import type { DatabaseSync } from 'node:sqlite';
 import { JOB_STATES, LEDGER_STATES, ORIGIN_KINDS, failureLine, ledgerId, ledgerJobRow, ledgerTerminal, summaryLine, validCursor, validLedgerGap, validLedgerJob, validLedgerSession, validNodeJobPage } from '@augur/dispatch-protocol';
-import type { JobRecord, LedgerAlert, LedgerAlertSettings, LedgerChain, LedgerChannel, LedgerChange, LedgerGap, LedgerJob, LedgerMetadata, LedgerNode, LedgerPage, LedgerQuery, LedgerSession, LedgerState, LedgerWatchPage, NodeJobPage } from '@augur/dispatch-protocol';
+import type { JobRecord, LedgerAlert, LedgerAlertSettings, LedgerChain, LedgerChannel, LedgerChange, LedgerGap, LedgerJob, LedgerMetadata, LedgerNode, LedgerPage, LedgerQuery, LedgerSession, LedgerState, LedgerWatchPage, NodeJobPage, SmokeResult } from '@augur/dispatch-protocol';
 import { jobRow } from './jobs-live.js';
 
 export interface AlertSink { emit(event: LedgerAlert): void | Promise<void> }
@@ -107,6 +107,22 @@ export class JobLedger {
     const statement = this.db.prepare('insert into ledger_changes(at,job_id,body,channel) values(?,?,?,?)');
     statement.setReadBigInts(true);
     statement.run(this.now(), id, body, channel);
+  }
+
+  recordSmoke(result: SmokeResult): void {
+    this.appendChange('smoke', result.jobId ?? randomUUID(), JSON.stringify(result));
+  }
+
+  smokeResult(id: string): SmokeResult | null {
+    const row = this.db.prepare("select body from ledger_changes where channel='smoke' and job_id=? order by seq desc limit 1").get(id) as { body: string } | undefined;
+    return row ? JSON.parse(row.body) as SmokeResult : null;
+  }
+
+  latestSmoke(): SmokeResult[] {
+    const rows = this.db.prepare(`select body from ledger_changes where seq in (
+      select max(seq) from ledger_changes where channel='smoke' group by json_extract(body, '$.route')
+    ) order by seq desc`).all() as Array<{ body: string }>;
+    return rows.map(row => JSON.parse(row.body) as SmokeResult);
   }
 
   private saveSession(session: LedgerSession): void {
@@ -272,12 +288,13 @@ export class JobLedger {
   changes<C extends LedgerChannel = 'jobs'>(since = '0', limit = 100, channel: C = 'jobs' as C): LedgerWatchPage<C> {
     numberCursor(since);
     if (!Number.isInteger(limit) || limit < 1 || limit > 1000) throw new Error('The ledger limit is invalid.');
-    if (channel !== 'jobs' && channel !== 'sessions') throw new Error('The ledger channel is invalid.');
+    if (channel !== 'jobs' && channel !== 'sessions' && channel !== 'smoke') throw new Error('The ledger channel is invalid.');
     this.flush();
     const current = this.globalCursor();
     const rows = this.db.prepare('select cast(seq as text) as seq,at,body from ledger_changes where seq>? and channel=? order by ledger_changes.seq limit ?').all(since, channel, limit + 1) as Array<{ seq: string; at: number; body: string }>;
     const changes = rows.slice(0, limit).map(r => channel === 'sessions'
       ? { cursor: r.seq, at: r.at, channel: 'sessions' as const, session: JSON.parse(r.body) as LedgerSession }
+      : channel === 'smoke' ? { cursor: r.seq, at: r.at, channel: 'smoke' as const, smoke: JSON.parse(r.body) as SmokeResult }
       : { cursor: r.seq, at: r.at, channel: 'jobs' as const, job: readJob(r.body) }) as LedgerChange<C>[];
     const more = rows.length > limit;
     return { changes, cursor: more ? changes.at(-1)!.cursor : BigInt(current) > BigInt(since) ? current : since, more };

@@ -11,7 +11,7 @@ import type { ActivityId, DataTier, EngineState, OutputMode, ProviderAdded, Snap
 import { SHARE_BACKUP_NOTICE, stampFromEnv, validStamp, EXIT_CODES, MAX_SCHEMA_BYTES, TOOL_TIERS, validateRunOptions, describeCapabilities, describeFigure, exitCodeForState, isTerminal, renderReport, renderResets, renderResetStatus, seatLines } from '@augur/dispatch-protocol';
 import type { Stamp, Conversation, Depth, JobRecord, JobRequest, ProseAddParams, ProseStatus, ResetAction, ToolTier } from '@augur/dispatch-protocol';
 import { STATUS_TEXT, duration, isLive, servedText, statusLine } from '@augur/view-model';
-import { failureLine, ledgerDate, ledgerDetail, ledgerPage, ledgerQuery, ledgerTime } from '@augur/dispatch-protocol';
+import { SMOKE_EVAL_TIMEOUT_S, failureLine, ledgerDate, ledgerDetail, ledgerPage, ledgerQuery, ledgerTime, smokeResultLine } from '@augur/dispatch-protocol';
 import { executionId, renderJobs, watchJobs } from './ledger.js';
 import { bridge, stdioBridge } from './bridge.js';
 import { SERVICE_VERSION, ServiceError, call, configLines, dataDir, disableLogin, enableLogin, ensureToken, loadConfig, loginState, rotateWebToken, setConfigValue, startViaLogin, webAddresses, webCertFingerprint } from '@augur/augurd';
@@ -48,6 +48,7 @@ export const REPLAY_TEXT = {
 };
 
 const HELP = `augur                   at a terminal, opens the full-screen app
+augur smoke <route> [--json]          Run a fixed write check in a temporary directory
 augur run <route> --prompt-file <file|-> | --prompt <text> [options]
   --activity <a>     required. One of: ${ACTIVITIES.join(', ')}
   --data <tier>      required. ${DATA_TIERS.join(' | ')}
@@ -196,6 +197,17 @@ export async function main(argv: string[], io: Io): Promise<number> {
   try {
     switch (cmd) {
       case 'run': return await run(rest, p, io, opts, say, opt, json);
+      case 'smoke': {
+        if (rest.length !== 1) { io.err('Use augur smoke <route> [--json].\n'); return EXIT_CODES.usage; }
+        const route = need(rest[0], 'route'), parentId = io.env.AUGUR_JOB_ID;
+        const result = await call('smoke', {
+          route,
+          caller: { kind: parentId ? 'job' : 'cli', session: stamp.sessionId, stamp, intent: runsInsideJob(io) ? 'automated' : 'interactive' },
+          ...(parentId ? { parent: { jobId: parentId, rootJobId: io.env.AUGUR_ROOT_JOB_ID ?? parentId, depth: 0 } } : {}),
+        }, { ...opts, timeoutMs: (SMOKE_EVAL_TIMEOUT_S + 30) * 1000 });
+        say(smokeResultLine(result), result);
+        return result.status === 'pass' ? EXIT_CODES.completed : result.status === 'not-runnable' ? EXIT_CODES.rejected : EXIT_CODES.failed;
+      }
       case 'replay': {
         if (rest.length !== 2) { io.err(REPLAY_TEXT.usage + '\n'); return EXIT_CODES.usage; }
         const parentId = io.env.AUGUR_JOB_ID;

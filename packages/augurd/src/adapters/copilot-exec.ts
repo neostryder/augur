@@ -68,7 +68,7 @@ export const copilotExec: Adapter = {
     if (written) usage.cachedWriteTokens = written;
     if (reasoning) { usage.reasoningTokens = reasoning; usage.reasoningInOutput = true; }
     if (credits) { usage.costUsd = Math.round(Number(credits[1]) * USD_PER_CREDIT * 10000) / 10000; usage.currency = 'USD'; }
-    return { answer, usage };
+    return { answer, usage, ...(!down ? { outputTokensReported: false } : {}) };
   },
   version(route: RouteConfig) {
     const exe = command(route);

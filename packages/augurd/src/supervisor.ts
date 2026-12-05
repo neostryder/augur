@@ -5,6 +5,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { appendFileSync, closeSync, cpSync, existsSync, mkdtempSync, lstatSync, mkdirSync, opendirSync, openSync, readFileSync, readdirSync, readSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { ACTIVITIES, DATA_TIERS, OUTPUT_MODES } from '@augur/core';
 import type { PolicyFile } from '@augur/core';
 import { BRIEF_RESULTS, GRADE_LABELS, STUDENT_RE, classifyDepth, classifyTask, decide as decideGrade, fitScores, grade as gradeText, gradeStats, gradeTier } from '@augur/decision';
@@ -30,6 +31,9 @@ import { loadToolkits } from './toolkits.js';
 import { fillJobName, fillJobSummary, type JobSummarizer } from './job-summary.js';
 import { inferStamp, type PeerInfo } from './job-stamp.js';
 import { validStamp } from '@augur/dispatch-protocol';
+import { SMOKE_EVAL_TIMEOUT_S, looksLikeSecretValue, smokeOverhead } from '@augur/dispatch-protocol';
+import type { Extraction, Methods, SmokeResult } from '@augur/dispatch-protocol';
+import { SMOKE_EVAL_PROMPT, SMOKE_EVAL_VERSION, SMOKE_FILE, smokeFileProblem } from './smoke-eval.js';
 import { MAX_HOPS, classifyFailure, classifyNetworkFailure, networkBackoffS } from './failover.js';
 import { RouteLimits, isUsageLimit } from './route-limits.js';
 import { augurHome, scriptPath } from './paths.js';
@@ -147,7 +151,7 @@ const CONVERSATION_NAME = /^[A-Za-z0-9._-]{1,64}$/;
 
 interface RunnerResult { exitCode: number | null; signal?: string | null; killedBy: 'cancel' | 'timeout' | null; endedAt: number; spawnError?: string; endedAfterDone?: boolean; stderrDetail?: string }
 interface JobFile { command: string; args: string[]; cwd: string; stdin: 'prompt' | 'none'; timeoutS: number | null; jobhost: string | null; env: Record<string, string>;
-  files: NonNullable<LaunchPlan['files']>; promptArgs: number[]; redact: boolean; replayInputs?: string[]; inputFiles?: string[]; scope?: string | null; scopeEnv?: Record<string, string>; doneMarker?: string }
+  files: NonNullable<LaunchPlan['files']>; promptArgs: number[]; redact: boolean; replayInputs?: string[]; inputFiles?: string[]; scope?: string | null; scopeEnv?: Record<string, string>; doneMarker?: string; smokeVersion?: number }
 
 /** What systemd-run and systemctl need to reach the user's systemd. A job's own environment leaves these out, so the runner is handed them. */
 export const SCOPE_ENV = ['XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS'] as const;
@@ -301,12 +305,12 @@ export class Supervisor {
    * Submits to the route named. When that route cannot take the job for a reason that may pass, each fallback route is tried in order, and every one is
    * checked against every rule as if it had been asked for, so a fallback never gets around a data tier, a pick or a pause. `failover: false` keeps the job put.
    */
-  submit(input: JobRequest, routeOverride?: RouteConfig, replayOf: string | null = null): SubmitResult {
+  submit(input: JobRequest, routeOverride?: RouteConfig, replayOf: string | null = null, smokeVersion?: number): SubmitResult {
     const stamp = input?.stamp ?? input?.caller?.stamp ?? {};
     if (!validStamp(stamp)) return reject('bad_request', 'The job stamp is invalid.');
     const off = this.d.jobsOff?.() ?? null;
     if (off) return reject('jobs_off', off);
-    const first = this.submitTo(input, undefined, routeOverride, replayOf);
+    const first = this.submitTo(input, undefined, routeOverride, replayOf, smokeVersion);
     // A named conversation stays on the route it was opened on, including when that route refuses the job.
     if (!('rejected' in first) || input.failover === false || input.conversation || !Supervisor.FAILOVER.has(first.rejected.code)) return first;
     for (const next of this.d.routes()?.[input.route]?.fallback ?? []) {
@@ -318,6 +322,49 @@ export class Supervisor {
       return { ...r, warnings: [note, ...r.warnings] };
     }
     return first;
+  }
+
+  async smoke({ route, caller, parent }: Methods['smoke']['params'], peer: PeerInfo = {}): Promise<SmokeResult> {
+    const routes = this.d.routes(), config = routes && Object.hasOwn(routes, route) ? routes[route] : undefined;
+    const cwd = mkdtempSync(join(tmpdir(), 'augur-smoke-'));
+    const request: JobRequest = {
+      route, caller, parent, cwd, stamp: { ...caller.stamp, summary: 'Route smoke eval' },
+      activity: 'write_code', dataTier: 'public', tools: 'write',
+      output: config && this.adapterFor(config)?.isolation ? 'patch_only' : 'write_files',
+      prompt: { text: SMOKE_EVAL_PROMPT }, timeoutS: SMOKE_EVAL_TIMEOUT_S,
+      failover: false, persistPrompt: false, noCharter: true,
+    };
+    let submitted: SubmitResult | undefined;
+    try {
+      writeFileSync(join(cwd, SMOKE_FILE), '');
+      submitted = this.submit(request, undefined, null, SMOKE_EVAL_VERSION);
+    } finally {
+      if (!submitted || 'rejected' in submitted) rmSync(cwd, { recursive: true, force: true });
+    }
+    const { store } = this.d;
+    if ('rejected' in submitted) {
+      const result: SmokeResult = {
+        route, model: config?.model ?? null, jobId: null, version: SMOKE_EVAL_VERSION, status: 'not-runnable',
+        failureReason: failureLine(submitted.rejected.reason), toolCalls: [], outputTokens: null, wallTimeMs: 0, overhead: smokeOverhead(0, null),
+      };
+      store.ledger.recordSmoke(result);
+      return result;
+    }
+    this.attributeJob(submitted.id, peer);
+    const deadline = performance.now() + SMOKE_EVAL_TIMEOUT_S * 1000;
+    let canceled = false;
+    for (;;) {
+      const result = store.ledger.smokeResult(submitted.id);
+      if (result) return result;
+      const job = store.get(submitted.id);
+      if (!job) throw new Error('The smoke job disappeared before its result was recorded.');
+      if (isTerminal(job.state)) return this.finishSmoke(job, SMOKE_EVAL_VERSION);
+      if (!canceled && performance.now() >= deadline) {
+        canceled = true;
+        this.cancel(submitted.id);
+      }
+      await sleep(250, undefined, { ref: false });
+    }
   }
 
   replay(job: string, route: string, caller: JobRequest['caller'], parent?: JobRequest['parent']): SubmitResult {
@@ -343,13 +390,13 @@ export class Supervisor {
     }, undefined, job);
   }
 
-  private submitTo(input: JobRequest, chain?: { req: JobRequest; hops: string[]; resumes?: number; netTries?: number }, routeOverride?: RouteConfig, replayOf: string | null = null): SubmitResult {
+  private submitTo(input: JobRequest, chain?: { req: JobRequest; hops: string[]; resumes?: number; netTries?: number }, routeOverride?: RouteConfig, replayOf: string | null = null, smokeVersion?: number): SubmitResult {
     let req = input;
     const bad = this.validate(req);
     if (bad) return reject('bad_request', bad);
     req = { ...req, persistPrompt: req.persistPrompt ?? this.d.config.persistPrompts };
     const routes = this.d.routes();
-    const route = req.route === input.route && routeOverride ? routeOverride : routes?.[req.route];
+    const route = req.route === input.route && routeOverride ? routeOverride : routes && Object.hasOwn(routes, req.route) ? routes[req.route] : undefined;
     if (!route) return reject('unknown_route', `Route ${req.route} is not in routes.json.`);
     // A route that hit a usage limit stays held for a day, so the job goes straight to its fallback instead of failing there first.
     const heldRoute = this.limits.held(req.route);
@@ -441,8 +488,8 @@ export class Supervisor {
     // A resumed conversation already carries the charter from its first turn.
     const skipCharter = !!route.share || req.noCharter === true || adapter.charterEngine === null || conv.resume?.fresh === false;
     // The activity's toolkit adds its pack to the charter and its MCP servers to a harness that can carry them for one job.
-    const toolkits = loadToolkits(this.d.home ?? augurHome(this.d.env)), kit = toolkits.kits[req.activity];
-    for (const note of toolkits.notes) warnings.push(note);
+    const toolkits = smokeVersion === undefined ? loadToolkits(this.d.home ?? augurHome(this.d.env)) : null, kit = toolkits?.kits[req.activity];
+    for (const note of toolkits?.notes ?? []) warnings.push(note);
     if (kit && Object.keys(kit.mcp).length && !adapter.toolkit) warnings.push(`Route ${req.route} cannot carry the tools for ${req.activity}, so the job runs without them.`);
     const charter = skipCharter ? null : buildCharter({
       dir: resolveCharterDir(this.d.config.runner.charterDir, this.d.home ?? augurHome(this.d.env)),
@@ -463,6 +510,7 @@ export class Supervisor {
     const file: JobFile = { command: plan.command, args: plan.args, cwd: plan.cwd, stdin: plan.stdin === null ? 'none' : 'prompt', timeoutS: req.timeoutS ?? null,
       jobhost: this.d.config.jobhostPath, env: plan.env, files: plan.files ?? [], promptArgs: plan.promptArgs ?? [], redact: !req.persistPrompt, inputFiles,
       ...(plan.doneMarker ? { doneMarker: plan.doneMarker } : {}),
+      ...(smokeVersion !== undefined ? { smokeVersion } : {}),
       replayInputs: attached.items.map(a => REPLAY_TEXT.inputFile(basename(a.path))),
       ...((this.d.scopes ?? systemdScopes)()
         ? { scope: `augur-job-${id}`, scopeEnv: Object.fromEntries(SCOPE_ENV.flatMap(k => process.env[k] ? [[k, process.env[k] as string]] : [])) }
@@ -1100,17 +1148,26 @@ export class Supervisor {
     const share = file && rec.adapter === openaiApi.id && file.args.includes('--share');
     if (share && (!route?.share || file.args[file.args.indexOf('--key-name') + 1] !== route.share.keyName)) {
       this.d.store.transition(id, 'failed', { reason: 'The share route changed before the job started.' }, this.now());
+      if (file.smokeVersion !== undefined) this.cleanup(id);
       return;
     }
     const adapter = route?.share ? this.adapterFor(route) : this.d.adapters.get(rec.adapter);
-    if (!adapter || !file) { if (this.d.store.transition(id, 'failed', { reason: 'job files missing at launch' }, this.now())) this.settleConversation(rec, false, null); return; }
+    if (!adapter || !file) {
+      if (this.d.store.transition(id, 'failed', { reason: 'job files missing at launch' }, this.now())) this.settleConversation(rec, false, null);
+      if (file?.smokeVersion !== undefined) this.cleanup(id);
+      return;
+    }
     if (rec.workspace) {
       const problem = this.prepareWorkspace(rec, rec.workspace);
       if (problem) { if (this.d.store.transition(id, 'failed', { reason: problem }, this.now())) this.settleConversation(rec, false, null); this.cleanup(id); return; }
     }
     for (const f of file.files) {
       const target = f.inWorkspace && rec.workspace ? join(rec.workspace, f.name) : join(dir, f.name);
-      try { mkdirSync(dirname(target), { recursive: true }); writeFileSync(target, f.content); } catch (e) { if (this.d.store.transition(id, 'failed', { reason: `could not write ${f.name}: ${(e as Error).message}` }, this.now())) this.settleConversation(rec, false, null); return; }
+      try { mkdirSync(dirname(target), { recursive: true }); writeFileSync(target, f.content); } catch (e) {
+        if (this.d.store.transition(id, 'failed', { reason: `could not write ${f.name}: ${(e as Error).message}` }, this.now())) this.settleConversation(rec, false, null);
+        if (file.smokeVersion !== undefined) this.cleanup(id);
+        return;
+      }
     }
     const extra: Record<string, string> = { ...file.env, ...(rec.ledger?.stamp.sessionId ? { AUGUR_SESSION: rec.ledger.stamp.sessionId } : {}), ...(rec.ledger?.stamp.sessionTitle ? { AUGUR_SESSION_TITLE: rec.ledger.stamp.sessionTitle } : {}), AUGUR_JOB_ID: id, AUGUR_ROOT_JOB_ID: rec.rootJobId, AUGUR_CALLER: rec.caller.intent ?? 'interactive', AUGUR_IN_JOB: '1' };
     if (!route?.delegation) { delete extra.AUGUR_JOB_ID; delete extra.AUGUR_ROOT_JOB_ID; }
@@ -1122,7 +1179,11 @@ export class Supervisor {
       const r = spawn(process.execPath, [this.runner, dir], { detached: true, windowsHide: true, stdio: 'ignore', env });
       r.on('error', () => { /* reported by the missing-runner check */ });
       r.unref(); pid = r.pid;
-    } catch (e) { if (this.d.store.transition(id, 'failed', { reason: `runner could not start: ${(e as Error).message}` }, this.now())) this.settleConversation(rec, false, null); return; }
+    } catch (e) {
+      if (this.d.store.transition(id, 'failed', { reason: `runner could not start: ${(e as Error).message}` }, this.now())) this.settleConversation(rec, false, null);
+      if (file.smokeVersion !== undefined) this.cleanup(id);
+      return;
+    }
     if (this.d.store.transition(id, 'running', { runnerPid: pid, startedAt: this.now() }, this.now())) {
       this.d.store.event(id, 'process_created', `runner ${pid}`, this.now());
       if (route && adapter.version) { try { this.d.store.setVersion(id, adapter.version(route)); } catch { /* version is informational */ } }
@@ -1231,10 +1292,11 @@ export class Supervisor {
     this.collectPatch(rec);
 
     let answer: string | null = null, failure: string | undefined, engineReason: string | undefined, failureCode: string | undefined, sessionId: string | null = null;
+    let extraction: Extraction | undefined;
     const stderr = this.tail(join(dir, 'stderr.log'), 1024 * 1024);
     if (adapter) {
       const stdoutPath = join(dir, 'stdout.log');
-      const x = adapter.extract({ stdout: this.tail(stdoutPath, 4 * 1024 * 1024), stdoutPath, stderr, exitCode: res.exitCode, jobDir: dir, workspace: rec.workspace });
+      const x = extraction = adapter.extract({ stdout: this.tail(stdoutPath, 4 * 1024 * 1024), stdoutPath, stderr, exitCode: res.exitCode, jobDir: dir, workspace: rec.workspace });
       answer = x.answer?.trim() ? x.answer : null; engineReason = x.failureReason ? failureLine(x.failureReason) || undefined : undefined; failure = engineReason ?? x.failure; failureCode = x.failureCode; sessionId = x.sessionId?.trim() ? x.sessionId.trim() : null;
       if (answer) { writeFileSync(join(dir, 'answer.txt'), answer); store.setChars(rec.id, { answer: answer.length }); }
       if (x.notice) store.setWarnings(rec.id, [...(rec.warnings ?? []), x.notice]);
@@ -1282,8 +1344,9 @@ export class Supervisor {
     if (done) this.d.decisions?.outcome(rec.id, model, done.state, done.reason, done.endedAt && done.startedAt ? done.endedAt - done.startedAt : null);
     this.resumeUnfinished(rec, sessionId);
     if (rec.conversation?.startsWith(RESUME_PREFIX) && done && isTerminal(done.state)) this.d.store.forgetConversation(rec.conversation);
-    if (!this.retryNetwork(rec, res, failure, answer, stderr)) this.retryFailed(rec, res, failure, answer, stderr);
-    this.cleanup(rec.id);
+    const file = readJobFile(join(dir, 'job.json'));
+    if (file?.smokeVersion === undefined && !this.retryNetwork(rec, res, failure, answer, stderr)) this.retryFailed(rec, res, failure, answer, stderr);
+    this.cleanup(rec.id, extraction);
   }
 
   /**
@@ -1409,7 +1472,23 @@ export class Supervisor {
   /** Lifts a route's hold early. */
   releaseRoute(route: string): boolean { return this.limits.release(route); }
 
-  private cleanup(id: string): void {
+  private finishSmoke(job: JobRecord, version: number, extraction?: Extraction): SmokeResult {
+    const failureReason = job.state === 'completed' ? smokeFileProblem(job.workspace ?? job.cwd) : `The job ended as ${job.state}. See job ${job.id} for details.`;
+    const toolCalls = (extraction?.toolCalls ?? []).filter(name => typeof name === 'string' && name.length > 0 && name.length <= 256 && !/[\x00-\x1f\x7f]/.test(name) && !looksLikeSecretValue(name));
+    const reported = extraction?.outputTokensReported === false ? null : extraction?.usage?.outputTokens ?? null;
+    const outputTokens = reported !== null && Number.isSafeInteger(reported) && reported >= 0 ? reported : null;
+    const result: SmokeResult = {
+      route: job.route, model: job.served?.model ?? job.ledger?.model ?? null, jobId: job.id, version,
+      status: failureReason === null ? 'pass' : 'fail', failureReason, toolCalls, outputTokens,
+      wallTimeMs: Math.max(0, (job.endedAt ?? this.now()) - job.createdAt), overhead: smokeOverhead(toolCalls.length, outputTokens),
+    };
+    this.d.store.ledger.recordSmoke(result);
+    rmSync(job.cwd, { recursive: true, force: true });
+    if (job.workspace) rmSync(job.workspace, { recursive: true, force: true });
+    return result;
+  }
+
+  private cleanup(id: string, extraction?: Extraction): void {
     this.outputSeen.delete(id);
     this.submitted.delete(id);
     const file = readJobFile(join(this.jobDir(id), 'job.json')), rec = this.d.store.get(id);
@@ -1421,6 +1500,7 @@ export class Supervisor {
     for (const f of file?.files ?? []) {
       try { unlinkSync(f.inWorkspace && rec?.workspace ? join(rec.workspace, f.name) : join(this.jobDir(id), f.name)); } catch { /* not written or already gone */ }
     }
+    if (file?.smokeVersion !== undefined && rec && !this.d.store.ledger.smokeResult(id)) this.finishSmoke(rec, file.smokeVersion, extraction);
   }
 
   /** Ends what a runner that is gone had followed out of the job's process group, matching each pid to its recorded start time. */

@@ -6,7 +6,7 @@ import type { ClientOptions } from '@augur/augurd/client';
 import { ACTIVITIES, DATA_TIERS, OUTPUT_MODES, balanceField, balanceSegments, checkEdit, cogitatorEntry, editKind, fleetCatalog, fleetOf, fleetOffers, isBalanceField, parseEditState, parseInbox, previewEdits } from '@augur/core';
 import type { ActivityId, DataTier, OutputMode, PolicyEdit, PolicyFile, Snapshot } from '@augur/core';
 import { TOOL_TIERS, checkBalanceSetting, describeCapabilities, isTerminal, rank, renderReport, renderResets, renderResetStatus, routeAddShapeProblems, seatLines, validateRunOptions } from '@augur/dispatch-protocol';
-import { ledgerDate, ledgerDetail, ledgerPage, ledgerQuery, ledgerTime, nameLine } from '@augur/dispatch-protocol';
+import { SMOKE_EVAL_TIMEOUT_S, ledgerDate, ledgerDetail, ledgerPage, ledgerQuery, ledgerTime, nameLine, smokeResultLine } from '@augur/dispatch-protocol';
 import type { LedgerFilters, LedgerJob, LedgerQuery } from '@augur/dispatch-protocol';
 import type { JobRecord, JobRequest, ProseAddParams, ProseQueueStatus, ProseStatus, ResetAction, ShareCommand, ToolTier, UsageSnapshot } from '@augur/dispatch-protocol';
 
@@ -140,6 +140,13 @@ export function createTools(d: McpDeps) {
     });
   }
 
+  async function smoke(a: { route: string }): Promise<ToolResult> {
+    const stamp = { ...d.stamp, origin: 'mcp' as const, originLabel: 'augur-mcp', sessionId: d.stamp?.sessionId ?? d.session };
+    return guarded(() => d.call('smoke', {
+      route: a.route, caller: { kind: 'mcp', session: d.session, stamp, intent: 'automated' },
+    }, { ...d.opts, timeoutMs: (SMOKE_EVAL_TIMEOUT_S + 30) * 1000 }), result => ({ text: smokeResultLine(result), data: { ...result } }));
+  }
+
   async function run(a: RunArgs): Promise<ToolResult> {
     if ('released' in (a as object)) return fail('Only the service runner may set released.');
     if ((a as RunArgs & { allow?: string[] }).allow?.includes('unpicked')) return fail('Only the service runner may release an unpicked premium backlog item.');
@@ -260,9 +267,9 @@ export function createTools(d: McpDeps) {
         for (const job of matches.jobs) ids.add(job.id);
         next = matches.next;
       } while (next);
-      return { ...page, changes: page.changes.filter(c => c.channel !== 'sessions' && ids.has(c.job.id)) };
+      return { ...page, changes: page.changes.filter(c => 'job' in c && ids.has(c.job.id)) };
     }, r => 'jobs' in r ? { text: r.jobs.map(jobLine).join('\n') || 'No jobs.', data: { ...r } }
-      : { text: r.changes.map(c => c.channel === 'sessions' ? '' : `${c.cursor}  ${jobLine(c.job)}`).join('\n') || 'No matching changes.', data: { ...r } });
+      : { text: r.changes.map(c => 'job' in c ? `${c.cursor}  ${jobLine(c.job)}` : '').join('\n') || 'No matching changes.', data: { ...r } });
   }
 
   async function jobCounts(a: LedgerFilters): Promise<ToolResult> {
@@ -493,7 +500,7 @@ export function createTools(d: McpDeps) {
     return `${x.id}  ${x.author}  ${x.status}  ${x.route}  activity=${x.activity} requester=${x.requester} repo=${x.repo}  data=${x.data} tools=${x.tools} output=${x.output} cwd=${x.cwd} prompt=${source} estimate=${x.estimate ?? 1} deadline=${x.deadline ?? 'none'}  ${x.task}`;
   }
 
-  return { models, aliases, pick, run, share, replay, job, jobs, jobCounts, nodes, alerts, cancel, pressure, balance, resets, resetPlan, routes, routeAdd, policy, editPolicy, pickPreview, proseAdd, proseList, proseStatus, gateStatus, gateReport, backlogAdd, backlogList, backlogStatus };
+  return { models, aliases, pick, run, smoke, share, replay, job, jobs, jobCounts, nodes, alerts, cancel, pressure, balance, resets, resetPlan, routes, routeAdd, policy, editPolicy, pickPreview, proseAdd, proseList, proseStatus, gateStatus, gateReport, backlogAdd, backlogList, backlogStatus };
 }
 
 export type Tools = ReturnType<typeof createTools>;

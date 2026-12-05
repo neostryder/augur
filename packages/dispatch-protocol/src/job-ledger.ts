@@ -117,9 +117,43 @@ export function ledgerJobRow(job: LedgerJob): JobsLiveRow {
 export interface LedgerChain { job: LedgerJob; parent: LedgerJob | null; children: LedgerJob[]; retries: LedgerJob[] }
 export interface LedgerGap { at: number; from: string; to: string; retentionDays?: number }
 export interface LedgerNode { node: string; cursor: string; unreachableSince: number | null; lastSeenAt: number | null; lastPollAt?: number | null; gap?: LedgerGap | null }
-export type LedgerChannel = 'jobs' | 'sessions';
+export const SMOKE_EVAL_TIMEOUT_S = 120;
+export const SMOKE_OVERHEAD_LIMITS = {
+  minimal: { toolCalls: 1, outputTokens: 32 },
+  some: { toolCalls: 4, outputTokens: 128 },
+} as const;
+export type SmokeOverhead = keyof typeof SMOKE_OVERHEAD_LIMITS | 'heavy';
+export interface SmokeResult {
+  route: string;
+  model: string | null;
+  jobId: string | null;
+  version: number;
+  status: 'pass' | 'fail' | 'not-runnable';
+  failureReason: string | null;
+  toolCalls: string[];
+  outputTokens: number | null;
+  wallTimeMs: number;
+  overhead: SmokeOverhead;
+}
+
+/** Both observed counts must fit an inclusive limit. An unreported token count contributes no limit. */
+export function smokeOverhead(toolCalls: number, outputTokens: number | null): SmokeOverhead {
+  for (const tier of ['minimal', 'some'] as const) {
+    const limits = SMOKE_OVERHEAD_LIMITS[tier];
+    if (toolCalls <= limits.toolCalls && (outputTokens === null || outputTokens <= limits.outputTokens)) return tier;
+  }
+  return 'heavy';
+}
+
+export function smokeResultLine(result: SmokeResult): string {
+  const status = result.status === 'not-runnable' ? 'not runnable' : result.status;
+  return `${result.route}: ${status}${result.failureReason ? ` (${result.failureReason})` : ''}. ${result.toolCalls.length} tool calls, ${result.outputTokens ?? 'unreported'} output tokens, ${result.wallTimeMs} ms, ${result.overhead} overhead.`;
+}
+
+export type LedgerChannel = 'jobs' | 'sessions' | 'smoke';
 export type LedgerChange<C extends LedgerChannel = 'jobs'> = C extends 'sessions'
   ? { cursor: string; at: number; channel: 'sessions'; session: LedgerSession }
+  : C extends 'smoke' ? { cursor: string; at: number; channel: 'smoke'; smoke: SmokeResult }
   : { cursor: string; at: number; channel?: 'jobs'; job: LedgerJob };
 export interface LedgerWatchPage<C extends LedgerChannel = 'jobs'> { changes: LedgerChange<C>[]; cursor: string; more: boolean }
 export interface LedgerWatchEvent<C extends LedgerChannel = 'jobs'> { event: 'ledger_change'; change: LedgerChange<C> }

@@ -93,10 +93,10 @@ export const codexExec: Adapter = {
     return { command, args, cwd: request.cwd, env: {}, files, stdin: tierNote(request.tools, ctx.prompt), doneMarker: 'turn.completed' };
   },
   extract(input: ExtractInput): Extraction {
-    const usage = codexUsage(input.stdout);
+    const metrics = codexMetrics(input.stdout);
     const sessionId = codexThreadId(input.stdout) ?? codexThreadFromFile(input.stdoutPath);
     const answer = readTextIfExists(join(input.jobDir, 'last-message.txt'))?.trim() || null;
-    const base = { answer, usage, ...(sessionId ? { sessionId } : {}) };
+    const base = { answer, ...metrics, ...(sessionId ? { sessionId } : {}) };
     if (input.exitCode !== null && input.exitCode !== 0) return { ...base, ...(sessionId ? codexFailure(sessionId) : {}) };
     // Codex reports a broken tool host as ordinary tool output, then answers politely and exits 0.
     if (/failed to spawn code-mode host/.test(input.stdout + input.stderr)) {
@@ -175,19 +175,26 @@ function codexThreadId(stdout: string): string | null {
   return null;
 }
 
-function codexUsage(stdout: string): UsageReport | null {
-  let total: UsageReport | null = null;
+function codexMetrics(stdout: string): Pick<Extraction, 'usage' | 'toolCalls' | 'outputTokensReported'> {
+  let total: UsageReport | null = null, outputTokensReported = true;
+  const toolCalls: string[] = [], seen = new Set<string>();
   for (const line of stdout.split(String.fromCharCode(10))) {
-    if (!line.includes('turn.completed')) continue;
-    let e: { type?: string; usage?: TurnUsage };
+    let e: { type?: string; usage?: TurnUsage; item?: { id?: string; type?: string; tool?: string } };
     try { e = JSON.parse(line) as typeof e; } catch { continue; }
-    if (e.type !== 'turn.completed' || !e.usage) continue;
+    const item = e?.item;
+    if ((e?.type === 'item.started' || e?.type === 'item.completed') && typeof item?.id === 'string' && item.type &&
+      ['command_execution', 'file_change', 'mcp_tool_call', 'dynamic_tool_call', 'web_search', 'collab_tool_call'].includes(item.type) && !seen.has(item.id)) {
+      seen.add(item.id);
+      toolCalls.push(typeof item.tool === 'string' ? item.tool : item.type);
+    }
+    if (e?.type !== 'turn.completed' || !e.usage) continue;
     const u = e.usage;
+    outputTokensReported &&= typeof u.output_tokens === 'number';
     total ??= { inputTokens: 0, outputTokens: 0, source: 'reported' };
     total.inputTokens += u.input_tokens ?? 0; total.outputTokens += u.output_tokens ?? 0;
     if (u.cached_input_tokens !== undefined) total.cachedReadTokens = (total.cachedReadTokens ?? 0) + u.cached_input_tokens;
     if (u.cache_write_input_tokens) total.cachedWriteTokens = (total.cachedWriteTokens ?? 0) + u.cache_write_input_tokens;
     if (u.reasoning_output_tokens !== undefined) { total.reasoningTokens = (total.reasoningTokens ?? 0) + u.reasoning_output_tokens; total.reasoningInOutput = true; }
   }
-  return total;
+  return { usage: total, ...(toolCalls.length ? { toolCalls } : {}), ...(!outputTokensReported ? { outputTokensReported } : {}) };
 }
