@@ -8,7 +8,7 @@ import { Store } from '../src/store.js';
 import { JobLedger, LEDGER_DELETE_JOB_CHANGES_SQL, LEDGER_LAST_JOB_CHANGE_SQL, MemoryAlertSink } from '../src/job-ledger.js';
 import { JobPoller } from '../src/job-poller.js';
 import { inferStamp, pipePeer, readPipePeer, readProcess } from '../src/job-stamp.js';
-import { fillJobSummary, LocalJobSummarizer } from '../src/job-summary.js';
+import { fillJobName, fillJobSummary, LocalJobSummarizer } from '../src/job-summary.js';
 import { cogitatorHeaders } from '../src/adapters/api.js';
 import { stampFromHeaders } from '@augur/dispatch-protocol';
 import { makeEnv, request, ROUTES, submitOk, terminal } from './harness.js';
@@ -32,7 +32,7 @@ function job(localId = '1', over: Partial<LedgerJob> = {}): LedgerJob {
   return { id: `eru:${localId}`, node: 'eru', localId, kind: 'llm-request', state: 'running', stamp: { sessionId: 'session-1', sessionTitle: 'Review', origin: 'cli' }, attribution: { session: 'stamped', origin: 'stamped', process: 'unknown', host: 'unknown' }, summary: 'Review notes', summarySource: 'caller', route: 'local', model: 'summarize', activity: 'summarize', createdAt: 1, startedAt: 2, endedAt: null, durationMs: null, updatedAt: 2, lastActivityAt: 2, parentId: null, retryOf: null, retriedAs: null, usage: null, exitReason: null, compacted: false, ...over };
 }
 const page = (jobs: LedgerJob[], since = 0, more = false): NodeJobPage => ({ version: 1, node: 'eru', events: jobs.map((job, i) => ({ seq: String(since + i + 1), at: 10, job })), next: String(since + jobs.length), more });
-const meta = (): LedgerMetadata => ({ stamp: {}, attribution: { session: 'unknown', origin: 'unknown', process: 'unknown', host: 'unknown' }, summary: '', summarySource: 'none', model: null, compacted: false });
+const meta = (): LedgerMetadata => ({ stamp: {}, attribution: { session: 'unknown', origin: 'unknown', process: 'unknown', host: 'unknown' }, summary: '', summarySource: 'none', name: '', nameSource: 'none', model: null, compacted: false });
 function insert(store: Store, id = 'local') {
   store.insert({ id, route: 'route', adapter: 'exec', activity: 'research', dataTier: 'public', tools: 'none', output: 'text_only', cwd: '/work', createdAt: 1, rootJobId: id, parentJobId: null, depth: 0, caller: { kind: 'cli' }, named: false, expectFile: null, timeoutS: null, harnessVersion: null, workspace: null });
 }
@@ -87,9 +87,13 @@ describe('the durable ledger', () => {
     const { dir, store, ledger } = fixture();
     ledger.ingest('eru', page([job()])); insert(store);
     ledger.setLocalMetadata('local', { ...meta(), stamp: { sessionId: 'local-session', sessionTitle: 'Local' } });
+    store.db.exec("update jobs set ledger=json_remove(ledger,'$.name','$.nameSource'); update ledger_remote set body=json_remove(body,'$.name','$.nameSource'); update ledger_changes set body=json_remove(body,'$.name','$.nameSource') where channel='jobs'");
     store.db.exec("delete from ledger_changes where channel='sessions'; delete from ledger_sessions; drop index ledger_changes_channel; alter table ledger_changes drop column channel");
     store.close();
     const reopened = new Store(dir); cleanup.push(() => reopened.close());
+    expect(reopened.get('local')?.ledger).toMatchObject({ name: '', nameSource: 'none' });
+    expect(reopened.ledger.get('eru:1')?.job).toMatchObject({ name: '', nameSource: 'none' });
+    expect(reopened.ledger.changes().changes[0]?.job).toMatchObject({ name: '', nameSource: 'none' });
     expect(reopened.ledger.sessions().map(row => row.sessionId)).toEqual(['local-session', 'session-1']);
     expect(reopened.ledger.changes().changes.every(change => change.channel === 'jobs')).toBe(true);
     expect(reopened.ledger.changes('0', 100, 'sessions').changes).toHaveLength(2);
@@ -287,12 +291,12 @@ describe('the durable ledger', () => {
   });
   it('compacts local execution detail and retains one summary event and its chain links', () => {
     const { store, ledger } = fixture(); insert(store); insert(store, 'retry');
-    ledger.setLocalMetadata('local', { ...meta(), stamp: { pid: 5, sessionId: 'session', sessionTitle: 'Title', host: 'host' }, summary: 'Read notes', summarySource: 'caller' });
+    ledger.setLocalMetadata('local', { ...meta(), stamp: { pid: 5, sessionId: 'session', sessionTitle: 'Title', host: 'host' }, summary: 'Read notes', summarySource: 'caller', name: 'Review notes', nameSource: 'local-model' });
     store.transition('local', 'running', { startedAt: 2 }, 2); store.transition('local', 'failed', { endedAt: 12, reason: 'detail' }, 12); store.linkRetry('local', 'retry');
     expect(ledger.compact(90)).toBe(1);
-    expect(store.get('local')).toMatchObject({ cwd: '', reason: null, ledger: { compacted: true, summary: 'Read notes' } });
+    expect(store.get('local')).toMatchObject({ cwd: '', reason: null, ledger: { compacted: true, summary: 'Read notes', name: 'Review notes', nameSource: 'local-model' } });
     expect(store.events('local')).toEqual([]);
-    expect(ledger.get(`${ledger.node}:local`)).toMatchObject({ job: { stamp: { sessionId: 'session', sessionTitle: 'Title' } }, retries: [{ localId: 'retry' }] });
+    expect(ledger.get(`${ledger.node}:local`)).toMatchObject({ job: { stamp: { sessionId: 'session', sessionTitle: 'Title' }, name: 'Review notes' }, retries: [{ localId: 'retry' }] });
     expect(ledger.changes().changes.filter(change => change.job.localId === 'local')).toHaveLength(1);
   });
   it('keeps node progress transient and leaves jobs running when a sink rejects delivery', async () => {
@@ -510,12 +514,13 @@ describe('stamp inference and summary filling', () => {
     const env = makeEnv({ maxConcurrent: 0 }); cleanup.push(() => env.dispose());
     vi.useFakeTimers();
     const summarize = vi.fn(() => new Promise<string>(() => {}));
+    const name = vi.fn(async () => '');
     const sup = new Supervisor({
       store: env.store, config: env.config, dir: env.dir, home: env.home, adapters: enabledAdapters(['exec']),
       routes: () => ROUTES, policy: () => JSON.parse(readFileSync(join(env.home, 'policy.json'), 'utf8')) as PolicyFile,
-      usage: () => null, summarizer: { summarize }, scopes: () => false,
+      usage: () => null, summarizer: { summarize, name }, scopes: () => false,
     });
-    const stamp = { sessionId: 'session', summary: 'Read notes', origin: 'cli' as const };
+    const stamp = { sessionId: 'session', summary: 'Read notes', name: 'Review notes', origin: 'cli' as const };
     const req = { ...request({ text: 'private' }, env.root), stamp };
     expect(stampFromHeaders(cogitatorHeaders(req))).toEqual(stamp);
     const result = sup.submit({ ...req, route: 'raw', stamp: { sessionId: 'session' } });
@@ -524,6 +529,39 @@ describe('stamp inference and summary filling', () => {
     await vi.advanceTimersByTimeAsync(750);
     expect(summarize).toHaveBeenCalledTimes(1);
     expect(env.store.get((result as { id: string }).id)?.ledger?.summarySource).toBe('none');
+  });
+
+  it('patches a late name, preserves a caller name, and leaves failed requests unnamed', async () => {
+    const env = makeEnv({ maxConcurrent: 0 }); cleanup.push(() => env.dispose());
+    vi.useFakeTimers();
+    const name = vi.fn(async () => {
+      await new Promise(resolve => setTimeout(resolve, 1000));
+      return '"Check release notes."';
+    });
+    const sup = new Supervisor({
+      store: env.store, config: env.config, dir: env.dir, home: env.home, adapters: enabledAdapters(['exec']),
+      routes: () => ROUTES, policy: () => JSON.parse(readFileSync(join(env.home, 'policy.json'), 'utf8')) as PolicyFile,
+      usage: () => null, summarizer: { summarize: async () => '', name }, scopes: () => false,
+    });
+    const req = { ...request({ text: 'private' }, env.root), route: 'raw', stamp: { summary: 'Read notes' } };
+    const late = sup.submit(req), caller = sup.submit({ ...req, stamp: { ...req.stamp, name: 'Review notes' } });
+    if ('rejected' in late || 'rejected' in caller) throw new Error('Job submission failed.');
+    const cursor = env.store.ledger.globalCursor();
+    expect(env.store.get(late.id)?.ledger).toMatchObject({ name: '', nameSource: 'none' });
+    expect(env.store.get(caller.id)?.ledger).toMatchObject({ name: 'Review notes', nameSource: 'caller' });
+    await vi.advanceTimersByTimeAsync(750);
+    expect(env.store.get(late.id)?.ledger?.name).toBe('');
+    await vi.advanceTimersByTimeAsync(250);
+    expect(name).toHaveBeenCalledTimes(1);
+    expect(env.store.get(late.id)?.ledger).toMatchObject({ summary: 'Read notes', name: 'Check release notes', nameSource: 'local-model' });
+    expect(env.store.ledger.changes(cursor).changes).toMatchObject([{ job: { localId: late.id, name: 'Check release notes' } }]);
+    expect(env.store.ledger.list().cards?.jobs).toContainEqual(expect.objectContaining({ name: 'Check release notes' }));
+    name.mockRejectedValueOnce(new Error('Unavailable'));
+    const failed = sup.submit(req);
+    if ('rejected' in failed) throw new Error('Job submission failed.');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(env.store.get(failed.id)?.ledger).toMatchObject({ name: '', nameSource: 'none' });
+    expect(name).toHaveBeenCalledTimes(2);
   });
   it.skipIf(process.platform !== 'win32')('reads the Windows named-pipe peer pid through the native job host', async () => {
     const pipe = `\\\\.\\pipe\\augur-peer-${process.pid}-${Date.now()}`;
@@ -571,5 +609,27 @@ describe('stamp inference and summary filling', () => {
     expect(options).toMatchObject({ redirect: 'error', headers: { 'X-Cogitator-Via': 'augur-summary' } });
     expect(JSON.parse(options.body as string).model).toBe('summarize');
     expect(() => new LocalJobSummarizer('http://remote')).toThrow(/loopback/);
+  });
+
+  it('requests a local title with a separate timeout and leaves compacted rows alone', async () => {
+    const request = vi.fn(async (_url: string | URL | Request, _init?: RequestInit) => new Response(JSON.stringify({ choices: [{ message: { content: '"Review\nnotes."' } }] })));
+    const summarizer = new LocalJobSummarizer('http://[::1]:8470', request);
+    expect(await summarizer.name('private', new AbortController().signal)).toBe('Review notes');
+    const [url, options] = request.mock.calls[0]!;
+    expect(url).toBe('http://[::1]:8470/v1/chat/completions');
+    expect(options).toMatchObject({ redirect: 'error', headers: { 'X-Cogitator-Via': 'augur-summary', 'X-Augur-Name': 'Write%20job%20metadata' } });
+    expect(JSON.parse(options!.body as string)).toMatchObject({ model: 'summarize', messages: [{ role: 'system', content: expect.stringMatching(/plain ASCII title of at most 10 words.*verb phrase.*Omit names, quotations, credentials, and task data/) }, { role: 'user', content: 'private' }] });
+    expect(() => new LocalJobSummarizer('http://remote', request)).toThrow(/loopback/);
+    vi.useFakeTimers();
+    request.mockImplementationOnce(() => new Promise(() => {}));
+    const patch = vi.fn();
+    const pending = fillJobName('private', summarizer, meta, patch);
+    await vi.advanceTimersByTimeAsync(14_999);
+    const signal = request.mock.calls[1]?.[1]?.signal;
+    expect(signal?.aborted).toBe(false);
+    await vi.advanceTimersByTimeAsync(1); await pending;
+    expect(signal?.aborted).toBe(true);
+    await fillJobName('private', summarizer, () => ({ ...meta(), compacted: true }), patch);
+    expect(patch).not.toHaveBeenCalled();
   });
 });

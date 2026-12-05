@@ -10,7 +10,7 @@ export type ModUsage = { inputTokens: number; outputTokens: number; costUsd?: nu
 export type ModJob = {
   id: string; route: string; activity: string; state: string; startedAt: number | null; lastActivityAt: number; activityLine: string; stalled: boolean
   createdAt?: number; endedAt?: number; exitCode?: number; reason?: string; dataTier?: string; tools?: string; depth?: number; parentJobId?: string; cwd?: string
-  named?: boolean; model?: string; summary?: string; origin?: ModOrigin; usage?: ModUsage
+  named?: boolean; model?: string; summary?: string; name?: string; origin?: ModOrigin; usage?: ModUsage
 }
 
 export type ModJobsSnapshot = { live: ModJob[]; recent: ModJob[]; cursor?: string; sessions?: { sessionId: string; title: string | null; firstSeenAt: number; lastActiveAt: number }[] }

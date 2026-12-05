@@ -32,9 +32,10 @@ describe('the ledger Jobs page', () => {
   });
 
   it('shows metadata, live activity, attribution, usage, and chain links without reading result or log fields', () => {
-    const j = Object.assign(job({ activityLine: 'Reading <files>', state: 'stalled', compacted: true, parentId: 'node:parent', usage: { inputTokens: 2, outputTokens: 3, costUsd: 0.1, source: 'reported', cachedReadTokens: 1 } }), { prompt: 'PRIVATE_PROMPT', answer: 'PRIVATE_ANSWER', stdout: 'PRIVATE_LOG' });
+    const j = Object.assign(job({ name: 'Review <files>', nameSource: 'caller', activityLine: 'Reading <files>', state: 'stalled', compacted: true, parentId: 'node:parent', usage: { inputTokens: 2, outputTokens: 3, costUsd: 0.1, source: 'reported', cachedReadTokens: 1 } }), { prompt: 'PRIVATE_PROMPT', answer: 'PRIVATE_ANSWER', stdout: 'PRIVATE_LOG' });
     const m = model([j]); m.ledger.selected = j.id; m.ledger.detail = { job: j, parent: job({ id: 'node:parent' }), children: [job({ id: 'node:child' })], retries: [job({ id: 'node:retry' })] };
     const html = renderJobs(m);
+    expect(html).toContain('<h2>Review &lt;files&gt;</h2>');
     for (const text of ['Reading &lt;files&gt;', 'Stalled', 'Compacted', 'Session attribution', 'Process attribution', 'Input tokens', 'Cost (USD)', 'cachedReadTokens', 'data-job="node:child"', 'data-job="node:retry"', 'data-ledger-elapsed="node:1"']) expect(html).toContain(text);
     expect(html).not.toContain('PRIVATE_'); expect(html).not.toContain('job-cancel');
   });
@@ -53,12 +54,15 @@ describe('the ledger Jobs page', () => {
     expect(html).toContain('data-job-alert="stallMinutes"'); expect(html).toContain('ledger-alerts.token'); expect(html).toContain('<option value="cresset" selected>cresset</option>');
   });
 
-  it('renders labeled cards, origin filtering, and a collapsed closed section', () => {
+  it.each(['', 'Review files'])('renders the name "%s", origin filtering, and a collapsed closed section', name => {
     const m = model([job({ activityLine: 'Reading <files>', usage: { inputTokens: 2, outputTokens: 3, source: 'reported' } })]);
     m.ledger.setScope('all'); m.ledger.jobs = [job()];
-    m.ledger.cards = ledgerJobsSnapshot([job({ activityLine: 'Reading <files>', usage: { inputTokens: 2, outputTokens: 3, source: 'reported' } }), job({ id: 'failed', state: 'failed', failureReason: 'Permission denied', endedAt: 4000 })], Date.now());
+    const nameFields = { name, nameSource: name ? 'caller' as const : 'none' as const };
+    m.ledger.cards = ledgerJobsSnapshot([job({ ...nameFields, activityLine: 'Reading <files>', usage: { inputTokens: 2, outputTokens: 3, source: 'reported' } }), job({ ...nameFields, id: 'failed', state: 'failed', failureReason: 'Permission denied', endedAt: 4000 })], Date.now());
     const html = renderJobs(m);
-    for (const label of ['ORIGIN:', 'JOB:', 'TIMING:', 'ACTIVITY:', 'RESULT:', 'USAGE:']) expect(html).toContain(label);
+    for (const label of ['NAME:', 'ORIGIN:', 'JOB:', 'TIMING:', 'ACTIVITY:', 'RESULT:', 'USAGE:']) expect(html).toContain(label);
+    const firstLine = `<span class="jmain"><span class="job-card-line job-card-name"><b>NAME:</b> ${name ? `<span>${name}` : '<span class="jsub">not named yet'}</span></span><span class="job-card-line job-card-origin">`;
+    expect(html.split(firstLine)).toHaveLength(3);
     expect(html).toContain('Notes'); expect(html).toContain('Reading &lt;files&gt;');
     expect(html).toContain('All sessions'); expect(html).toContain('data-ledger-filter="origin"');
     expect(html).toContain('aria-expanded="false"'); expect(html).toContain('id="jobs-closed" hidden');

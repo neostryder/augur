@@ -23,11 +23,12 @@ export function renderJobs(page: LedgerPage, counts: Record<LedgerState, number>
   const date = (at: number | null) => at === null ? '-' : ledgerDate(at).slice(0, 19) + 'Z';
   const lines = page.jobs.flatMap(j => {
     const who = j.stamp.sessionTitle || j.stamp.originLabel || j.stamp.origin || '-';
+    const name = j.name || j.summary || '-';
     const activity = !ledgerTerminal(j.state) ? j.activityLine ?? '' : '';
     if (!full) return [
       clip(`${j.state.toUpperCase()}  ${j.kind}  ${j.node}`, columns),
       clip(`  ${j.id}`, columns),
-      clip(`  ${clip(who, Math.min(16, Math.floor(columns / 3)))}  ${j.summary || '-'}`, columns),
+      clip(`  ${clip(who, Math.min(16, Math.floor(columns / 3)))}  ${name}`, columns),
       clip(`  Started ${ledgerDate(j.startedAt)}`, columns),
       clip(`  Time ${ledgerDuration(j, now)}`, columns),
       clip(`  Ended ${ledgerDate(j.endedAt)}`, columns),
@@ -35,10 +36,10 @@ export function renderJobs(page: LedgerPage, counts: Record<LedgerState, number>
       ...(j.replayOf ? [clip(`  replay of ${j.replayOf}`, columns)] : []),
       ...(activity ? [clip(`  ${activity}`, columns)] : []),
     ];
-    const fields = [j.state.toUpperCase(), j.kind, j.node, who, j.summary || '-', date(j.startedAt), ledgerDuration(j, now), date(j.endedAt), j.route || j.model || '-', activity];
+    const fields = [j.state.toUpperCase(), j.kind, j.node, who, name, date(j.startedAt), ledgerDuration(j, now), date(j.endedAt), j.route || j.model || '-', activity];
     return [row(fields), clip(`  ${j.id}${j.replayOf ? `  replay of ${j.replayOf}` : ''}`, columns)];
   });
-  const header = full ? row(['STATE', 'KIND', 'NODE', 'SESSION/ORIGIN', 'SUMMARY', 'STARTED', 'TIME', 'ENDED', 'ROUTE/MODEL', 'ACTIVITY']) : 'Jobs';
+  const header = full ? row(['STATE', 'KIND', 'NODE', 'SESSION/ORIGIN', 'NAME/SUMMARY', 'STARTED', 'TIME', 'ENDED', 'ROUTE/MODEL', 'ACTIVITY']) : 'Jobs';
   const total = Object.values(counts).reduce((a, b) => a + b, 0);
   return [clip(header, columns), ...(lines.length ? lines : ['No jobs.']), ...wrap(`${page.jobs.length} shown, ${total} matching. ${LEDGER_STATES.map(s => `${s}: ${counts[s]}`).join(', ')}`, columns), ...(page.next ? ['Next page:', ...Array.from({ length: Math.ceil((`--page ${page.next}`).length / columns) }, (_, i) => (`--page ${page.next}`).slice(i * columns, (i + 1) * columns))] : [])].join('\n');
 }

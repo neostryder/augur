@@ -269,7 +269,7 @@ export class DispatchPage implements Page {
           sub: jobs.jobs?.find(job => job.id === card.id)?.compacted ? T.compacted : undefined,
           chips: [[card.state.replace(/_/g, ' '), card.tone === 'bad' ? theme.crit : card.tone === 'warn' ? theme.warn : card.tone === 'ok' ? theme.good : card.tone === 'idle' ? theme.muted : theme.accent]],
           enter: () => this.openJob(ctx, card.id), enterLabel: DISPATCH_TUI_TEXT.open });
-        for (const line of card.lines) rows.push({ kind: 'note', text: `${line.label} ${line.text}`, style: line.kind === 'origin' ? 'bold' : card.stalled && line.kind === 'timing' ? 'warn' : 'muted' });
+        for (const line of card.lines) rows.push({ kind: 'note', text: `${line.label} ${line.text}`, wrap: line.kind !== 'name', style: line.kind === 'origin' || (line.kind === 'name' && !line.muted) ? 'bold' : card.stalled && line.kind === 'timing' ? 'warn' : 'muted' });
       }
     };
     addCards(cards.live);
@@ -297,7 +297,7 @@ export class DispatchPage implements Page {
     if (this.jobs.detailError) rows.push({ kind: 'note', text: this.jobs.detailError, style: 'crit' });
     if (!detail) { rows.push({ kind: 'note', text: LEDGER_TEXT.loading }); return rows; }
     const job = detail.job;
-    rows.push({ kind: 'heading', text: job.summary || job.id });
+    rows.push({ kind: 'heading', text: job.name || job.summary || job.id });
     if (job.kind === 'augur-job' && !ledgerTerminal(job.state)) rows.push({ kind: 'action', id: 'job-cancel', label: '', button: DISPATCH_TUI_TEXT.cancel, run: () => this.cancelJob(ctx, job.localId) });
     for (const [label, value] of ledgerFacts(job, ctx.now)) rows.push({ kind: 'note', text: label + ': ' + value });
     for (const [label, value] of Object.entries(job.usage ?? {})) rows.push({ kind: 'note', text: label + ': ' + value });

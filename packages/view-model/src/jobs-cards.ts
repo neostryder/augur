@@ -2,7 +2,8 @@ import { ledgerJobRow, ledgerTerminal, type LedgerJob, type JobsLiveRow, type Jo
 
 export const JOBS_CARD_TEXT = {
   title: 'Augur live jobs', description: 'Open the Augur live jobs pane', opened: 'The live jobs pane is open.', waiting: 'Waiting for a place to show the pane.',
-  labels: { origin: 'ORIGIN:', job: 'JOB:', timing: 'TIMING:', activity: 'ACTIVITY:', result: 'RESULT:', usage: 'USAGE:' },
+  labels: { name: 'NAME:', origin: 'ORIGIN:', job: 'JOB:', timing: 'TIMING:', activity: 'ACTIVITY:', result: 'RESULT:', usage: 'USAGE:' },
+  notNamed: 'not named yet',
   scopeSession: 'This session', scopeAll: 'All sessions', scope: 'Job scope',
   empty: 'No jobs are running.', emptyScope: 'No jobs from this session are running.', noClosed: 'No closed jobs yet.',
   closed: 'closed', closedSection: 'Closed', closedHeading: 'CLOSED', session: 'session', noSession: 'no session', unknownOrigin: 'unknown origin', thisSession: 'this session',
@@ -15,7 +16,7 @@ export const JOBS_CARD_TEXT = {
 
 export type JobCardTone = 'run' | 'ok' | 'warn' | 'bad' | 'idle';
 export type JobCardLineKind = keyof typeof JOBS_CARD_TEXT.labels;
-export interface JobCardLine { kind: JobCardLineKind; label: string; text: string }
+export interface JobCardLine { kind: JobCardLineKind; label: string; text: string; muted?: boolean }
 export interface JobCard {
   id: string;
   state: string;
@@ -54,6 +55,7 @@ export function jobCard(job: JobsLiveRow, now: number, closed = false, mine = ''
   const kind = o?.kind ? o.label && o.label !== o.kind ? `${o.kind} / ${o.label}` : o.kind : o?.label || T.unknownOrigin;
   const duration = span((closed ? job.endedAt ?? job.lastActivityAt : now) - (job.startedAt ?? job.createdAt ?? job.lastActivityAt));
   const lines = [
+    { ...line('name', job.name || T.notNamed), muted: !job.name },
     line('origin', join([name, mine && o?.sessionId === mine && T.thisSession, kind !== name && kind, o?.intent,
       o?.host && `${T.host} ${o.host}`, o?.pid != null && `${T.pid} ${o.pid}`, job.cwd])),
     line('job', join([job.id, job.route + (job.model ? ` (${job.model})` : ''), job.activity,

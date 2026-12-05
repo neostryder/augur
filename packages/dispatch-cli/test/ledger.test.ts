@@ -24,6 +24,11 @@ describe('ledger table', () => {
     expect(text).toContain('Started -'); expect(text).toContain('2s'); expect(text).not.toContain('Reading files');
     expect(renderJobs({ jobs: [], next: null }, counts)).toContain('No jobs.');
   });
+  it.each([40, 160])('prefers the name to the summary at %i columns', width => {
+    const text = renderJobs({ jobs: [{ ...job, name: 'Review drafts', nameSource: 'caller' }], next: null }, counts, width);
+    expect(text).toContain('Review drafts');
+    expect(text).not.toContain(job.summary);
+  });
   it('strips terminal controls from caller metadata', () => {
     expect(renderJobs({ jobs: [{ ...job, summary: '\x1b[2J\ntext' }], next: null }, counts, 80)).not.toContain('\x1b');
   });

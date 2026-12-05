@@ -526,26 +526,30 @@ describe('replay and prompt storage', () => {
   });
 
   it('shows the replay link in job metadata and lists', async () => {
-    const job = ledgerJob({ replayOf: 'node:original' });
+    const job = ledgerJob({ replayOf: 'node:original', name: 'Review notes', nameSource: 'caller' });
     const tools = createTools(deps({ ledger_get: { job, parent: null, children: [], retries: [] }, ledger_list: { jobs: [job], next: null } }));
     const result = await tools.job({ id: 'new' });
     expect(result.text).toContain('replay of node:original');
     expect(result.data?.job).toMatchObject({ replayOf: 'node:original' });
-    expect((await tools.jobs({})).text).toContain('replay of node:original');
+    expect(result.text).toContain('NAME: Review notes');
+    expect((await tools.jobs({})).text).toContain('Review notes  replay of node:original');
   });
 
-  it('calls replay and validates prompt storage through an MCP client', async () => {
+  it('calls replay and validates prompt storage and job names through an MCP client', async () => {
     const calls: Calls[] = [], [a, b] = InMemoryTransport.createLinkedPair();
-    const server = buildServer(createTools(deps({ replay: { id: 'new', warnings: [] }, submit: { id: 'kept', warnings: [] } }, calls)), 'test');
+    const server = buildServer(createTools({ ...deps({ replay: { id: 'new', warnings: [] }, submit: { id: 'kept', warnings: [] } }, calls), stamp: { name: 'Read drafts' } }), 'test');
     const client = new Client({ name: 'test', version: '1' });
     await Promise.all([server.connect(a), client.connect(b)]);
     try {
       expect((await client.callTool({ name: 'augur_replay', arguments: { job: 'original', route: 'raw' } })).structuredContent).toEqual({ id: 'new', warnings: [] });
       const args = { route: 'raw', prompt: 'hello', activity: 'write_code', data_tier: 'internal', wait_s: 0 };
-      await client.callTool({ name: 'augur_run', arguments: { ...args, persistPrompt: true } });
-      expect(calls.at(-1)?.params).toMatchObject({ persistPrompt: true });
+      await client.callTool({ name: 'augur_run', arguments: { ...args, persistPrompt: true, name: '"Review\nnotes."' } });
+      expect(calls.at(-1)?.params).toMatchObject({ persistPrompt: true, stamp: { name: 'Review notes' } });
+      await client.callTool({ name: 'augur_run', arguments: args });
+      expect(calls.at(-1)?.params).toMatchObject({ stamp: { name: 'Read drafts' } });
       const count = calls.length;
       expect((await client.callTool({ name: 'augur_run', arguments: { ...args, persistPrompt: 'true' } })).isError).toBe(true);
+      expect((await client.callTool({ name: 'augur_run', arguments: { ...args, name: 42 } })).isError).toBe(true);
       expect(calls).toHaveLength(count);
     } finally { await client.close(); }
   });

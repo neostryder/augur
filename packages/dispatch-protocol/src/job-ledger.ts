@@ -18,6 +18,7 @@ export interface Stamp {
   parentPid?: number;
   host?: string;
   summary?: string;
+  name?: string;
 }
 export interface LedgerAttribution {
   session: Attribution;
@@ -30,6 +31,8 @@ export interface LedgerMetadata {
   attribution: LedgerAttribution;
   summary: string;
   summarySource: 'caller' | 'local-model' | 'none';
+  name: string;
+  nameSource: 'caller' | 'local-model' | 'none';
   model: string | null;
   compacted: boolean;
 }
@@ -45,6 +48,8 @@ export interface LedgerJob {
   attribution: LedgerAttribution;
   summary: string;
   summarySource: 'caller' | 'local-model' | 'none';
+  name?: string;
+  nameSource?: LedgerMetadata['nameSource'];
   route: string | null;
   model: string | null;
   activity: string;
@@ -90,7 +95,7 @@ export interface LedgerQuery {
 export interface JobsLiveRow {
   id: string; route: string; activity: string; state: string; startedAt: number | null; lastActivityAt: number; activityLine: string; stalled: boolean;
   createdAt?: number; endedAt?: number | null; exitCode?: number | null; reason?: string | null; dataTier?: string; tools?: string; depth?: number;
-  parentJobId?: string | null; cwd?: string; named?: boolean; model?: string | null; summary?: string | null;
+  parentJobId?: string | null; cwd?: string; named?: boolean; model?: string | null; summary?: string | null; name?: string;
   origin?: { kind?: string; label?: string | null; sessionId?: string | null; sessionTitle?: string | null; host?: string | null; pid?: number | null; intent?: string | null };
   usage?: { inputTokens: number; outputTokens: number; costUsd?: number | null } | null;
 }
@@ -104,7 +109,7 @@ export function ledgerJobRow(job: LedgerJob): JobsLiveRow {
     id: job.id, route: job.route ?? job.model ?? job.localId, activity: job.activity,
     state: job.state, startedAt: job.startedAt, createdAt: job.createdAt, endedAt: job.endedAt,
     lastActivityAt: job.lastActivityAt ?? job.startedAt ?? job.createdAt, activityLine: job.activityLine ?? '', stalled: job.state === 'stalled',
-    summary: job.summary, model: job.model, reason: job.failureReason ?? job.exitReason, parentJobId: job.parentId,
+    summary: job.summary, name: job.name ?? '', model: job.model, reason: job.failureReason ?? job.exitReason, parentJobId: job.parentId,
     origin: { kind: job.stamp.origin, label: job.stamp.originLabel, sessionId: job.stamp.sessionId, sessionTitle: job.stamp.sessionTitle, host: job.stamp.host, pid: job.stamp.pid },
     usage: job.usage,
   };
@@ -166,10 +171,20 @@ export interface LedgerDeliveryState {
 export const STAMP_HEADERS: Readonly<Record<keyof Stamp, string>> = {
   sessionId: 'X-Augur-Session', sessionTitle: 'X-Augur-Session-Title', origin: 'X-Augur-Origin',
   originLabel: 'X-Augur-Origin-Label', pid: 'X-Augur-Pid', parentPid: 'X-Augur-Parent-Pid', host: 'X-Augur-Host', summary: 'X-Augur-Summary',
+  name: 'X-Augur-Name',
 };
 
 export const ledgerTerminal = (state: LedgerState): boolean => ['done', 'failed', 'canceled'].includes(state);
 export const summaryLine = (text: string): string => text.replace(/[^\x20-\x7e]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
+export function nameLine(text: string): string {
+  const trimTitle = (value: string): string => {
+    let title = value.trimStart().replace(/[. ]+$/, '');
+    while (/^(["']).*\1$/.test(title)) title = title.slice(1, -1).trimStart().replace(/[. ]+$/, '');
+    return title;
+  };
+  const title = trimTitle(text.replace(/[^\x20-\x7e]/g, ' ').replace(/ +/g, ' '));
+  return trimTitle(title.split(' ').slice(0, 10).join(' ').slice(0, 80));
+}
 export const failureLine = (text: string): string => text.replace(/[^\x20-\x7e]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300);
 export const validFailureCode = (v: unknown): v is string => typeof v === 'string' && /^[a-z][a-z0-9_]{0,63}$/.test(v);
 const object = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
@@ -203,6 +218,7 @@ export function validStamp(v: unknown): v is Stamp {
   for (const [k, value] of Object.entries(v)) {
     if (k === 'pid' || k === 'parentPid') { if (!Number.isSafeInteger(value) || Number(value) <= 0) return false; }
     else if (k === 'origin') { if (!ORIGIN_KINDS.includes(value as OriginKind)) return false; }
+    else if (k === 'name') { if (!line(value, 80) || value !== nameLine(value)) return false; }
     else if (!line(value, k === 'summary' ? 120 : 256)) return false;
   }
   return v.summary === undefined || v.summary === summaryLine(v.summary as string);
@@ -220,28 +236,32 @@ export function stampFromHeaders(headers: Record<string, string | undefined>): S
       const raw = lower[header.toLowerCase()];
       if (raw === undefined) return [];
       const value = decodeURIComponent(raw);
-      return [[key, key === 'pid' || key === 'parentPid' ? Number(value) : value]];
+      return [[key, key === 'pid' || key === 'parentPid' ? Number(value) : key === 'name' ? nameLine(value) : value]];
     }));
     return validStamp(stamp) ? stamp : null;
   } catch { return null; }
 }
 
-/** Only these four environment names are copied into metadata. */
+/** Environment keys outside the stamp are excluded from metadata. */
 export function stampFromEnv(env: Record<string, string | undefined>, origin: OriginKind): Stamp {
-  const wanted = { sessionId: env.AUGUR_SESSION, sessionTitle: env.AUGUR_SESSION_TITLE, origin: env.AUGUR_ORIGIN ?? origin, summary: env.AUGUR_SUMMARY };
+  const wanted = { sessionId: env.AUGUR_SESSION, sessionTitle: env.AUGUR_SESSION_TITLE, origin: env.AUGUR_ORIGIN ?? origin, summary: env.AUGUR_SUMMARY, name: env.AUGUR_NAME === undefined ? undefined : nameLine(env.AUGUR_NAME) };
   const stamp = Object.fromEntries(Object.entries(wanted).filter(([, v]) => v !== undefined));
   if (!validStamp(stamp)) throw new Error('The job stamp is invalid.');
   return stamp;
 }
 
 export function validLedgerJob(v: unknown): v is LedgerJob {
-  if (!object(v) || !keys(v, ['id', 'node', 'localId', 'kind', 'state', 'stamp', 'attribution', 'summary', 'summarySource', 'route', 'model', 'activity', 'createdAt', 'startedAt', 'endedAt', 'durationMs', 'updatedAt', 'lastActivityAt', 'activityLine', 'parentId', 'replayOf', 'retryOf', 'retriedAs', 'usage', 'exitReason', 'failureReason', 'failureCode', 'compacted'])) return false;
+  if (!object(v) || !keys(v, ['id', 'node', 'localId', 'kind', 'state', 'stamp', 'attribution', 'summary', 'summarySource', 'name', 'nameSource', 'route', 'model', 'activity', 'createdAt', 'startedAt', 'endedAt', 'durationMs', 'updatedAt', 'lastActivityAt', 'activityLine', 'parentId', 'replayOf', 'retryOf', 'retriedAs', 'usage', 'exitReason', 'failureReason', 'failureCode', 'compacted'])) return false;
   if (!validNode(v.node) || !line(v.localId, 128) || !/^[A-Za-z0-9._-]+$/.test(v.localId) || v.id !== `${v.node}:${v.localId}`) return false;
   if (!LEDGER_KINDS.includes(v.kind as LedgerKind) || !LEDGER_STATES.includes(v.state as LedgerState) || !validStamp(v.stamp)) return false;
   const a = v.attribution;
   if (!object(a) || !keys(a, ['session', 'origin', 'process', 'host']) || !['session', 'origin', 'process', 'host'].every(k => ['stamped', 'inferred', 'unknown'].includes(String(a[k])))) return false;
   if (!line(v.summary, 120) || v.summary !== summaryLine(v.summary) || !['caller', 'local-model', 'none'].includes(String(v.summarySource))) return false;
   if ((v.summarySource === 'none') !== (v.summary === '')) return false;
+  if ('name' in v || 'nameSource' in v) {
+    if (!line(v.name, 80) || v.name !== nameLine(v.name)) return false;
+    if (v.name === '' ? v.nameSource !== 'none' : v.nameSource !== 'caller' && v.nameSource !== 'local-model') return false;
+  }
   if (!['route', 'model', 'exitReason'].every(k => nullableLine(v[k])) || !line(v.activity, 120)) return false;
   if (v.failureReason !== undefined && (v.state !== 'failed' || !line(v.failureReason, 300) || v.failureReason !== failureLine(v.failureReason))) return false;
   if (v.failureCode !== undefined && (v.state !== 'failed' || !validFailureCode(v.failureCode))) return false;

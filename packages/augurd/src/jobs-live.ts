@@ -24,7 +24,7 @@ export function jobRow(job: JobRecord, titleOf: (sessionId: string | undefined) 
     reason: job.reason ? job.reason.slice(0, REASON_MAX) : null,
     dataTier: job.dataTier, tools: job.tools, depth: job.depth, parentJobId: job.parentJobId, cwd: job.cwd, named: job.named,
     model: job.ledger?.model ?? job.served?.model ?? null,
-    summary: job.ledger?.summary || null,
+    summary: job.ledger?.summary || null, name: job.ledger?.name ?? '',
     origin: {
       kind: stamp.origin ?? job.caller.kind, label: stamp.originLabel ?? job.caller.label ?? null,
       sessionId: sessionId ?? null, sessionTitle: stamp.sessionTitle ?? titleOf(sessionId) ?? null,

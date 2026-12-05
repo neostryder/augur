@@ -76,20 +76,21 @@ describe('the live jobs snapshot', () => {
     expect(Object.keys(feed).sort()).toEqual(['cursor', 'jobs', 'recent', 'sessions', 'stallMinutes', 'updatedAt']);
     expect(feed.jobs).toHaveLength(50);
     expect(feed.jobs.map((row: { id: string }) => row.id)).toEqual(Array.from({ length: 50 }, (_, i) => String(59 - i)));
-    expect(Object.keys(feed.jobs[0]).sort()).toEqual(['activity', 'activityLine', 'createdAt', 'cwd', 'dataTier', 'depth', 'endedAt', 'exitCode', 'id', 'lastActivityAt', 'model', 'named', 'origin',
+    expect(Object.keys(feed.jobs[0]).sort()).toEqual(['activity', 'activityLine', 'createdAt', 'cwd', 'dataTier', 'depth', 'endedAt', 'exitCode', 'id', 'lastActivityAt', 'model', 'name', 'named', 'origin',
       'parentJobId', 'reason', 'route', 'stalled', 'startedAt', 'state', 'summary', 'tools', 'usage']);
     expect(JSON.stringify(feed)).not.toContain('private');
   });
 
   it('names the origin from the stamp, then the caller, and looks the session title up by id', () => {
     const f = fixture();
-    const stamped = { ...job('b'), ledger: { stamp: { sessionId: 'other', sessionTitle: 'Stamped', origin: 'mcp', originLabel: 'augur-mcp', host: 'box', pid: 7 }, summary: 'Read notes', model: 'm1' } };
+    const stamped = { ...job('b'), ledger: { stamp: { sessionId: 'other', sessionTitle: 'Stamped', origin: 'mcp', originLabel: 'augur-mcp', host: 'box', pid: 7 }, summary: 'Read notes', name: 'Review notes', nameSource: 'caller', model: 'm1' } };
     f.set([job('a'), stamped as unknown as JobRecord]);
     f.writer.tick();
     const rows = Object.fromEntries(f.read().jobs.map((row: { id: string }) => [row.id, row]));
     expect(rows.a.origin).toEqual({ kind: 'cli', label: null, sessionId: 'sid', sessionTitle: 'Augur', host: null, pid: null, intent: 'automated' });
     expect(rows.b.origin).toEqual({ kind: 'mcp', label: 'augur-mcp', sessionId: 'other', sessionTitle: 'Stamped', host: 'box', pid: 7, intent: 'automated' });
-    expect(rows.b).toMatchObject({ summary: 'Read notes', model: 'm1' });
+    expect(rows.a.name).toBe('');
+    expect(rows.b).toMatchObject({ summary: 'Read notes', name: 'Review notes', model: 'm1' });
   });
 
   it('lists the finished jobs with their outcome and rewrites when the list changes', () => {

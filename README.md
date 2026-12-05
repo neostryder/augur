@@ -15,7 +15,7 @@ Augur shows how much of your AI plans and credits you have used, in one place: a
   </tr>
 </table>
 
-The service also keeps a [job ledger](docs/job-ledger.md) of caller sessions, job summaries, remote node events, and alert events, and it answers history queries over those records. The desktop app, the service-served PWA, and the terminal each have a Jobs page that switches between session and global views, filters jobs, shows metadata details, and reports node health. Job alerts go to the desktop, a JSONL outbox, and an optional webhook.
+The service also keeps a [job ledger](docs/job-ledger.md) of caller sessions, job summaries, remote node events, and alert events, and it answers history queries over those records. The desktop app, the service-served PWA, and the terminal each have a Jobs page that switches between session and global views, filters jobs, shows metadata details, and reports node health. Live and closed job cards start with a short name. You can set a name with `augur run --name`. Job alerts go to the desktop, a JSONL outbox, and an optional webhook.
 
 ## What it tracks
 
