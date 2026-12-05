@@ -4,6 +4,8 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ## [Unreleased]
 
+## [1.22.0] - 2026-12-05
+
 ### Added
 
 - [Visible] [UI] Live and closed job cards start with a short job name.
