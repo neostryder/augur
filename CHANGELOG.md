@@ -11,6 +11,7 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 ### Fixed
 
 - [Visible] [UI] The Update button in the top bar installs the update and restarts in one click again, with no Settings detour or confirmation prompt.
+- [Visible] [Platform] Laya resumes accepting requests after GPU activity settles even when other processes still hold video memory below the recovery threshold, and `/load` shows current readings during recovery.
 
 ## [1.22.0] - 2026-12-05
 
