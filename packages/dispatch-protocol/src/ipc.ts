@@ -15,7 +15,7 @@ import type { LedgerAlert, LedgerAlertSettings, LedgerDeliveryState, LedgerChain
 import type { ShareCommand, ShareResult } from './share.js';
 
 export const PROTOCOL_VERSION = 1;
-export const AUGUR_API_VERSION = '0.1.0';
+export const AUGUR_API_VERSION = '0.2.0';
 
 /**
  * A task is given either as its activity and data tier, or as a `task` description that the decision backend classifies. `fits` are per-model
