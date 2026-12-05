@@ -4,6 +4,8 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ## [Unreleased]
 
+## [1.23.0] - 2026-12-05
+
 ### Added
 
 - [Visible] [Platform] `augur code` and `augur_code` plan, implement, and review a coding request under one Jobs ledger entry.
