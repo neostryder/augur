@@ -22,7 +22,7 @@ import { pendingCount } from './views/rules';
 import type { ShareView } from './views/share';
 import { PROVIDER_FORM_TEXT, ROUTES_PATH, applyProvider, checkDraft, draftOf, emptyDraft, emptyProviderForm, parseRoutesText, planOfForm, writeRoute, type ProviderFormState, type SetupCurrent } from '@augur/view-model';
 import { LedgerModel, jobsCards, ledgerJobsSnapshot, ledgerDuration, type LedgerTransport } from '@augur/view-model';
-import { routeSecretName } from '@augur/dispatch-protocol';
+import { ledgerTerminal, routeSecretName } from '@augur/dispatch-protocol';
 import type { JobRecord, LedgerAlertSettings, LedgerDeliveryState, Methods, UsageSnapshot } from '@augur/dispatch-protocol';
 import { renderTrayIcon, trayPulseDelay, trayPulsePhase, trayTooltip } from './trayicon';
 import qrcode from 'qrcode-generator';
@@ -567,7 +567,7 @@ export class App {
       this.patchView(this.root, renderDashboard(this.dashboardModel()));
     } else if (this.view === 'jobs') {
       this.twoColumns = this.shell.kind === 'desktop';
-      this.root.innerHTML = renderJobs(this.jobs);
+      this.patchView(this.root, renderJobs({ ...this.jobs, cancelPending: this.cancellingJobs }));
     } else if (this.view === 'routes') {
       this.twoColumns = this.shell.kind === 'desktop';
       this.root.innerHTML = renderRoutes(this.routesPage);
@@ -608,6 +608,10 @@ export class App {
     if (focusId) {
       const el = document.getElementById(focusId) as HTMLInputElement | null;
       if (el && el !== document.activeElement) el.focus({ preventScroll: true });
+      else if (!el && this.view === 'jobs' && active?.closest('.ledger-page')) {
+        if (active.closest('.ledger-inspector') && this.jobs.ledger.selected) document.getElementById('job-detail-title')?.focus({ preventScroll: true });
+        else this.focusJobs('');
+      }
       else if (!el && nodeFocused) this.root.querySelector<HTMLElement>('#nv-activity')?.focus({ preventScroll: true });
       else if (!el && active?.closest('.attention')) (document.getElementById('shell-refresh') as HTMLButtonElement | null)?.focus({ preventScroll: true });
       if (el && caret !== null && el.type === 'search') el.setSelectionRange(caret, caretEnd ?? caret, caretDirection ?? undefined);
@@ -634,6 +638,7 @@ export class App {
         cursor = existing.nextSibling;
         if (existing.isEqualNode(fresh)) continue;
         if (existing instanceof Element && fresh instanceof Element) {
+          if (existing instanceof HTMLInputElement && fresh instanceof HTMLInputElement && existing.dataset.ledgerFilter && existing.defaultValue !== fresh.defaultValue) existing.value = fresh.value;
           for (const attr of [...existing.attributes]) {
             if (!fresh.hasAttribute(attr.name) && !(attr.name === 'open' && existing instanceof HTMLDetailsElement)) existing.removeAttribute(attr.name);
           }
@@ -1063,6 +1068,13 @@ export class App {
     });
     this.root.addEventListener('keydown', (e) => {
       const t = e.target as HTMLElement;
+      if ((e.key === 'ArrowUp' || e.key === 'ArrowDown') && t.matches('.ledger-row') && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey) {
+        e.preventDefault();
+        const rows = [...this.root.querySelectorAll<HTMLButtonElement>('.ledger-row:not([hidden] *)')];
+        const next = rows[rows.indexOf(t as HTMLButtonElement) + (e.key === 'ArrowUp' ? -1 : 1)];
+        if (next) { t.tabIndex = -1; next.tabIndex = 0; this.jobs.rowFocus = next.dataset.job; next.focus(); }
+      }
+      if (e.key === 'Enter' && t.matches('.ledger-row') && !e.repeat) { e.preventDefault(); t.click(); }
       if (e.altKey && (e.key === 'ArrowUp' || e.key === 'ArrowDown') && t.matches('.handle')) { e.preventDefault(); void this.moveCard(t.closest<HTMLElement>('.card')!, e.key === 'ArrowUp' ? -1 : 1); }
       if (e.key === 'Enter' && t.matches('input[type=password]')) {
         (t.parentElement?.querySelector('[data-secret-save]') as HTMLButtonElement | null)?.click();
@@ -1075,7 +1087,13 @@ export class App {
       if (e.key === 'Escape') {
         if (this.view === 'service' || this.view === 'balance' || this.view === 'local') { this.view = 'dashboard'; void this.render(); }
         else if (this.view === 'routes') { if (this.routesPage.add) this.closeAddProvider(); else if (this.routesPage.sel) this.closeRoute(); else this.view = 'dashboard'; void this.render(); }
-        else if (this.view === 'jobs') { if (this.jobs.ledger.selected) this.closeJob(); else { this.leaveJobs(); this.view = 'dashboard'; } void this.render(); }
+        else if (this.view === 'jobs') {
+          const filters = this.root.querySelector<HTMLDetailsElement>('#jobs-filters[open]');
+          if (this.jobs.cancelConfirm) this.keepJob();
+          else if (this.jobs.ledger.selected) void this.dismissJob();
+          else if (filters?.contains(document.activeElement)) { filters.open = false; document.getElementById('jobs-filter-toggle')?.focus(); }
+          else { this.leaveJobs(); this.view = 'dashboard'; void this.render(); }
+        }
         else if (this.view === 'rules') { if (this.rules.showHistory) this.rules.showHistory = false; else if (this.rules.sel) this.rules.sel = null; else this.view = 'dashboard'; void this.render(); }
         else if (this.view === 'setup' && !this.firstRun) { this.view = 'settings'; void this.render(); }
         else if (this.view === 'settings' && !this.firstRun) { this.view = 'dashboard'; void this.render(); } else void this.shell.hidePopup?.();
@@ -1178,20 +1196,52 @@ export class App {
   }
 
   private jobsSig = '';
+  private jobsListScroll = 0;
+  private jobsReturnRow = '';
+  private readonly cancellingJobs = new Set<string>();
   private drawJobs(): void {
     if (this.view !== 'jobs') return;
-    const stale = this.jobs.ledger.cards !== null && Date.now() - this.jobs.ledger.cards.updatedAt > 60000;
-    const sig = JSON.stringify([this.jobs.ledger.jobs, this.jobs.ledger.cards, stale, this.jobs.ledger.closedExpanded, this.jobs.ledger.nodes, this.jobs.ledger.counts, this.jobs.ledger.scope, this.jobs.ledger.filters, this.jobs.ledger.error, this.jobs.ledger.detail, this.jobs.ledger.detailError, this.jobs.ledger.selected, this.jobs.ledger.page, this.jobs.ledger.next, this.jobs.service, this.jobs.serviceNote, this.jobs.busy]);
+    const ledger = this.jobs.ledger;
+    for (const job of [...ledger.jobs ?? [], ...(ledger.detail ? [ledger.detail.job] : [])]) {
+      if (ledgerTerminal(job.state)) this.cancellingJobs.delete(job.id);
+    }
+    for (const job of ledger.cards?.recent ?? []) this.cancellingJobs.delete(job.id);
+    if (ledger.detail && ledgerTerminal(ledger.detail.job.state)) {
+      this.jobs.cancelConfirm = undefined;
+      if (this.jobs.inspectorNote === 'Cancel requested.') this.jobs.inspectorNote = '';
+    }
+    const stale = ledger.cards !== null && Date.now() - ledger.cards.updatedAt > 60000;
+    const sig = JSON.stringify([ledger.jobs, ledger.cards && [ledger.cards.jobs, ledger.cards.recent], stale, ledger.closedExpanded, ledger.nodes, ledger.counts, ledger.scope, ledger.filters, ledger.error, ledger.error ? ledger.countsUpdatedAt : ledger.countsUpdatedAt !== null, ledger.detail, ledger.detailError, ledger.selected, ledger.page, ledger.next, this.jobs.service, this.jobs.serviceNote, this.jobs.busy, [...this.cancellingJobs]]);
     if (sig !== this.jobsSig) { this.jobsSig = sig; void this.render(); }
   }
 
   private leaveJobs(): void {
     if (this.jobsTimer) { clearInterval(this.jobsTimer); this.jobsTimer = undefined; }
     if (this.jobsPollTimer) { clearInterval(this.jobsPollTimer); this.jobsPollTimer = undefined; }
-    this.jobs.ledger.stop(); this.jobs.ledger.closeDetail(); this.jobsSig = '';
+    this.jobs.ledger.stop(); this.closeJob(); this.jobsSig = ''; this.jobsReturnRow = ''; this.jobsListScroll = 0;
   }
 
-  private closeJob(): void { this.jobs.ledger.closeDetail(); }
+  private closeJob(): void {
+    this.jobs.ledger.closeDetail(); this.jobs.cancelConfirm = undefined; this.jobs.inspectorNote = '';
+  }
+
+  private focusJobs(id: string): void {
+    const row = document.getElementById(`job-row-${id}`);
+    const fallback = this.root.querySelector<HTMLElement>('.ledger-row[tabindex="0"]') ?? document.getElementById('jobs-refresh');
+    const target = this.jobs.ledger.selected && !fallback?.getClientRects().length ? document.getElementById('job-detail-title')
+      : row?.getClientRects().length ? row : fallback;
+    target?.focus({ preventScroll: true });
+  }
+
+  private async dismissJob(): Promise<void> {
+    const narrow = !this.root.querySelector('.ledger-main')?.getClientRects().length;
+    const id = this.jobsReturnRow || this.jobs.ledger.selected || '';
+    this.closeJob();
+    await this.render();
+    if (narrow) window.scrollTo(0, this.jobsListScroll);
+    this.focusJobs(id);
+    this.jobsReturnRow = '';
+  }
 
   private onPopupShown(): void {
     if (!this.pendingJobNotification && this.shell.kind === 'desktop' && !this.shell.served && !this.firstRun) this.goHome();
@@ -1215,13 +1265,18 @@ export class App {
         const ledger = this.jobs.ledger, now = Date.now();
         if (ledger.cards && now - ledger.cards.updatedAt > 60000) this.drawJobs();
         const cards = jobsCards(ledger.cards ?? ledgerJobsSnapshot(ledger.jobs ?? [], now), { now, scope: ledger.scope, sessionId: ledger.session });
-        for (const element of this.root.querySelectorAll<HTMLElement>('[data-job-timing]')) {
-          const card = [...cards.live, ...cards.recent].find(card => card.id === element.dataset.jobTiming);
-          if (card) element.textContent = card.lines.find(line => line.kind === 'timing')!.text;
+        const byId = new Map([...cards.live, ...cards.recent].map(card => [card.id, card]));
+        for (const element of this.root.querySelectorAll<HTMLElement>('[data-job-timing], [data-job-age]')) {
+          const card = byId.get(element.dataset.jobTiming ?? element.dataset.jobAge ?? '');
+          const value = element.dataset.jobTiming ? card?.duration : card?.age;
+          if (value && element.textContent !== value) element.textContent = value;
         }
         for (const element of this.root.querySelectorAll<HTMLElement>('[data-ledger-elapsed]')) {
-          const job = this.jobs.ledger.jobs?.find(job => job.id === element.dataset.ledgerElapsed) ?? this.jobs.ledger.detail?.job;
-          if (job) element.textContent = ledgerDuration(job);
+          const job = ledger.detail?.job;
+          if (job && job.id === element.dataset.ledgerElapsed) {
+            const duration = ledgerDuration(job, now);
+            if (element.textContent !== duration) element.textContent = duration;
+          }
         }
       }, 1000);
       this.jobsPollTimer = setInterval(() => { void this.loadJobs(); }, 3000);
@@ -1254,9 +1309,16 @@ export class App {
   }
 
   private async openJob(id: string): Promise<void> {
-    this.jobs.ledger.detail = null;
-    await this.jobs.ledger.open(id, this.ledgerTransport());
-    await this.render();
+    const ledger = this.jobs.ledger;
+    if (!ledger.selected || this.root.querySelector<HTMLElement>('.ledger-main')?.contains(document.activeElement)) {
+      this.jobsListScroll = window.scrollY;
+      this.jobsReturnRow = id;
+    }
+    this.jobs.cancelConfirm = undefined; this.jobs.inspectorNote = '';
+    const loading = ledger.open(id, this.ledgerTransport());
+    const rendered = this.render();
+    document.getElementById('job-detail-title')?.focus();
+    await Promise.all([loading, rendered]);
   }
 
   private async controlService(action: 'start'): Promise<void> {
@@ -1270,11 +1332,29 @@ export class App {
     await this.loadJobs();
   }
 
-  private async cancelJob(id: string): Promise<void> {
+  private keepJob(): void {
+    this.jobs.cancelConfirm = undefined;
+    void this.render();
+    document.getElementById('job-cancel')?.focus();
+  }
+
+  private async cancelJob(): Promise<void> {
+    const job = this.jobs.ledger.detail?.job;
+    if (!job || this.jobs.cancelConfirm !== job.id || this.jobs.busy || ledgerTerminal(job.state)) return;
+    this.jobs.cancelConfirm = undefined; this.jobs.inspectorNote = '';
     this.jobs.busy = true;
+    document.getElementById('job-detail-title')?.focus({ preventScroll: true });
     await this.render();
-    try { if (this.shell.ledgerCall) await this.shell.ledgerCall('cancel', { id }); else await this.augur(['cancel', id, '--json']); } catch (e) { this.jobs.serviceNote = e instanceof Error ? e.message : String(e); }
+    let note = 'Cancel requested.';
+    try {
+      const result = this.shell.ledgerCall ? await this.shell.ledgerCall('cancel', { id: job.localId }) as Methods['cancel']['result']
+        : (await this.augur<Methods['cancel']['result']>(['cancel', job.localId, '--json'])).data;
+      if (result?.ok) this.cancellingJobs.add(job.id);
+      else note = result ? `Job already ${result.state}.` : 'The service could not cancel this job.';
+    } catch (e) { note = e instanceof Error ? e.message : String(e); }
+    if (this.jobs.ledger.selected === job.id) this.jobs.inspectorNote = note;
     this.jobs.busy = false;
+    await this.render();
     await this.loadJobs();
   }
 
@@ -1659,7 +1739,10 @@ export class App {
     if (!t) return;
     if (this.view === 'setup' && await this.onSetupClick(t)) return;
     if (this.view === 'rules' && await this.onRulesClick(t)) return;
-    if (t.dataset.job) { await this.openJob(t.dataset.job); return; }
+    if (t.dataset.job) {
+      if (t.matches('.ledger-row')) this.jobs.rowFocus = t.dataset.job;
+      await this.openJob(t.dataset.job); return;
+    }
     if (t.dataset.route) { this.openRoute(t.dataset.route); await this.render(); return; }
     if (t.dataset.providerKind) { const add = this.activeAdd(); if (add) { add.form = { ...emptyProviderForm(t.dataset.providerKind), key: '' }; add.picked = true; add.error = ''; await this.render(); return; } }
     if (t.dataset.open) { e.preventDefault(); await this.shell.openUrl(t.dataset.open); return; }
@@ -1790,14 +1873,31 @@ export class App {
       case 'route-test': await this.testRoute(t.dataset.id ?? ''); break;
       case 'route-ask-delete': this.routesPage.confirmDelete = true; await this.render(); break;
       case 'route-delete': await this.deleteRoute(); break;
-      case 'job-close': this.closeJob(); await this.render(); break;
+      case 'job-close': await this.dismissJob(); break;
       case 'jobs-scope': this.jobs.ledger.setScope(t.dataset.value === 'session' ? 'session' : 'all'); await this.jobs.ledger.refresh(this.ledgerTransport()); break;
+      case 'jobs-clear': {
+        const ledger = this.jobs.ledger;
+        for (const input of this.root.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-ledger-filter]')) {
+          if (input.dataset.ledgerFilter !== 'session' || ledger.scope !== 'session') input.value = '';
+        }
+        ledger.filters = {}; ledger.reset(); await ledger.refresh(this.ledgerTransport()); break;
+      }
       case 'jobs-closed': this.jobs.ledger.closedExpanded = !this.jobs.ledger.closedExpanded; await this.render(); break;
       case 'jobs-first': this.jobs.ledger.reset(); await this.jobs.ledger.refresh(this.ledgerTransport()); break;
       case 'jobs-next': this.jobs.ledger.nextPage(); await this.jobs.ledger.refresh(this.ledgerTransport()); break;
-      case 'jobs-refresh': await this.shell.ledgerCall?.('ledger_refresh'); await this.loadJobs(); break;
+      case 'jobs-refresh': await this.shell.ledgerCall?.('ledger_refresh').catch(() => undefined); await this.loadJobs(); break;
       case 'service-start': await this.controlService('start'); break;
-      case 'job-cancel': await this.cancelJob(t.dataset.id!); break;
+      case 'job-ask-cancel': this.jobs.cancelConfirm = this.jobs.ledger.detail?.job.id; await this.render(); break;
+      case 'job-keep': this.keepJob(); break;
+      case 'job-cancel': await this.cancelJob(); break;
+      case 'job-copy': {
+        const id = this.jobs.ledger.detail?.job.id;
+        if (!id) break;
+        let note = 'Job ID copied.';
+        try { await navigator.clipboard.writeText(id); } catch { note = 'The clipboard was unavailable.'; }
+        if (this.jobs.ledger.selected === id) { this.jobs.inspectorNote = note; await this.render(); }
+        break;
+      }
       case 'theme': {
         const order: AppConfig['layout']['theme'][] = ['system', 'light', 'dark'];
         this.config.layout.theme = order[(order.indexOf(this.config.layout.theme) + 1) % 3]!;

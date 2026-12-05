@@ -53,6 +53,7 @@ describe('shared job cards', () => {
     expect(cards.live[0]!.stalled).toBe(true);
     expect(cards.live[0]!.lines.map(line => line.label)).toEqual(['NAME:', 'ORIGIN:', 'JOB:', 'TIMING:', 'ACTIVITY:']);
     expect(cards.live[0]!.lines[3]!.text).toBe('running | STALLED | started 2m ago | elapsed 2m 0s');
+    expect(cards.live[0]).toMatchObject({ age: 'started 2m ago', duration: '2m 0s' });
     expect(cards.live[0]!.short).toBe('Review | local | 2m 0s');
   });
 
@@ -61,6 +62,7 @@ describe('shared job cards', () => {
     expect(card.lines.map(line => line.label)).toEqual(['NAME:', 'ORIGIN:', 'JOB:', 'TIMING:', 'RESULT:', 'USAGE:']);
     expect(card.lines[2]!.text).toContain('tools read | data public | depth 0 | child of parent');
     expect(card.lines[3]!.text).toContain('ended 1m ago | took 1m 0s');
+    expect(card).toMatchObject({ age: 'ended 1m ago', duration: '1m 0s' });
     expect(card.lines[4]!.text).toBe('exit 1 | Route refused: data tier');
     expect(card.lines[5]!.text).toBe('12.3k in / 0 out | $0.0000');
     expect(jobCard(job({ usage: { inputTokens: 1, outputTokens: 2, costUsd: null } }), NOW).lines.at(-1)!.text).toBe('1 in / 2 out');

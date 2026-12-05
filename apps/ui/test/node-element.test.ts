@@ -109,15 +109,24 @@ describe('node element and app wiring in Chromium', () => {
       writeFileSync(join(folder, `usage-${theme}-${kind}.png`), Buffer.from(screenshot.data, 'base64'));
     }, 30000);
 
-  it.each([['light', 1280], ['dark', 1280], ['phone', 390]] as const)('renders the Jobs page at %s width and saves its screenshot', async (name, width) => {
-    await command('Emulation.setDeviceMetricsOverride', { width, height: 1100, deviceScaleFactor: 1, mobile: false }, sessionId);
-    const result = await command('Runtime.evaluate', { expression: `import('/test/jobs.browser.ts').then(module => module.prepare('${name === 'dark' ? 'dark' : 'light'}')).then(() => ({ width: document.documentElement.scrollWidth, viewport: innerWidth }))`, awaitPromise: true, returnByValue: true }, sessionId);
+  it.each([['light', 'desktop', 1100, 900], ['dark', 'desktop', 1280, 900], ['dark', 'desktop', 400, 560], ['dark', 'desktop', 780, 560], ['light', 'pwa', 320, 844], ['light', 'pwa', 390, 844], ['dark', 'pwa', 600, 844]] as const)('renders Jobs in %s on %s at %s px', async (theme, kind, width, height) => {
+    const wide = width >= 1040;
+    await command('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: kind === 'pwa' }, sessionId);
+    await command('Emulation.setTouchEmulationEnabled', { enabled: kind === 'pwa' }, sessionId);
+    const result = await command('Runtime.evaluate', { expression: `import('/test/jobs.browser.ts').then(module => module.verifyLayout('${theme}', '${kind}', ${wide}))`, awaitPromise: true, returnByValue: true }, sessionId);
     expect(result.exceptionDetails?.exception?.description ?? result.exceptionDetails?.text).toBeUndefined();
-    expect(result.result.value.width).toBeLessThanOrEqual(result.result.value.viewport);
-    const screenshot = await command('Page.captureScreenshot', { format: 'png' }, sessionId);
     const folder = join(tmpdir(), 'augur-jobs-screens');
     mkdirSync(folder, { recursive: true });
-    writeFileSync(join(folder, `jobs-${name}.png`), Buffer.from(screenshot.data, 'base64'));
+    const screenshot = await command('Page.captureScreenshot', { format: 'png' }, sessionId);
+    writeFileSync(join(folder, `jobs-${theme}-${width}.png`), Buffer.from(screenshot.data, 'base64'));
+    await command('Page.bringToFront', {}, sessionId);
+    await command('Input.dispatchKeyEvent', { type: 'keyDown', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 }, sessionId);
+    await command('Input.dispatchKeyEvent', { type: 'keyUp', key: 'Enter', code: 'Enter', windowsVirtualKeyCode: 13 }, sessionId);
+    const inspector = await command('Runtime.evaluate', { expression: `import('/test/jobs.browser.ts').then(module => module.verifyInspector(${wide}))`, awaitPromise: true, returnByValue: true }, sessionId);
+    expect(inspector.exceptionDetails?.exception?.description ?? inspector.exceptionDetails?.text).toBeUndefined();
+    const detailScreenshot = await command('Page.captureScreenshot', { format: 'png' }, sessionId);
+    writeFileSync(join(folder, `jobs-inspector-${theme}-${width}.png`), Buffer.from(detailScreenshot.data, 'base64'));
+    await command('Emulation.setTouchEmulationEnabled', { enabled: false }, sessionId);
     await command('Runtime.evaluate', { expression: 'window.ledgerFixture.app.leaveJobs()' }, sessionId);
   }, 30000);
 

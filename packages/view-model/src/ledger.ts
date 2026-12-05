@@ -52,6 +52,7 @@ export class LedgerModel {
   closedExpanded = false;
   nodes: LedgerNode[] = [];
   counts = Object.fromEntries(LEDGER_STATES.map(state => [state, 0])) as Record<LedgerState, number>;
+  countsUpdatedAt: number | null = null;
   filters: LedgerQuery = {};
   scope: 'session' | 'all';
   session: string;
@@ -87,7 +88,7 @@ export class LedgerModel {
     else Object.assign(this.filters, { [key]: value });
     this.reset();
   }
-  reset(): void { this.page = undefined; this.next = null; this.jobs = null; this.cards = null; this.revision++; }
+  reset(): void { this.page = undefined; this.next = null; this.jobs = null; this.cards = null; this.countsUpdatedAt = null; this.error = ''; this.revision++; }
   nextPage(): void { if (this.next) { this.page = this.next; this.revision++; } }
 
   async refresh(transport: LedgerTransport): Promise<void> {
@@ -100,6 +101,7 @@ export class LedgerModel {
       ]);
       if (revision !== this.revision) return;
       this.jobs = page.jobs; this.cards = page.cards ?? null; this.next = page.next; this.counts = counts; this.nodes = nodes; this.error = '';
+      this.countsUpdatedAt = Date.now();
       if (this.selected) await this.open(this.selected, transport);
     } catch (e) { if (revision === this.revision) this.error = (e as Error).message; }
     finally { if (revision === this.revision) { this.loading = false; this.changed(); } }
