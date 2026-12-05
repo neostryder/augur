@@ -4,6 +4,14 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ## [Unreleased]
 
+### Changed
+
+- [Visible] [UI] Provider cards on the Usage page stack flush down each column in order, instead of lining up in rows with gaps.
+
+### Fixed
+
+- [Visible] [UI] The Update button in the top bar installs the update and restarts in one click again, with no Settings detour or confirmation prompt.
+
 ## [1.22.0] - 2026-12-05
 
 ### Added

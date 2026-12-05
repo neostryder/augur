@@ -9,7 +9,7 @@ export interface StripModel {
   alerts: FeedAlert[];
   open: boolean;
   now?: Date;
-  shell?: { view: string; theme: AppConfig['layout']['theme']; pending: number; dispatch: boolean; update: UpdateState; busy: boolean; setup: boolean };
+  shell?: { view: string; theme: AppConfig['layout']['theme']; pending: number; dispatch: boolean; update: UpdateState; canInstall?: boolean; busy: boolean; setup: boolean };
 }
 
 export const STRIP_TEXT = {
@@ -48,7 +48,8 @@ function shellActions(shell: NonNullable<StripModel['shell']>): string {
   const themeIcon = shell.theme === 'light' ? ICON.sun : shell.theme === 'dark' ? ICON.moon : ICON.auto;
   const version = shell.update.available?.version;
   const updating = shell.update.status === 'installing';
-  const update = version && shell.update.status !== 'current' ? `<button class="update-pill" id="shell-update" data-action="open-updates" aria-label="${updating ? 'Installing' : 'Update available for'} Augur ${esc(version)}">${ICON.update}<span>${updating ? 'Installing' : 'Update<span class="update-long"> available</span>'}</span></button>` : '';
+  const direct = !!shell.canInstall && shell.update.status === 'available' && !shell.update.available?.managedBy;
+  const update = version && shell.update.status !== 'current' ? `<button class="update-pill" id="shell-update" data-action="${direct ? 'update-install' : 'open-updates'}" aria-label="${updating ? 'Installing' : direct ? 'Install and restart' : 'Update available for'} Augur ${esc(version)}">${ICON.update}<span>${updating ? 'Installing' : 'Update<span class="update-long"> available</span>'}</span></button>` : '';
   return `<button class="strip-btn shell-search" id="shell-search" data-action="search" aria-keyshortcuts="Control+k Meta+k" aria-label="Search (Ctrl+K or Command+K)" title="Search (Ctrl+K or Command+K)">${ICON.search}<span>Search</span></button>${update}
     <button class="strip-btn" id="shell-theme" data-action="theme" title="${mode} theme. Change theme" aria-label="${mode} theme. Change theme">${themeIcon}</button>
     <button class="strip-btn refresh" id="shell-refresh" data-action="refresh" aria-keyshortcuts="F5" title="Refresh now (F5)" aria-label="${shell.busy ? 'Refreshing usage' : 'Refresh now'}" aria-busy="${shell.busy}">${ICON.refresh}</button>`;
