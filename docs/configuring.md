@@ -28,7 +28,7 @@ OpenAI API appears in Settings and on the Usage page as a card with one activity
 
 The Usage page hides money rows whose amount is zero, such as a provider's credit left or spend. Meters, errors, and sign-in notes always show. To see the hidden rows, check Show hidden rows on the Usage page or press h in the terminal screen. Augur saves the choice in the layout flag `layout.showHiddenRows` (false by default). A card with nothing left to show reads "No usage this month". To hide single rows, use Settings.
 
-Settings > Look saves `layout.theme`, `layout.serifHeadings`, `layout.starfield` and `layout.columns`. Dark is the theme for a new install. An explicit Dark, Light or System choice stays saved. The serif headings and static starfield both start on. Auto columns use the width available in the panel.
+Settings > Look saves `layout.theme`, `layout.serifHeadings`, `layout.starfield` and `layout.columns`. Dark is the theme for a new install. An explicit Dark, Light or System choice stays saved. The serif headings and static starfield both start on. Auto columns use the width available in the panel. In the tray popup, Auto adds a second or third column, as far as the screen is wide enough, before it lets the page scroll.
 
 Usage keeps the last successful reading when a refresh fails. When a provider rejects a key, Replace key opens its masked entry from the card. Sign in opens the provider's sign-in flow where available. For providers that use a command-line login, the card gives the sign-in instructions and a retry. A paired phone directs desktop-only sign-ins to the desktop.
 

@@ -667,6 +667,9 @@ a.btn { display: inline-flex; align-items: center; text-decoration: none; color:
 .search-results button:hover, .search-results button:focus-visible { background: var(--acc-t); }
 .search-results button span { flex: none; color: var(--ink-2); }
 
+#app[data-usage-fit="1"] .cards { grid-template-columns: minmax(0, 1fr); }
+#app[data-usage-fit="2"] .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#app[data-usage-fit="3"] .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 @media (min-width: 690px) {
   .cards.two, [data-usage-columns="auto"] .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .usage-hero { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr); }

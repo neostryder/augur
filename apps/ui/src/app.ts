@@ -39,6 +39,7 @@ type SyncConfig = NonNullable<AppConfig['sync']>;
 
 const ONE_COL = 400;
 const TWO_COL = 780;
+const THREE_COL = 1120;
 /** The step list, the form and the summary do not fit the usage view's two-column width. */
 const SETUP_W = 1000;
 
@@ -601,7 +602,7 @@ export class App {
       this.twoColumns = false;
       this.root.innerHTML = renderSettings(this.settingsModel());
     }
-    if (!usage) delete this.root.dataset.usageColumns;
+    if (!usage) { delete this.root.dataset.usageColumns; delete this.root.dataset.usageFit; }
     const releaseNotes = this.root.querySelector<HTMLDetailsElement>('#update-release-notes');
     if (releaseNotesOpen && releaseNotes) releaseNotes.open = true;
     for (const key of expandedNodeDetails) { const detail = this.root.querySelector<HTMLDetailsElement>(`augur-node-view [data-node-details="${key}"]`); if (detail) detail.open = true; }
@@ -652,11 +653,34 @@ export class App {
     patch(host, template.content);
   }
 
+  /** The popup's total height at the current layout: the page, the top bar, and any link note. */
+  private popupHeight(): number {
+    return Math.ceil(this.root.getBoundingClientRect().height + (this.strip?.getBoundingClientRect().height ?? 0) + (this.linkNote?.getBoundingClientRect().height ?? 0));
+  }
+
+  /** In automatic mode the popup adds a column before it scrolls: the fewest columns, up to three, whose height fits the screen. */
+  private fitUsageColumns(limit: number): number {
+    const root = this.root, widths = [ONE_COL, TWO_COL, THREE_COL].filter(w => w <= screen.availWidth);
+    let fit = 1;
+    for (let n = 1; n <= widths.length; n++) {
+      root.dataset.usageFit = String(n);
+      root.style.width = `${widths[n - 1]}px`; root.style.maxWidth = 'none';
+      fit = n;
+      if (this.popupHeight() <= limit) break;
+    }
+    root.style.width = ''; root.style.maxWidth = '';
+    return fit;
+  }
+
   private async sizePopup(): Promise<void> {
     if (this.shell.kind !== 'desktop') return;
-    const h = Math.ceil(this.root.getBoundingClientRect().height + (this.strip?.getBoundingClientRect().height ?? 0) + (this.linkNote?.getBoundingClientRect().height ?? 0));
-    const w = this.view === 'rules' && this.rulesMode === 'node' ? 1280 : this.view === 'setup' ? SETUP_W : this.twoColumns ? TWO_COL : ONE_COL;
-    if (this.shell.setPopupSize) await this.shell.setPopupSize(Math.min(w, screen.availWidth), Math.min(h, (await this.shell.maxPopupHeight?.().catch(() => 0)) || screen.availHeight - 40)).catch(() => undefined);
+    const limit = (await this.shell.maxPopupHeight?.().catch(() => 0)) || screen.availHeight - 40;
+    const auto = this.view === 'dashboard' && this.config.layout.columns === 'auto';
+    const fit = auto ? this.fitUsageColumns(limit) : 0;
+    if (!auto) delete this.root.dataset.usageFit;
+    const h = this.popupHeight();
+    const w = this.view === 'rules' && this.rulesMode === 'node' ? 1280 : this.view === 'setup' ? SETUP_W : auto ? [ONE_COL, TWO_COL, THREE_COL][fit - 1]! : this.twoColumns ? TWO_COL : ONE_COL;
+    if (this.shell.setPopupSize) await this.shell.setPopupSize(Math.min(w, screen.availWidth), Math.min(h, limit)).catch(() => undefined);
     else await this.shell.setPopupHeight?.(h).catch(() => undefined);
   }
 
