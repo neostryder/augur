@@ -12,10 +12,13 @@
     "build:terminal": "node scripts/build-service.mjs --terminal",
     "pack:terminal": "node scripts/pack-terminal.mjs",
     "docs:update": "node scripts/docs-update.mjs",
-    "test": "pnpm -r test",
-    "typecheck": "pnpm -r typecheck"
+    "check:api-migrations": "node scripts/check-api-migrations.mjs",
+    "test": "pnpm check:api-migrations && node --test --test-isolation=none scripts/check-api-migrations.test.mjs && pnpm -r test",
+    "typecheck": "node node_modules/typescript-parser/bin/tsc --strict --noUncheckedIndexedAccess --skipLibCheck --noEmit --allowJs --checkJs --allowImportingTsExtensions --module NodeNext --target ES2023 --typeRoots packages/dispatch-protocol/node_modules/@types --types node scripts/check-api-migrations.mjs && pnpm -r typecheck"
   },
   "devDependencies": {
-    "esbuild": "^0.28.2"
+    "ajv": "8.20.0",
+    "esbuild": "^0.28.2",
+    "typescript-parser": "npm:typescript@6.0.3"
   }
 }

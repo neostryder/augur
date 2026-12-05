@@ -32,8 +32,10 @@ To keep an adapter on one computer, put it in `local-adapters.mjs` beside the in
 Run these from the repository root before opening a pull request:
 
 ```bash
-pnpm -r typecheck
-pnpm -r test
+pnpm typecheck
+pnpm test
 ```
+
+The [API migration guide](api-migrations.md) covers changes to exported protocol types, RPC methods, and MCP inputs.
 
 A new balance setting needs an entry in `BALANCE_FIELDS` in `packages/dispatch-protocol/src/config-reference.ts`, and then `pnpm docs:update` to rewrite the tables in [Configuring Augur](configuring.md). The test that compares the tables with the code fails until both are done. A change to a shipped balance default also fails the classic-defaults test, which keeps an install that names no profile resolving to the same rules.

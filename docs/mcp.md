@@ -125,4 +125,6 @@ The owner's approval setting applies here too. At `Ask me for everything` the ad
 
 ## Changing the tools
 
+The [API migration guide](api-migrations.md) describes how to record changes to tool names and input schemas.
+
 The tool functions live in `packages/mcp/src/tools.ts` and take the service call as a dependency, so tests use a fake. The names, descriptions and input shapes are in `packages/mcp/src/server.ts`. Descriptions are read by models and by owners reviewing what a client can do, so they state what a tool does and what it will not do.

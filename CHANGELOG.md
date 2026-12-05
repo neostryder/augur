@@ -7,6 +7,7 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 ### Added
 
 - [Visible] [UI] Live and closed job cards start with a short job name.
+- [Visible] [Platform] The service reports its API version in `ping`, and API clients can read migration files for breaking releases.
 
 - [Visible] [UI] The tray icon shows an amber arrow while an update is available or installing, and the tooltip lists the available version. Settings can turn off the pulse, and the arrow respects reduced motion.
 

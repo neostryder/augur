@@ -15,6 +15,7 @@ import type { LedgerAlert, LedgerAlertSettings, LedgerDeliveryState, LedgerChain
 import type { ShareCommand, ShareResult } from './share.js';
 
 export const PROTOCOL_VERSION = 1;
+export const AUGUR_API_VERSION = '0.0.0';
 
 /**
  * A task is given either as its activity and data tier, or as a `task` description that the decision backend classifies. `fits` are per-model
@@ -66,7 +67,7 @@ export interface Methods {
   backlog_drop: { params: { id: string }; result: unknown };
   resets: { params: ResetQuery | undefined; result: ResetLedger };
   reset_plan: { params: ResetAction; result: ResetStatus[] };
-  ping: { params: undefined; result: { pid: number; version: number; startedAt: number } };
+  ping: { params: undefined; result: { pid: number; version: number; startedAt: number; apiVersion?: string } };
   submit: { params: JobRequest; result: { id: string; warnings: string[] } | { rejected: Rejection } };
   replay: { params: { job: string; route: string; caller: JobRequest['caller']; parent?: JobRequest['parent'] }; result: Methods['submit']['result'] };
   status: { params: { id: string }; result: JobRecord | null };

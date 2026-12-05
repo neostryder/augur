@@ -38,10 +38,12 @@ The service tests for the ledger store, polling, attribution, summaries, and job
 Run these from the repository root:
 
 ```bash
-pnpm -r typecheck
-pnpm -r test
+pnpm typecheck
+pnpm test
 cd apps/desktop/src-tauri && cargo fmt --check && cargo check
 ```
+
+The [API migration guide](docs/api-migrations.md) covers changes to the shared API and the migration check that runs in CI.
 
 The Dependabot auto-merge workflow requires the pull request head to match the triggering run's commit SHA. Run `bash .github/test-dependabot-automerge.sh` with `jq` to test the merge and check gates locally with a stubbed GitHub CLI.
 
