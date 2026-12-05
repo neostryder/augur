@@ -132,11 +132,29 @@ class LoadWatchTests(unittest.TestCase):
         self.assertFalse(w.status()["ready"])
 
     def test_between_the_limit_and_ten_points_under_it_stays_busy(self):
+        for util, other_pct, busy in ((5, 75, False), (75, 75, True), (5, 78, True)):
+            with self.subTest(util=util, other_pct=other_pct):
+                w, _ = watch()
+                w.step(util, 90, 0)
+                w.step(util, other_pct, 1)
+                self.assertTrue(w.busy)
+                w.step(util, other_pct, 1 + w.free_after)
+                self.assertEqual(w.busy, busy)
+
+    def test_a_gpu_spike_clears_with_video_memory_held_at_74_percent(self):
         w, _ = watch()
-        w.step(5, 90, 0)
-        for t in range(1, 40):
-            w.step(5, 75, t)
+        w.step(90, 74, 0)
         self.assertTrue(w.busy)
+        self.assertEqual(w.reasons, ["GPU use over 80%"])
+        w.step(1, 74, 1)
+        self.assertEqual(w.reasons, ["recovering: GPU use 46%, video memory 74%"])
+        w.step(1, 74, 2)
+        self.assertEqual(w.reasons, ["recovering: GPU use 1%, video memory 74%"])
+        w.step(1, 74, w.free_after)
+        self.assertTrue(w.busy)
+        w.step(1, 74, 1 + w.free_after)
+        self.assertFalse(w.busy)
+        self.assertEqual(w.reasons, [])
 
     def test_our_own_work_is_not_counted_against_us(self):
         w, _ = watch()
