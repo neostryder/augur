@@ -48,7 +48,7 @@ export const mcodeExec: Adapter = {
       if (u.cacheWriteTokens) usage.cachedWriteTokens = u.cacheWriteTokens;
       if (u.reasoningTokens) usage.reasoningTokens = u.reasoningTokens;
     }
-    return { answer: r.output ?? null, usage, ...(r.status && r.status !== 'succeeded' ? { failure: `mcode finished with status ${r.status}`, ...engineFailure(r.error) } : {}) };
+    return { answer: r.output ?? null, usage, ...(u && typeof u.outputTokens !== 'number' ? { outputTokensReported: false } : {}), ...(r.status && r.status !== 'succeeded' ? { failure: `mcode finished with status ${r.status}`, ...engineFailure(r.error) } : {}) };
   },
   version(route: RouteConfig) {
     const exe = command(route);

@@ -107,7 +107,7 @@ export const claudeExec: Adapter = {
           : detail || `claude reported ${env.subtype ?? 'an error result'}`;
       }
     }
-    return { answer: typeof env.result === 'string' ? env.result.trim() || null : null, usage, ...(typeof env.session_id === 'string' ? { sessionId: env.session_id } : {}), ...(failure ? { failure } : {}) };
+    return { answer: typeof env.result === 'string' ? env.result.trim() || null : null, usage, ...(typeof env.usage?.output_tokens !== 'number' ? { outputTokensReported: false } : {}), ...(typeof env.session_id === 'string' ? { sessionId: env.session_id } : {}), ...(failure ? { failure } : {}) };
   },
   version(route: RouteConfig) {
     const exe = command(route);

@@ -95,6 +95,18 @@ export function buildServer(tools: Tools, version: string): McpServer {
     },
   }, async (a) => out(await tools.pick(a)));
 
+  server.registerTool('augur_smoke', {
+    title: 'Smoke test a route',
+    description: 'Runs a fixed task in a fresh temporary directory containing only HELLO.txt, then records the result in the job ledger. The usual pick and dispatch rules apply.',
+    annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
+    inputSchema: z.strictObject({ route: z.string().regex(/^[A-Za-z0-9._/-]{1,256}$/).describe('The route to check.') }),
+    outputSchema: {
+      route: z.string(), model: z.string().nullable(), jobId: z.string().nullable(), version: z.number().int(),
+      status: z.enum(['pass', 'fail', 'not-runnable']), failureReason: z.string().nullable(), toolCalls: z.array(z.string()),
+      outputTokens: z.number().int().nonnegative().nullable(), wallTimeMs: z.number().int().nonnegative(), overhead: z.enum(['minimal', 'some', 'heavy']),
+    },
+  }, async a => out(await tools.smoke(a)));
+
   server.registerTool('augur_run', {
     title: 'Run a job',
     description: 'Runs a prompt on a route and returns the answer. It waits for the job up to wait_s seconds; a longer job keeps running and is read later with augur_job. Tools default to read only and output to text.',

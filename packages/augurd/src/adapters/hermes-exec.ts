@@ -64,7 +64,7 @@ export const hermesExec: Adapter = {
     const reasoning = (u.reasoning_tokens ?? 0) + (aux.reasoning_tokens ?? 0);
     if (reasoning) usage.reasoningTokens = reasoning;
     if (u.cost_source && u.cost_source !== 'none' && typeof u.estimated_cost_usd === 'number') { usage.costUsd = u.estimated_cost_usd; usage.currency = 'USD'; }
-    return { answer, usage, ...(u.failed ? { failure: 'hermes reported that the turn failed' } : {}) };
+    return { answer, usage, ...(typeof u.output_tokens !== 'number' && typeof aux.output_tokens !== 'number' ? { outputTokensReported: false } : {}), ...(u.failed ? { failure: 'hermes reported that the turn failed' } : {}) };
   },
   version(route: RouteConfig) {
     const exe = command(route);

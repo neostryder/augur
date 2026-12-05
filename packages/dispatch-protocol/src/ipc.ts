@@ -10,7 +10,7 @@ import type { PickRequest, PickResult } from './pick.js';
 import type { Proposal } from './pick-training.js';
 import type { Conversation, JobEvent, JobRecord, JobRequest, Rejection } from './spec.js';
 import type { JobState } from './states.js';
-import type { LedgerAlert, LedgerAlertSettings, LedgerDeliveryState, LedgerChain, LedgerChannel, LedgerNode, LedgerPage, LedgerQuery, LedgerState, LedgerWatchPage, Stamp } from './job-ledger.js';
+import type { LedgerAlert, LedgerAlertSettings, LedgerDeliveryState, LedgerChain, LedgerChannel, LedgerNode, LedgerPage, LedgerQuery, LedgerState, LedgerWatchPage, SmokeResult, Stamp } from './job-ledger.js';
 
 import type { ShareCommand, ShareResult } from './share.js';
 
@@ -49,6 +49,8 @@ export interface Methods {
   ledger_list: { params: LedgerQuery | undefined; result: LedgerPage };
   ledger_get: { params: { id: string }; result: LedgerChain | null };
   ledger_counts: { params: LedgerQuery | undefined; result: Record<LedgerState, number> };
+  ledger_smoke_latest: { params: undefined; result: SmokeResult[] };
+  smoke: { params: { route: string; caller: JobRequest['caller']; parent?: JobRequest['parent'] }; result: SmokeResult };
   ledger_changes: { params: { since?: string; limit?: number; channel?: LedgerChannel } | undefined; result: LedgerWatchPage<LedgerChannel> };
   ledger_watch: { params: { since?: string; channel?: LedgerChannel } | undefined; result: { cursor: string } };
   ledger_nodes: { params: undefined; result: LedgerNode[] };

@@ -82,6 +82,33 @@ async function boot(extra: Record<string, unknown> = {}) {
   return { e, run, pipe };
 }
 
+describe('smoke', () => {
+  it.skipIf(process.platform === 'win32' && !existsSync(JOBHOST))('prints one result as JSON with unreported metrics', async () => {
+    const { e, run, pipe } = await boot();
+    const script = "require('node:fs').writeFileSync('HELLO.txt', 'HELLO'); console.log('done');";
+    e.writeRoutes({ scratch: { model: 'test/fake', adapter: 'exec', options: { command: process.execPath, argsJson: JSON.stringify(['-e', script]) } } });
+    const passed = await run(['smoke', 'scratch', '--json']);
+    expect(passed).toMatchObject({ code: 0, err: '' });
+    const result = JSON.parse(passed.out);
+    expect(result).toEqual({
+      route: 'scratch', model: 'test/fake', jobId: expect.any(String), version: 1, status: 'pass', failureReason: null,
+      toolCalls: [], outputTokens: null, wallTimeMs: expect.any(Number), overhead: 'minimal',
+    });
+    expect(await call('ledger_smoke_latest', undefined, { pipe, dir: e.dir })).toEqual([result]);
+  });
+
+  it('prints a refusal as JSON and exits with the rejected code', async () => {
+    const { e, run } = await boot();
+    e.writePolicy(false);
+    const refused = await run(['smoke', 'fake', '--json']);
+    expect(refused).toMatchObject({ code: 2, err: '' });
+    expect(JSON.parse(refused.out)).toEqual({
+      route: 'fake', model: 'test/fake', jobId: null, version: 1, status: 'not-runnable', failureReason: expect.stringMatching(/confirm/i),
+      toolCalls: [], outputTokens: null, wallTimeMs: 0, overhead: 'minimal',
+    });
+  });
+});
+
 describe('pick', () => {
   it('honors explicit owner naming and applies exclusions to role choices', async () => {
     const { e, run } = await boot();

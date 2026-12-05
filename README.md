@@ -279,6 +279,8 @@ A few options change what a run sends. When the service has a [charter folder](d
 
 Uninstalling Augur stops the service and removes the program, and leaves your job history and your rules behind. The history is in `%LOCALAPPDATA%\Augur\dispatch` on Windows and `~/.local/share/augur/dispatch` on macOS and Linux, and the rules are in `~/.augur`. Delete those folders to remove everything.
 
+Use `augur smoke <route> [--json]` to test a fixed write task in a temporary directory and record the result in the job ledger. See the [route smoke eval](docs/smoke-eval.md) for pick requirements and overhead limits.
+
 ### Local models
 
 Cogitator is a gateway that serves models from your own machines, and Augur works with it in two ways: it reads the gateway like a provider, and it sends jobs to it through API routes. To read it, open the Cogitator card in Settings, set Gateway address (`http://127.0.0.1:8470` by default, or another machine on your network such as `http://eru:8470`), and save a Cogitator key with the manage scope as its Manage key, which goes in the key store. The routes use a separate key with the infer scope. Augur reads the gateway every 30 seconds, and when the gateway stops answering, the last reading stays on screen marked stale.

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ledgerPage, ledgerQuery, ledgerTime } from '../src/ledger-query.js';
+import { smokeOverhead } from '../src/job-ledger.js';
 import { checkBalanceSetting, ledgerId, nameLine, resolveBalance, stampFromEnv, stampFromHeaders, stampHeaders, summaryLine, validCursor, validLedgerGap, validLedgerJob, validLedgerSession, validNodeJobPage, validStamp } from '../src/index.js';
 import type { LedgerJob } from '../src/index.js';
 
@@ -22,6 +23,14 @@ describe('the job ledger contract', () => {
     expect(validLedgerJob({ ...job(), name: '', nameSource: 'none' })).toBe(true);
     expect(validLedgerJob({ ...job(), name: 'Read notes', nameSource: 'local-model' })).toBe(true);
     for (const fields of [{ name: '' }, { nameSource: 'none' }, { name: 'Read notes', nameSource: 'none' }, { name: '', nameSource: 'caller' }, { name: 'Read\nnotes.', nameSource: 'caller' }, { name: 'Read notes', nameSource: ['caller'] }]) expect(validLedgerJob({ ...job(), ...fields })).toBe(false);
+  });
+
+  it.each([
+    [0, 0, 'minimal'], [1, 32, 'minimal'], [1, 33, 'some'], [2, 32, 'some'],
+    [4, 128, 'some'], [4, 129, 'heavy'], [5, 128, 'heavy'],
+    [1, null, 'minimal'], [4, null, 'some'], [5, null, 'heavy'],
+  ] as const)('classifies %s calls and %s output tokens as %s', (calls, tokens, expected) => {
+    expect(smokeOverhead(calls, tokens)).toBe(expected);
   });
 
   it('accepts session metadata only and rejects private and unknown fields', () => {

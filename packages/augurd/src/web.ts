@@ -294,7 +294,7 @@ export class WebServer {
     if (!this.deps.dispatch || !this.deps.ledgerCursor) { this.send(res, 503, 'The ledger service is unavailable.'); return; }
     let cursor = url.searchParams.get('since') ?? '0';
     const channel = url.searchParams.get('channel') ?? 'jobs';
-    if (!validCursor(cursor) || (channel !== 'jobs' && channel !== 'sessions')) { this.send(res, 400, 'The ledger cursor or channel is invalid.'); return; }
+    if (!validCursor(cursor) || (channel !== 'jobs' && channel !== 'sessions' && channel !== 'smoke')) { this.send(res, 400, 'The ledger cursor or channel is invalid.'); return; }
     const connectedWith = this.deps.token();
     const read = () => this.deps.dispatch!('ledger_changes', { since: cursor, limit: 1000, channel }, { address: req.socket.remoteAddress, userAgent: req.headers['user-agent'] }) as Promise<LedgerWatchPage<LedgerChannel>>;
     let first: LedgerWatchPage<LedgerChannel>;

@@ -57,7 +57,7 @@ export const grokExec: Adapter = {
     if (env.usage?.reasoning_tokens) usage.reasoningTokens = env.usage.reasoning_tokens;
     if (typeof env.total_cost_usd === 'number') { usage.costUsd = env.total_cost_usd; usage.currency = 'USD'; }
     const sessionId = typeof env.sessionId === 'string' && env.sessionId ? env.sessionId : undefined;
-    return { answer: env.text?.trim() || null, usage, ...(env.is_error ? { failure: 'grok reported an error result', ...engineFailure(env.text) } : {}), ...(sessionId ? { sessionId } : {}) };
+    return { answer: env.text?.trim() || null, usage, ...(typeof env.usage?.output_tokens !== 'number' ? { outputTokensReported: false } : {}), ...(env.is_error ? { failure: 'grok reported an error result', ...engineFailure(env.text) } : {}), ...(sessionId ? { sessionId } : {}) };
   },
   version(route: RouteConfig) {
     const exe = command(route);
