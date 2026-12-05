@@ -328,11 +328,12 @@ export async function exerciseUsage(theme: 'dark' | 'light', kind: 'desktop' | '
       fetchedAt: at, meters: [{ id: 'week', label: 'Weekly SuperGrok limit', usedPct: 37, resetsAt: reset }], money: [] },
   };
   let saved = 0, online = true, sent = 0;
+  const popup: number[][] = [];
   const shell = {
     kind, host: { platform: kind === 'desktop' ? 'windows' : 'browser' },
     async setSecret(name: string) { if (name === 'minimax.apiKey') saved++; },
     async saveConfig() {},
-    ...(kind === 'desktop' ? { async setPopupPinned() {}, async maxPopupHeight() { return 560; },
+    ...(kind === 'desktop' ? { async setPopupPinned() {}, async maxPopupHeight() { return 560; }, async setPopupSize(...size: number[]) { popup.push(size); },
       async ledgerCall(method: string, params: { action: string; want?: string }) {
         if (method !== 'share') return null;
         if (!online) throw new Error('The share could not be reached.');
@@ -364,7 +365,8 @@ export async function exerciseUsage(theme: 'dark' | 'light', kind: 'desktop' | '
     if (!result) throw new Error(`Missing ${selector}`);
     return result;
   };
-  check(document.documentElement.scrollWidth <= innerWidth, 'The Usage page must fit the viewport.');
+  // The fixture cannot resize its window, so a popup that asks for a wider one is measured against that width.
+  check(document.documentElement.scrollWidth <= Math.max(innerWidth, popup.at(-1)?.[0] ?? 0), 'The Usage page must fit the viewport.');
   check(q('#strip .name').getBoundingClientRect().right <= q('#shell-search').getBoundingClientRect().left, 'Header controls must leave room for the wordmark.');
   check(q('#provider-codex .usage-ring').querySelectorAll('circle').length === 4, 'The two meter rings must both render.');
   check(q('#provider-minimax').classList.contains('collapsed') && q('#provider-minimax circle[stroke-dasharray="2 5"]'), 'A collapsed expired card must keep its dashed gauge.');
@@ -384,6 +386,8 @@ export async function exerciseUsage(theme: 'dark' | 'light', kind: 'desktop' | '
   check(saved === 1 && document.activeElement === cardAction, 'Saving from Usage must write to the provider and return focus.');
 
   if (kind === 'desktop') {
+    const [width, height] = popup.at(-1) ?? [0, 0];
+    check(q('#app').dataset.usageFit !== '1' ? width > 400 && height <= 560 : height <= 560, 'The popup must add a column before it scrolls.');
     check(q('#shell-update').dataset.action === 'open-updates', 'The header update control must lead to release review.');
     check(q('.usage-share').textContent?.includes('Serving backup') && q('.usage-share').textContent?.includes('24 h'), 'Connected roles must show serving and reported counts.');
     q('#share-model').click(); await wait(0);

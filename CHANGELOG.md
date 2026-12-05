@@ -19,6 +19,7 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ### Changed
 
+- [Visible] [UI] The tray popup adds a second or third column on the Usage page, when the screen has room, instead of scrolling a single tall column.
 - [Visible] [UI] Jobs groups work by attention, running, and closed status, with aligned rows and a side inspector in wide windows and stacked rows in the tray and on phones.
 
 - [Visible] [UI] Augur opens with the Observatory theme on new installs. The top bar gives each page a labeled destination. Usage shows provider rings, reset times and direct recovery actions. Settings > Look controls the serif headings and starfield.
