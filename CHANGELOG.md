@@ -19,6 +19,8 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ### Changed
 
+- [Visible] [UI] Jobs groups work by attention, running, and closed status, with aligned rows and a side inspector in wide windows and stacked rows in the tray and on phones.
+
 - [Visible] [UI] Augur opens with the Observatory theme on new installs. The top bar gives each page a labeled destination. Usage shows provider rings, reset times and direct recovery actions. Settings > Look controls the serif headings and starfield.
 
 - [Visible] [UI] Usage shows upcoming reset expiries and current reset weeks. When Claude's web reading needs the window app, Usage points to manual entry with `augur resets set`.

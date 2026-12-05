@@ -69,7 +69,7 @@ Plan usage is not estimated. Each provider's quota moves in units it does not pu
 ## Where to read them
 
 - `augur usage` prints totals per route and the 20 most recent jobs. `--limit` changes the count and `--json` gives the full data.
-- The Jobs page shows tokens and cost in a job's details.
+- The window app's Jobs rows show reported token usage and cost, with the full figures and their source in the inspector.
 - The `accounting` call on the service returns the same data to any client.
 
 ## Budgets and fallback routes

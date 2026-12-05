@@ -23,6 +23,8 @@ export interface JobCard {
   tone: JobCardTone;
   stalled: boolean;
   closed: boolean;
+  age: string;
+  duration: string;
   lines: JobCardLine[];
   short: string;
 }
@@ -54,6 +56,8 @@ export function jobCard(job: JobsLiveRow, now: number, closed = false, mine = ''
   const name = o?.sessionTitle || (o?.sessionId ? `${T.session} ${o.sessionId.slice(0, 8)}` : o?.label || T.noSession);
   const kind = o?.kind ? o.label && o.label !== o.kind ? `${o.kind} / ${o.label}` : o.kind : o?.label || T.unknownOrigin;
   const duration = span((closed ? job.endedAt ?? job.lastActivityAt : now) - (job.startedAt ?? job.createdAt ?? job.lastActivityAt));
+  const started = job.startedAt != null ? `${T.started} ${since(now - job.startedAt)} ${T.ago}` : `${T.queued} ${since(now - (job.createdAt ?? job.lastActivityAt))}`;
+  const ended = closed && job.endedAt != null ? `${T.ended} ${since(now - job.endedAt)} ${T.ago}` : '';
   const lines = [
     { ...line('name', job.name || T.notNamed), muted: !job.name },
     line('origin', join([name, mine && o?.sessionId === mine && T.thisSession, kind !== name && kind, o?.intent,
@@ -61,9 +65,7 @@ export function jobCard(job: JobsLiveRow, now: number, closed = false, mine = ''
     line('job', join([job.id, job.route + (job.model ? ` (${job.model})` : ''), job.activity,
       job.tools && `${T.tools} ${job.tools}`, job.dataTier && `${T.data} ${job.dataTier}`,
       job.depth != null && `${T.depth} ${job.depth}`, job.parentJobId && `${T.child} ${job.parentJobId.slice(0, 12)}`, job.named && T.named])),
-    line('timing', join([job.state.replace(/_/g, ' '), job.stalled && T.stalled.toUpperCase(),
-      job.startedAt != null ? `${T.started} ${since(now - job.startedAt)} ${T.ago}` : `${T.queued} ${since(now - (job.createdAt ?? job.lastActivityAt))}`,
-      closed && job.endedAt != null && `${T.ended} ${since(now - job.endedAt)} ${T.ago}`, `${closed ? T.took : T.elapsed} ${duration}`])),
+    line('timing', join([job.state.replace(/_/g, ' '), job.stalled && T.stalled.toUpperCase(), started, ended, `${closed ? T.took : T.elapsed} ${duration}`])),
     closed ? line('result', join([job.exitCode != null && `${T.exit} ${job.exitCode}`, job.reason, job.summary]) || T.noDetails)
       : line('activity', join([`${T.lastOutput} ${since(now - job.lastActivityAt)} ${T.ago}`, job.summary, job.activityLine])),
   ];
@@ -71,7 +73,7 @@ export function jobCard(job: JobsLiveRow, now: number, closed = false, mine = ''
     `${tokens(job.usage.inputTokens)} ${T.tokensIn} / ${tokens(job.usage.outputTokens)} ${T.tokensOut}`,
     job.usage.costUsd != null && money(job.usage.costUsd),
   ])));
-  return { id: job.id, state: job.state, tone, stalled: job.stalled, closed, lines, short: join([name, job.route, duration]) };
+  return { id: job.id, state: job.state, tone, stalled: job.stalled, closed, age: ended || started, duration, lines, short: join([name, job.route, duration]) };
 }
 
 export function jobsCards(snapshot: JobsLiveSnapshot, options: JobsCardOptions) {

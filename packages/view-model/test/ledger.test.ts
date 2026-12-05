@@ -54,10 +54,14 @@ describe('the shared ledger view', () => {
   it('polls browser changes from the last cursor and retains data through a failure', async () => {
     const model = new LedgerModel(), t = transport(); await model.start(t.api);
     expect(model.cursor).toBe('7');
+    const seen = model.countsUpdatedAt;
+    expect(seen).not.toBeNull();
     t.call.mockRejectedValueOnce(new Error('disconnected')); await model.poll(t.api);
     expect(model.error).toBe('disconnected'); expect(model.jobs).toHaveLength(1);
+    expect(model.countsUpdatedAt).toBe(seen);
     await model.poll(t.api); expect(model.error).toBe('');
     expect(t.call).toHaveBeenCalledWith('ledger_changes', { since: '7', limit: 1000 }); model.stop();
+    model.reset(); expect(model.countsUpdatedAt).toBeNull();
   });
 
   it('reconnects a pipe watch from its processed cursor and closes it on exit', async () => {
