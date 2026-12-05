@@ -1,4 +1,4 @@
-import type { ProviderPlugin } from '../types.js';
+import type { HttpResponse, ProviderPlugin } from '../types.js';
 import { HttpError, json, obj } from '../util.js';
 import { readFleet } from '../fleet.js';
 import { isHomeHost, keyMayGoTo } from '../net.js';
@@ -40,8 +40,14 @@ export const cogitator: ProviderPlugin = {
     if (!key) throw new Error('No manage key yet. Add one in settings.');
     let body: unknown;
     const base = baseOf(settings), headers = { Authorization: `Bearer ${key}` };
-    try { body = await json(host, { url: `${base}/api/v1/hosts`, headers, timeoutMs: 5000 }); }
-    catch (error) {
+    const request = { url: `${base}/api/v1/hosts`, headers, timeoutMs: 20000 };
+    try {
+      let response: HttpResponse;
+      try { response = await host.http(request); }
+      catch { response = await host.http(request); }
+      if (response.status < 200 || response.status >= 300) throw new HttpError(response.status);
+      body = JSON.parse(response.body || '{}');
+    } catch (error) {
       if (error instanceof HttpError && error.status === 403) throw new Error('Key cannot read the fleet. Use a key with the manage scope.');
       if (error instanceof HttpError && error.status === 401) throw new Error('Key not accepted by Cogitator. Check it in settings.');
       throw new Error(error instanceof HttpError ? `Could not read the fleet: Cogitator returned HTTP ${error.status}` : 'Could not reach Cogitator.');

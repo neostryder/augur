@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { baseOf, DEFAULT_BASE } from '../src/providers/cogitator.js';
 import { cogitator, readFleet, compactFleet, fleetOf, fleetCatalog, withCompactFleet, collect, defaultConfig, COGITATOR_MODELS } from '../src/index.js';
 import type { FleetReading, Host, HttpRequest, HttpResponse, Snapshot } from '../src/index.js';
@@ -77,11 +77,40 @@ describe('the Cogitator provider', () => {
     expect(h.seen.map(req => req.url)).toEqual([`${DEFAULT_BASE}/api/v1/hosts`, `${DEFAULT_BASE}/api/v1/catalog`, 'http://bilbo:8470/api/v1/catalog', 'http://aragorn:8470/api/v1/catalog']);
     for (const req of h.seen) {
       expect(req.headers).toEqual({ Authorization: 'Bearer k-manage' });
-      expect(req.timeoutMs).toBe(5000);
+      expect(req.timeoutMs).toBe(req.url.endsWith('/hosts') ? 20000 : 5000);
     }
     expect(r.detail).toBe('2 of 3 machines up');
     expect(r.meters).toEqual([]);
     expect((r.notes!.fleet as { machines: unknown[] }).machines).toHaveLength(3);
+  });
+
+  it('reads a fleet that takes 8.5 seconds to respond', async () => {
+    vi.useFakeTimers();
+    try {
+      const delay = 8500;
+      const h = host(req => {
+        if (!req.url.endsWith('/hosts')) return ok({});
+        const timeout = req.timeoutMs ?? 0;
+        return new Promise((resolve, reject) => setTimeout(() => {
+          if (timeout <= delay) reject(new Error('ETIMEDOUT'));
+          else resolve(ok(hosts));
+        }, Math.min(delay, timeout)));
+      });
+      const result = cogitator.fetch(h, {});
+      await Promise.all([expect(result).resolves.toMatchObject({ detail: '2 of 3 machines up' }), vi.advanceTimersByTimeAsync(delay)]);
+      expect(h.seen.filter(req => req.url.endsWith('/hosts'))).toHaveLength(1);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('retries the hosts request once after a timeout', async () => {
+    const h = host(req => {
+      if (!req.url.endsWith('/hosts')) return ok({});
+      if (h.seen.length === 1) throw new Error('ETIMEDOUT');
+      return ok(hosts);
+    });
+    await expect(cogitator.fetch(h, {})).resolves.toMatchObject({ detail: '2 of 3 machines up' });
+    expect(h.seen.filter(req => req.url.endsWith('/hosts'))).toHaveLength(2);
+    expect(h.seen[1]).toEqual(h.seen[0]);
   });
 
   it.each([404, 401, 403, 500, 'timeout', 'bad JSON'])('keeps the fleet and seeded knowledge when the gateway catalog returns %s', async failure => {
@@ -149,12 +178,21 @@ describe('the Cogitator provider', () => {
     await expect(cogitator.fetch(host(() => ok(hosts), {}), {})).rejects.toThrow('No manage key yet');
   });
 
-  it('names a key without the manage scope', async () => {
-    await expect(cogitator.fetch(host(() => ({ status: 403, headers: {}, body: '{}' })), {})).rejects.toThrow('manage scope');
+  it.each([
+    [403, 'Key cannot read the fleet. Use a key with the manage scope.'],
+    [401, 'Key not accepted by Cogitator. Check it in settings.'],
+    [503, 'Could not read the fleet: Cogitator returned HTTP 503'],
+    [200, 'Could not reach Cogitator.'],
+  ])('reports a hosts response with status %s and invalid JSON after one request', async (status, message) => {
+    const h = host(() => ({ status, headers: {}, body: '{' }));
+    await expect(cogitator.fetch(h, {})).rejects.toThrow(message);
+    expect(h.seen).toHaveLength(1);
   });
 
-  it('says Cogitator is not reachable when the gateway is off', async () => {
-    await expect(cogitator.fetch(host(() => { throw new Error('ECONNREFUSED'); }), {})).rejects.toThrow('Could not reach Cogitator');
+  it('says Cogitator is not reachable after two network failures', async () => {
+    const h = host(() => { throw new Error('ECONNREFUSED'); });
+    await expect(cogitator.fetch(h, {})).rejects.toThrow('Could not reach Cogitator.');
+    expect(h.seen).toHaveLength(2);
   });
 
   it('keeps the last reading, marked stale, while the gateway is down', async () => {

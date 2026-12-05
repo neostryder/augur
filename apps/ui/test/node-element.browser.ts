@@ -328,12 +328,24 @@ export async function exerciseUsage(theme: 'dark' | 'light', kind: 'desktop' | '
       fetchedAt: at, meters: [{ id: 'week', label: 'Weekly SuperGrok limit', usedPct: 37, resetsAt: reset }], money: [] },
   };
   let saved = 0, online = true, sent = 0;
+  let finishStop!: () => void;
+  const stopped = new Promise<void>(resolve => { finishStop = resolve; });
+  const serviceCommands: string[] = [];
+  let startCode = 0;
   const popup: number[][] = [];
   const shell = {
     kind, host: { platform: kind === 'desktop' ? 'windows' : 'browser' },
     async setSecret(name: string) { if (name === 'minimax.apiKey') saved++; },
     async saveConfig() {},
     ...(kind === 'desktop' ? { async setPopupPinned() {}, async installUpdate() {}, async maxPopupHeight() { return 560; }, async setPopupSize(...size: number[]) { popup.push(size); },
+      async dispatch(args: string[]) {
+        if (args[0] === 'service' && (args[1] === 'stop' || args[1] === 'start')) {
+          serviceCommands.push(args.join(' '));
+          if (args[1] === 'stop') await stopped;
+          else if (startCode) return { code: startCode, stdout: '', stderr: '' };
+        }
+        return { code: 0, stdout: '{}', stderr: '' };
+      },
       async ledgerCall(method: string, params: { action: string; want?: string }) {
         if (method !== 'share') return null;
         if (!online) throw new Error('The share could not be reached.');
@@ -389,6 +401,19 @@ export async function exerciseUsage(theme: 'dark' | 'light', kind: 'desktop' | '
     const [width, height] = popup.at(-1) ?? [0, 0];
     check(q('#app').dataset.usageFit !== '1' ? width > 400 && height <= 560 : height <= 560, 'The popup must add a column before it scrolls.');
     check(q('#shell-update').dataset.action === 'update-install', 'The header update control must install in one click.');
+    const restart = q<HTMLButtonElement>('#shell-restart');
+    check(restart.previousElementSibling === q('#shell-update') && restart.dataset.action === 'service-restart', 'Usage must place the service restart action beside Update.');
+    check(restart.textContent === 'Restart' && restart.getAttribute('aria-label') === 'Restart service', 'Restart must have a visible and accessible label.');
+    restart.click(); await wait(0);
+    check(restart.disabled && restart.getAttribute('aria-busy') === 'true' && restart.textContent === 'Restarting', 'Restart must show that it is busy while the service stops.');
+    restart.click();
+    check(serviceCommands.join() === 'service stop --json', 'A click while busy must leave the first restart in progress.');
+    finishStop(); await wait(0);
+    check(serviceCommands.join() === 'service stop --json,service start --json', 'Restart must stop and start the service.');
+    check(!restart.disabled && q('.restart-note[role="status"]').textContent === 'Restarted. Jobs that were running kept going.', 'Usage must show the service restart note.');
+    startCode = 1;
+    restart.click(); await wait(0);
+    check(!restart.disabled && q('.restart-note[role="alert"]').textContent === 'The service did not start again.', 'Usage must show the service restart error.');
     check(q('.usage-share').textContent?.includes('Serving backup') && q('.usage-share').textContent?.includes('24 h'), 'Connected roles must show serving and reported counts.');
     q('#share-model').click(); await wait(0);
     check(q('.usage-share').textContent?.includes('Field notes') && !q('.usage-share').textContent?.includes('24 h'), 'Unreported model counts must be omitted.');
@@ -402,6 +427,7 @@ export async function exerciseUsage(theme: 'dark' | 'light', kind: 'desktop' | '
     check(q('.usage-share').textContent?.includes('Not connected') && !q('.usage-share').textContent?.includes('Field notes'), 'A disconnected share must hide the previous response.');
     online = true; await app.loadShare();
   } else {
+    check(!document.getElementById('shell-restart'), 'The phone must omit Restart when its shell cannot control the service.');
     check(q('#provider-grok').textContent?.includes('Sign in on desktop') && !document.getElementById('shell-pin'), 'The phone must explain where to renew the session.');
     const size = q('#shell-refresh').getBoundingClientRect();
     check(size.width >= 44 && size.height >= 44, 'Touch targets must be at least 44 pixels.');

@@ -112,6 +112,7 @@ export class App {
   private localSel: string | null = null;
   private localJobs: JobRecord[] | null = null;
   private servicePage: ServiceModel = { lines: null, service: null, runJobs: false, agentApproval: 'risky', note: '', error: '', busy: false, unavailable: '' };
+  private restartFeedback: Pick<ServiceModel, 'note' | 'error'> | null = null;
   private routesPage: RoutesModel = { file: null, error: '', health: null, sel: null, draft: null, formError: '', note: '', models: [], confirmDelete: false, busy: false, canTest: false, testing: false, testNote: '', keyStored: null, keyNote: '', add: null, canAdd: false };
   private timer: ReturnType<typeof setInterval> | undefined;
   private lastRun = 0;
@@ -1004,7 +1005,8 @@ export class App {
   private drawStrip(): void {
     if (!this.strip) return;
     const html = renderStrip({ pinned: this.pinned, canPin: !!this.shell.setPopupPinned, alerts: feedFor(this.currentFeed(), 'augur'), open: this.alertsOpen,
-      shell: { view: this.view, theme: this.config.layout.theme, pending: pendingCount(this.config), dispatch: !!(this.shell.dispatch || this.shell.ledgerCall), update: this.update, canInstall: !!this.shell.installUpdate, busy: this.busy, setup: this.firstRun } });
+      shell: { view: this.view, theme: this.config.layout.theme, pending: pendingCount(this.config), dispatch: !!(this.shell.dispatch || this.shell.ledgerCall), update: this.update, canInstall: !!this.shell.installUpdate, busy: this.busy, setup: this.firstRun,
+        restart: this.view === 'dashboard' && this.shell.dispatch ? { busy: this.servicePage.busy, ...this.restartFeedback } : undefined } });
     this.strip.classList.toggle('pinned', this.pinned);
     if (html === this.stripHtml) return;
     this.stripHtml = html;
@@ -1451,6 +1453,8 @@ export class App {
 
   private async restartService(): Promise<void> {
     const page = this.servicePage;
+    if (page.busy) return;
+    this.restartFeedback = null;
     page.busy = true; page.note = ''; page.error = '';
     await this.render();
     try {
@@ -1460,6 +1464,8 @@ export class App {
       else page.note = 'Restarted. Jobs that were running kept going.';
     } catch (e) { page.error = e instanceof Error ? e.message : String(e); }
     page.busy = false;
+    this.restartFeedback = { note: page.note, error: page.error };
+    if (this.view === 'dashboard') await this.render();
     await this.loadService();
   }
 
