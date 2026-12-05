@@ -466,7 +466,7 @@ describe('the server', () => {
     const client = new Client({ name: 'test', version: '1' });
     await Promise.all([server.connect(a), client.connect(b)]);
     const { tools } = await client.listTools();
-    expect(tools.map(t => t.name).sort()).toEqual(['alias_list', 'augur_alerts', 'augur_backlog_add', 'augur_backlog_list', 'augur_backlog_status', 'augur_balance', 'augur_cancel', 'augur_job', 'augur_job_counts', 'augur_jobs', 'augur_models', 'augur_nodes', 'augur_pick', 'augur_pick_preview', 'augur_policy', 'augur_policy_edit', 'augur_pressure', 'augur_prose_add', 'augur_prose_list', 'augur_prose_status', 'augur_replay', 'augur_reset_plan', 'augur_resets', 'augur_route_add', 'augur_routes', 'augur_run', 'augur_share', 'augur_smoke', 'gate_report', 'gate_status']);
+    expect(tools.map(t => t.name).sort()).toEqual(['alias_list', 'augur_alerts', 'augur_backlog_add', 'augur_backlog_list', 'augur_backlog_status', 'augur_balance', 'augur_cancel', 'augur_code', 'augur_job', 'augur_job_counts', 'augur_jobs', 'augur_models', 'augur_nodes', 'augur_pick', 'augur_pick_preview', 'augur_policy', 'augur_policy_edit', 'augur_pressure', 'augur_prose_add', 'augur_prose_list', 'augur_prose_status', 'augur_replay', 'augur_reset_plan', 'augur_resets', 'augur_route_add', 'augur_routes', 'augur_run', 'augur_share', 'augur_smoke', 'gate_report', 'gate_status']);
     expect(tools.map(t => t.name)).not.toContain('prose_approve');
     expect(tools.some(t => /alias_(accept|reject)/.test(t.name))).toBe(false);
     expect(tools.some(t => /backlog_(run|drop|release)/.test(t.name))).toBe(false);
@@ -517,6 +517,17 @@ describe('the server', () => {
     expect(res.isError).toBe(true);
     expect(calls).toHaveLength(0);
     await client.close();
+  });
+  it('submits a coding workflow as an automated caller and returns its parent id', async () => {
+    const calls: Calls[] = [], [a, b] = InMemoryTransport.createLinkedPair();
+    const server = buildServer(createTools(deps({ code: { id: 'parent', warnings: [] } }, calls)), 'test');
+    const client = new Client({ name: 'test', version: '1' });
+    await Promise.all([server.connect(a), client.connect(b)]);
+    try {
+      const result = await client.callTool({ name: 'augur_code', arguments: { prompt: 'Change the parser.', data_tier: 'internal', name: 'Parser changes', wait_s: 0 } });
+      expect(result.structuredContent).toMatchObject({ id: 'parent' });
+      expect(calls).toMatchObject([{ method: 'code', params: { prompt: 'Change the parser.', dataTier: 'internal', caller: { intent: 'automated' }, stamp: { name: 'Parser changes' } } }]);
+    } finally { await client.close(); await server.close(); }
   });
   it('refuses a released flag in an external MCP run request', async () => {
     const calls: Calls[] = [], [a, b] = InMemoryTransport.createLinkedPair();

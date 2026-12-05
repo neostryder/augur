@@ -267,6 +267,8 @@ augur run luna --activity write_code --data internal --prompt "Add tests for par
 augur usage
 ```
 
+Use `augur code --data internal --prompt "Add tests for parse()" --wait` or the `augur_code` MCP tool to run a plan, implementation, and independent review under one job. When the review passes, `augur apply <job>` applies the patch to your working folder. [Coding workflow](docs/configuring.md#coding-workflow) describes the pools, fix rounds, and alerts.
+
 Here `luna` is a route you added on the Routes page. To add one, choose Add route, name it, pick the model it runs and the adapter that runs it (Codex CLI, Grok CLI, GitHub Copilot CLI, an OpenAI-style or Anthropic-style API, or fal video, among others), and fill in the options the form marks as required. Test route sends one word through it, so a bad path or a missing key shows up before an agent depends on the route.
 
 A run has to state its activity and data tier, and it has to follow a pick made for the same caller in the last hour. You can skip the pick for a single run with `--allow unpicked`; an agent cannot. `--activity` takes one of `write_code`, `review_code`, `research`, `reason_critique`, `draft_prose`, `summarize_extract`, `long_context`, `bulk_tagging`, `typed_decisions`, `read_images`, `generate_images`, `image_to_image`, `generate_video`, `speech`, `embed`, `transcribe`, `moderate`, `translate` or `reverse_engineering`. `--data` takes `public`, `internal`, `sensitive` or `regulated`, and a model is only offered for data at or below the tier its rules allow. A caller is whatever asks: the `augur` command, an MCP client or a script. `augur --help` lists every command.

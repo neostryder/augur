@@ -171,7 +171,7 @@ export interface NodeJobPage {
 export interface LedgerAlert {
   version: 1;
   id: string;
-  type: 'job.stalled' | 'job.failed' | 'job.over-usual-time';
+  type: 'job.stalled' | 'job.failed' | 'job.over-usual-time' | 'job.coding-tripwire';
   at: number;
   jobId: string;
   node: string;

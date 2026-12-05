@@ -1,5 +1,5 @@
 // Stands in for a harness in tests. Reads directives from standard input, one per line:
-//   SLEEP n | WRITE file | EXIT n | GRANDCHILD marker | ESCAPE marker | HANG | BUSY n | ENV NAME | FLOOD mb | SUBMIT-CHILD
+//   SLEEP n | WRITE file | EXIT n | GRANDCHILD marker | ESCAPE marker | HANG | BUSY n | ENV NAME | FLOOD mb | STDOUT-JSON json | SUBMIT-CHILD
 // Understands the arguments `codex exec` gets: `-o <file>` receives the final message, and `--json` makes it print a turn.completed event.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -30,6 +30,7 @@ function run() {
     else if (cmd === 'HANG') hang = true;
     else if (cmd === 'BUSY') { const until = Date.now() + Number(arg) * 1000; while (Date.now() < until) { /* burns processor time and prints nothing */ } }
     else if (cmd === 'ENV') echo.push(`ENV ${arg}=${process.env[arg] ?? '<unset>'}`);
+    else if (cmd === 'STDOUT-JSON') echo.push(line.slice('STDOUT-JSON '.length));
     else if (cmd === 'GRANDCHILD') spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)', arg], { stdio: 'ignore', windowsHide: true });
     else if (cmd === 'ESCAPE') spawn(process.execPath, ['-e', 'setInterval(()=>{},1000)', arg], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
     else if (cmd === 'FLOOD') { const chunk = 'héllo 世界 '.repeat(64) + '\n'; for (let i = 0; i < Number(arg) * 1024 * 1024 / chunk.length; i++) process.stdout.write(chunk); }

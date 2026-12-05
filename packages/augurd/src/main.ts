@@ -244,7 +244,7 @@ export async function startService(opts: ServiceOptions = {}) {
   return {
     supervisor, store, config,
     engine, web,
-    async stop() { await delivery.close(); jobPoller.close(); clearInterval(ledgerPoll); clearInterval(ledgerMaintenance); clearInterval(ledgerRetention); await web?.close(); await chatWeb?.close(); chat?.close(); users?.close(); engine?.stop(); clearInterval(timer); clearInterval(daily); clearInterval(hourly); clearInterval(notices); await server.close(); await engine?.flush(); store.close(); log('stopped'); },
+    async stop() { supervisor.stopCoding(); await delivery.close(); jobPoller.close(); clearInterval(ledgerPoll); clearInterval(ledgerMaintenance); clearInterval(ledgerRetention); await web?.close(); await chatWeb?.close(); chat?.close(); users?.close(); engine?.stop(); clearInterval(timer); clearInterval(daily); clearInterval(hourly); clearInterval(notices); await server.close(); await engine?.flush(); store.close(); log('stopped'); },
   };
 }
 

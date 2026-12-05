@@ -69,7 +69,7 @@ export function rotateWebToken(dir: string): string {
 export type Role = 'owner' | 'agent';
 
 /** What an agent token may call. Everything else, including every request that records a person's word (a prompt, a pick answer, a grade label) and the engine's settings, is the owner's. */
-export const AGENT_METHODS: ReadonlySet<string> = new Set(['ledger_list', 'ledger_get', 'ledger_counts', 'ledger_changes', 'ledger_watch', 'ledger_nodes', 'ledger_refresh', 'ledger_alerts', 'ledger_smoke_latest', 'ping', 'submit', 'smoke', 'replay', 'status', 'list', 'events', 'logs', 'result', 'cancel', 'pick', 'pressure', 'balance', 'gate_status', 'gate_report', 'resets', 'reset_plan', 'routes', 'route_add', 'prose_add', 'prose_list', 'prose_status', 'backlog_add', 'backlog_list', 'backlog_status', 'share']);
+export const AGENT_METHODS: ReadonlySet<string> = new Set(['ledger_list', 'ledger_get', 'ledger_counts', 'ledger_changes', 'ledger_watch', 'ledger_nodes', 'ledger_refresh', 'ledger_alerts', 'ledger_smoke_latest', 'ping', 'submit', 'code', 'smoke', 'replay', 'status', 'list', 'events', 'logs', 'result', 'cancel', 'pick', 'pressure', 'balance', 'gate_status', 'gate_report', 'resets', 'reset_plan', 'routes', 'route_add', 'prose_add', 'prose_list', 'prose_status', 'backlog_add', 'backlog_list', 'backlog_status', 'share']);
 
 /** A job request as an agent may make it: it cannot say a person is at the terminal or named the model, and it cannot waive the pick or quota checks. */
 export function attestAgentRequest(req: JobRequest): JobRequest {
@@ -80,7 +80,7 @@ export function attestAgentRequest(req: JobRequest): JobRequest {
 }
 
 /** The web token can read and run jobs, change job alert settings, and read delivery health. Execution calls keep the agent restrictions. */
-export const HTTP_DISPATCH_METHODS: ReadonlySet<string> = new Set(['ledger_list', 'ledger_get', 'ledger_counts', 'ledger_changes', 'ledger_nodes', 'ledger_refresh', 'ledger_alerts', 'ledger_smoke_latest', 'ledger_settings', 'ledger_settings_set', 'ledger_delivery', 'submit', 'replay', 'status', 'list', 'events', 'logs', 'result', 'cancel', 'pick', 'routes']);
+export const HTTP_DISPATCH_METHODS: ReadonlySet<string> = new Set(['ledger_list', 'ledger_get', 'ledger_counts', 'ledger_changes', 'ledger_nodes', 'ledger_refresh', 'ledger_alerts', 'ledger_smoke_latest', 'ledger_settings', 'ledger_settings_set', 'ledger_delivery', 'submit', 'code', 'replay', 'status', 'list', 'events', 'logs', 'result', 'cancel', 'pick', 'routes']);
 
 export class IpcServer {
   private server: net.Server | null = null;
@@ -150,6 +150,14 @@ export class IpcServer {
         if (request?.released !== undefined) throw new Error('Only the service runner may set released.');
         if (role === 'agent' && request?.allow?.includes('unpicked')) throw new Error('An agent cannot skip the pick check.');
         const result = this.sup.submit(role === 'agent' ? attestAgentRequest(request) : request);
+        if ('id' in result) this.sup.attributeJob(result.id, peer);
+        return result;
+      }
+      case 'code': {
+        const request = p as unknown as Methods['code']['params'];
+        if (!isObj(request.caller)) throw new Error('Give a caller for the coding workflow.');
+        const caller = role === 'agent' ? { kind: request.caller.kind, label: request.caller.label, session: request.caller.session, stamp: request.caller.stamp, intent: 'automated' as const } : request.caller;
+        const result = this.sup.code({ ...request, caller });
         if ('id' in result) this.sup.attributeJob(result.id, peer);
         return result;
       }
@@ -441,10 +449,11 @@ export class IpcServer {
               try {
                 if (req.stamp !== undefined && !validStamp(req.stamp)) throw new Error('The connection stamp is invalid.');
                 let params = req.params;
-                if (req.method === 'submit' && isObj(params) && params.stamp !== undefined && !validStamp(params.stamp)) throw new Error('The job stamp is invalid.');
-                if (req.method === 'submit' && isObj(params) && isObj(params.caller) && params.caller.stamp !== undefined && !validStamp(params.caller.stamp)) throw new Error('The job stamp is invalid.');
+                const submission = req.method === 'submit' || req.method === 'code';
+                if (submission && isObj(params) && params.stamp !== undefined && !validStamp(params.stamp)) throw new Error('The job stamp is invalid.');
+                if (submission && isObj(params) && isObj(params.caller) && params.caller.stamp !== undefined && !validStamp(params.caller.stamp)) throw new Error('The job stamp is invalid.');
                 if (req.method === 'replay' && isObj(params) && isObj(params.caller) && req.stamp) params = { ...params, caller: { ...params.caller, stamp: { ...req.stamp, ...(isObj(params.caller.stamp) ? params.caller.stamp : {}) } } };
-                if (req.method === 'submit' && isObj(params) && req.stamp) params = { ...params, stamp: { ...req.stamp, ...(isObj(params.caller) && isObj(params.caller.stamp) ? params.caller.stamp : {}), ...(isObj(params.stamp) ? params.stamp : {}) } };
+                if (submission && isObj(params) && req.stamp) params = { ...params, stamp: { ...req.stamp, ...(isObj(params.caller) && isObj(params.caller.stamp) ? params.caller.stamp : {}), ...(isObj(params.stamp) ? params.stamp : {}) } };
                 return { id: req.id, result: (await this.handle(req.method, params, role, req.method === 'submit' || req.method === 'smoke' ? await readPipePeer(sock) : pipePeer(sock))) ?? null };
               } catch (e) { return { id: req.id, error: { code: 'failed', message: (e as Error).message } }; }
             };

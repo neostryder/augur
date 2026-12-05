@@ -49,6 +49,7 @@ export const REPLAY_TEXT = {
 
 const HELP = `augur                   at a terminal, opens the full-screen app
 augur smoke <route> [--json]          Run a fixed write check in a temporary directory
+augur code --data <tier> (--prompt <text> | --prompt-file <file|->) [--cwd <dir>] [--wait]
 augur run <route> --prompt-file <file|-> | --prompt <text> [options]
   --activity <a>     required. One of: ${ACTIVITIES.join(', ')}
   --data <tier>      required. ${DATA_TIERS.join(' | ')}
@@ -184,7 +185,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
   const opt = (n: string) => { const v = p.flags.get(n); return typeof v === 'string' ? v : undefined; };
   const say = (human: string, data: unknown) => io.out(json ? JSON.stringify(data) + '\n' : human + '\n');
   let stamp: Stamp;
-  try { stamp = cliStamp(io, opt, cmd === 'run' ? opt('name') : undefined); } catch (error) { io.err(`${(error as Error).message}\n`); return EXIT_CODES.usage; }
+  try { stamp = cliStamp(io, opt, cmd === 'run' || cmd === 'code' ? opt('name') : undefined); } catch (error) { io.err(`${(error as Error).message}\n`); return EXIT_CODES.usage; }
   const opts = { stamp, dir: dataDir(io.env), ...(io.env.AUGURD_PIPE ? { pipe: io.env.AUGURD_PIPE } : {}) };
   // With no command at a terminal, `augur` opens the full-screen app; piped or scripted, it prints the help.
   if (!cmd && !p.flags.size && io.interactive) {
@@ -197,6 +198,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
   try {
     switch (cmd) {
       case 'run': return await run(rest, p, io, opts, say, opt, json);
+      case 'code': return await code(rest, p, io, opts, say, opt, json);
       case 'smoke': {
         if (rest.length !== 1) { io.err('Use augur smoke <route> [--json].\n'); return EXIT_CODES.usage; }
         const route = need(rest[0], 'route'), parentId = io.env.AUGUR_JOB_ID;
@@ -714,14 +716,43 @@ function backlogLine(x: Record<string, unknown>): string {
   return `${x.id}  ${x.author}  ${x.status}  ${x.route}  activity=${x.activity} requester=${x.requester} repo=${x.repo}  data=${x.data} tools=${x.tools} output=${x.output} cwd=${x.cwd} prompt=${source} estimate=${x.estimate ?? 1} deadline=${x.deadline ?? 'none'}  ${x.task}${log ? `\nStatus log: ${log}` : ''}`;
 }
 
+function promptText(io: Io, opt: (n: string) => string | undefined): string | null {
+  const pf = opt('prompt-file'), text = opt('prompt');
+  if ((pf === undefined) === (text === undefined)) { io.err('Give the prompt with --prompt <text> or --prompt-file <file|->.\n'); return null; }
+  // The CLI is the person's own process, so it reads the prompt file itself and sends the text. The service reads a prompt file only from inside the job's folder.
+  if (pf === undefined) return text as string;
+  if (pf === '-') return io.stdin();
+  try { return readFileSync(resolve(io.cwd, pf), 'utf8'); } catch { io.err(`The prompt file ${pf} could not be read.\n`); return null; }
+}
+
+async function code(rest: string[], p: Parsed, io: Io, opts: Opts, say: (h: string, d: unknown) => void, opt: (n: string) => string | undefined, json: boolean): Promise<number> {
+  const dataTier = opt('data') as DataTier, intent = runsInsideJob(io) ? 'automated' : opt('caller') ?? io.env.AUGUR_CALLER ?? 'interactive';
+  if (rest.length || !DATA_TIERS.includes(dataTier) || (intent !== 'interactive' && intent !== 'automated')) {
+    io.err('Use augur code --data <public|internal|sensitive|regulated> --prompt <text> or --prompt-file <file|->.\n');
+    return EXIT_CODES.usage;
+  }
+  const prompt = promptText(io, opt);
+  if (prompt === null) return EXIT_CODES.usage;
+  const parentId = io.env.AUGUR_JOB_ID;
+  const res = await call('code', { prompt, dataTier, cwd: resolve(io.cwd, opt('cwd') ?? '.'), stamp: opts.stamp,
+    caller: { kind: parentId ? 'job' : 'cli', intent, session: opts.stamp?.sessionId },
+    ...(parentId ? { parent: { jobId: parentId, rootJobId: io.env.AUGUR_ROOT_JOB_ID ?? parentId, depth: 0 } } : {}) }, opts);
+  if ('rejected' in res) { io.err(`Rejected (${res.rejected.code}): ${res.rejected.reason}\n`); if (json) io.out(JSON.stringify(res) + '\n'); return EXIT_CODES.rejected; }
+  if (!p.flags.has('wait')) { say(res.id, res); return EXIT_CODES.completed; }
+  const w = await waitFor(res.id, null, io, opts, json, true);
+  if (w.code === EXIT_CODES.wait_timeout || w.code === EXIT_CODES.usage) return w.code;
+  const result = await call('result', { id: res.id }, opts);
+  if (result) {
+    if (!json && result.job.reason) io.err(failureLine(result.job.reason) + '\n');
+    say([`Coding workflow ${res.id}: ${result.job.state}.`, result.answer, result.job.patch ? `Run augur apply ${res.id} to apply the reviewed patch.` : null].filter(Boolean).join('\n'), result);
+  }
+  return w.code;
+}
+
 async function run(rest: string[], p: Parsed, io: Io, opts: Opts, say: (h: string, d: unknown) => void, opt: (n: string) => string | undefined, json: boolean): Promise<number> {
   if (p.flags.has('released')) { io.err('--released is set only by the service runner.\n'); return EXIT_CODES.usage; }
-  const route = need(rest[0], 'route');
-  const pf = opt('prompt-file'), text = opt('prompt');
-  if ((pf === undefined) === (text === undefined)) { io.err('Give the prompt with --prompt <text> or --prompt-file <file|->.\n'); return EXIT_CODES.usage; }
-  // The CLI is the person's own process, so it reads the prompt file itself and sends the text. The service reads a prompt file only from inside the job's folder.
-  let promptText: string | undefined = pf === '-' ? io.stdin() : text;
-  if (pf !== undefined && pf !== '-') { try { promptText = readFileSync(resolve(io.cwd, pf), 'utf8'); } catch { io.err(`The prompt file ${pf} could not be read.\n`); return EXIT_CODES.usage; } }
+  const route = need(rest[0], 'route'), text = promptText(io, opt);
+  if (text === null) return EXIT_CODES.usage;
   // What the work is and how sensitive its data is decide which models may see it, so neither has a default. Tools and output default to the least authority.
   if (opt('activity') === undefined || opt('data') === undefined) { io.err('Give --activity and --data. The data tier decides which models may see the task, so it is never assumed.\n'); return EXIT_CODES.usage; }
   const pick = <T extends string>(name: string, list: readonly T[], d: T): T | null => { const v = (opt(name) ?? d) as T; return list.includes(v) ? v : null; };
@@ -750,7 +781,7 @@ async function run(rest: string[], p: Parsed, io: Io, opts: Opts, say: (h: strin
   const req: JobRequest = {
     stamp: opts.stamp,
     route, activity: activity as ActivityId, dataTier: dataTier as DataTier, tools: tools as ToolTier, output: output as OutputMode, cwd: resolve(io.cwd, opt('cwd') ?? '.'),
-    prompt: { text: promptText as string }, ...(effort !== undefined ? { effort } : {}), ...(schema !== undefined ? { schema } : {}),
+    prompt: { text }, ...(effort !== undefined ? { effort } : {}), ...(schema !== undefined ? { schema } : {}),
     ...(p.flags.has('keep-prompt') ? { persistPrompt: true } : {}),
     ...(opt('expect-file') ? { expectFile: opt('expect-file') as string } : {}), ...(opt('timeout') ? { timeoutS: Number(opt('timeout')) } : {}),
     ...(p.flags.has('named') ? { named: true } : {}), ...(attach.length ? { attach } : {}), ...(p.flags.has('urgent') ? { urgent: true } : {}),

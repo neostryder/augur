@@ -45,6 +45,8 @@ import { appendGate, gateTotals, readGate } from './balance-files.js';
 import { PremiumBacklog } from './premium-backlog.js';
 import type { BacklogItem, BacklogStatus } from './premium-backlog.js';
 import { QUICK_ADAPTERS, Slots } from './slots.js';
+import { CODING_ADAPTER, CODING_ROLES, REVIEW_SCHEMA, codingRouteProblem, runCoding } from './coding.js';
+import type { CodingRole, CodingStep } from './coding.js';
 
 export const REPLAY_TEXT = {
   unknownJob: 'No job has that id.',
@@ -98,6 +100,7 @@ export function systemdScopes(): boolean {
 }
 
 export type SubmitResult = { id: string; warnings: string[] } | { rejected: Rejection };
+type SubmitChain = { req: JobRequest; hops: string[]; resumes?: number; netTries?: number; coding?: CodingStep };
 
 const readJson = <T>(path: string): T | null => { try { return JSON.parse(readFileSync(path, 'utf8')) as T; } catch { return null; } };
 const alive = (pid: number | null | undefined): boolean => { if (!pid) return false; try { process.kill(pid, 0); return true; } catch { return false; } };
@@ -180,7 +183,11 @@ export class Supervisor {
   private outputSeen = new Set<string>();
   private readonly activityCache = new Map<string, { at: number; lastActivityAt: number; activityLine: string; heartbeatAt: number }>();
   /** The request and the routes already used for each job this process launched. A restart drops the map, and then that job is not retried. */
-  private readonly submitted = new Map<string, { req: JobRequest; hops: string[]; resumes?: number; netTries?: number }>();
+  private readonly submitted = new Map<string, SubmitChain>();
+  private readonly codingShutdown = new AbortController();
+  private readonly codingRuns = new Map<string, string | null>();
+  private readonly networkPending = new Set<string>();
+  private readonly codingTripwires = new Map<string, { size: number; alerted: boolean }>();
   private releasingBacklog = false;
   private lastBacklogEvaluation = 0;
   private readonly gateFallbackJobs = new Set<string>();
@@ -297,8 +304,146 @@ export class Supervisor {
   /** What a route has used in its budget window and whether a new job would be refused; null when the route has no budget. */
   budget(name: string, route: RouteConfig): BudgetStatus | null {
     if (!route.budget) return null;
-    const jobs = this.d.store.since(name, this.now() - BUDGET_WINDOW_MS[route.budget.per]), rates = this.d.rates?.() ?? {}, calibration = calibrateRoutes(this.d.store.list({ limit: 500 }))[name];
+    const jobs = this.d.store.since(name, this.now() - BUDGET_WINDOW_MS[route.budget.per]).filter(job => job.adapter !== CODING_ADAPTER), rates = this.d.rates?.() ?? {}, calibration = calibrateRoutes(this.d.store.list({ limit: 500 }))[name];
     return budgetStatus(name, route.budget, jobs.map(j => account(j, route.model, rates, calibration)));
+  }
+
+  code(input: Methods['code']['params']): SubmitResult {
+    if (this.codingShutdown.signal.aborted) return reject('jobs_off', 'The service is stopping.');
+    const off = this.d.jobsOff?.();
+    if (off) return reject('jobs_off', off);
+    if (!input || typeof input.prompt !== 'string' || !input.prompt.trim() || typeof input.cwd !== 'string' || !input.caller || !DATA_TIERS.includes(input.dataTier)) {
+      return reject('bad_request', 'Give a coding request, working directory, caller, and data tier.');
+    }
+    const stamp = input.stamp ?? input.caller.stamp ?? {};
+    if (!validStamp(stamp)) return reject('bad_request', 'The job stamp is invalid.');
+    const dataTier = gradeTier(input.dataTier, input.prompt), activity = CODING_ROLES.code.activity;
+    let caller = { ...input.caller, intent: input.caller.intent ?? 'interactive', session: input.caller.session ?? stamp.sessionId ?? randomUUID() };
+    const request: JobRequest = { route: CODING_ADAPTER, cwd: input.cwd, activity, dataTier, tools: 'write', output: 'patch_only', prompt: { text: input.prompt }, caller };
+    const bad = this.validate(request);
+    if (bad) return reject('bad_request', bad);
+    if (realInside(this.d.dir, input.cwd)) return reject('bad_request', 'The coding working directory cannot contain the service data folder.');
+    const store = this.d.store, parent = input.parent ? store.get(input.parent.jobId) : null;
+    if (input.parent) {
+      if (!parent || isTerminal(parent.state)) return reject('delegation_not_granted', 'The parent job is not running.');
+      const problem = checkLineage({ ...request, parent: { jobId: parent.id, rootJobId: parent.rootJobId, depth: parent.depth } }, this.d.routes()?.[parent.route] ?? null,
+        store.countDescendants(parent.rootJobId), { maxDepth: this.d.config.maxDepth, maxDescendants: this.d.config.maxDescendants });
+      if (problem) return { rejected: problem };
+      if (store.get(parent.rootJobId)?.caller.intent === 'automated') caller = { ...caller, intent: 'automated' };
+    }
+    const id = randomBytes(6).toString('hex'), workspace = join(this.jobDir(id), 'workspace'), createdAt = this.now();
+    store.insert({ id, route: CODING_ADAPTER, adapter: CODING_ADAPTER, activity, dataTier, tools: 'write', output: 'patch_only', cwd: input.cwd,
+      createdAt, rootJobId: parent?.rootJobId ?? id, parentJobId: parent?.id ?? null, depth: parent ? parent.depth + 1 : 0, caller, named: false,
+      expectFile: null, timeoutS: null, harnessVersion: null, workspace });
+    this.stampJob(id, { ...stamp, name: stamp.name || 'Coding workflow' }, null);
+    store.transition(id, 'running', { startedAt: createdAt }, createdAt);
+    this.codingRuns.set(id, null);
+    void Promise.resolve().then(async () => {
+      if (this.codingShutdown.signal.aborted) return;
+      const record = store.get(id)!;
+      const patch = join(this.jobDir(id), 'changes.patch');
+      let files = 0;
+      try {
+        if (record.state !== 'running') return;
+        const problem = this.prepareWorkspace(record, workspace);
+        if (problem) throw new Error(problem);
+        const report = await runCoding(input.prompt, (role, prompt, coder) => this.codingStep(record, stamp, role, prompt, coder), () => {
+          const changed = this.workspacePatch(record, patch);
+          if (changed === null) throw new Error('Augur could not read the coding workspace diff.');
+          files = changed;
+          return files ? readFileSync(patch, 'utf8') : '';
+        });
+        const answer = JSON.stringify(report);
+        writeFileSync(join(this.jobDir(id), 'answer.txt'), answer);
+        store.setChars(id, { answer: answer.length });
+        if (report.verdict === 'fail') {
+          store.transition(id, 'failed', { reason: 'Coding review failed after two fix rounds.' }, this.now());
+          if (this.d.config.ledgerAlerts.failed) store.ledger.alertLocal(id, 'job.failed', 'Coding review failed after two fix rounds.');
+        } else {
+          if (files) store.setPatch(id, patch, files);
+          store.transition(id, 'completed', {}, this.now());
+        }
+      } catch (e) {
+        if (!this.codingShutdown.signal.aborted && store.get(id)?.state !== 'cancel_requested') store.transition(id, 'failed', { reason: failureLine((e as Error).message) }, this.now());
+      } finally {
+        this.codingRuns.delete(id);
+        if (!this.codingShutdown.signal.aborted) {
+          this.codingUsage(record);
+          if (store.get(id)?.state === 'cancel_requested') store.transition(id, 'cancelled', { reason: 'Coding workflow cancelled.' }, this.now());
+        }
+      }
+    });
+    return { id, warnings: [] };
+  }
+
+  private async codingStep(parent: JobRecord, stamp: NonNullable<JobRequest['stamp']>, role: CodingRole, prompt: string, coder?: CodingStep['coder']): Promise<{ answer: string; route: string; model: string }> {
+    const routes = this.d.routes() ?? {}, policy = this.d.policy(), store = this.d.store;
+    if (!policy) throw new Error('Coding requires policy.json.');
+    const step: CodingStep = { parentId: parent.id, role, ...(role === 'review' && coder ? { coder } : {}) };
+    const roleName = `coding-${role}`, activity = CODING_ROLES[role].activity;
+    const options: Array<[string, RouteConfig]> = [], problems: string[] = [];
+    for (const [name, route] of Object.entries(routes)) {
+      const problem = codingRouteProblem(policy, step, parent.dataTier, name, route);
+      if (!problem && !this.routeProblem(route, name) && !this.limits.held(name) && !this.budget(name, route)?.exhausted) options.push([name, route]);
+      else if (problem && (route.adapter === 'anthropic-api' || route.model.startsWith('claude-api/')) && !problem.includes('outside')) problems.push(problem);
+    }
+    const scopedPolicy = (candidates: string[]): PolicyFile => ({ ...policy, roles: { ...policy.roles, [roleName]: { activity, candidates, callerChooses: false } } });
+    const params: PickParams = { role: roleName, activity, dataTier: parent.dataTier, caller: parent.caller.intent, session: parent.caller.session };
+    const candidates = options.map(([, route]) => route.model), direct = candidates.filter(label => !label.startsWith('copilot/'));
+    const sameCoder = role === 'code' ? options.find(([name, route]) => name === coder?.route && route.model === coder.model) : undefined;
+    const scope = { policy: scopedPolicy(candidates), preferred: direct, ...(sameCoder ? { repeat: sameCoder[1].model } : {}) };
+    const picked = await this.pick(params, scope);
+    this.codingShutdown.signal.throwIfAborted();
+    if (store.get(parent.id)?.state !== 'running') throw new Error('Coding workflow cancelled.');
+    if ('error' in picked || !picked.pick) {
+      const why = problems[0] ?? ('error' in picked ? picked.error : `No coding ${role} route is permitted for ${parent.dataTier} data.`);
+      throw new Error(why);
+    }
+    if (picked.proposal?.pending) throw new Error(`The coding ${role} pick ${picked.pickId ?? ''} requires an owner's answer.`);
+    const ranking = picked.ranking.filter(r => r.model !== picked.pick).map(r => r.model);
+    const ordered = [picked.pick, ...ranking.filter(label => !label.startsWith('copilot/')), ...ranking.filter(label => label.startsWith('copilot/'))];
+    if (sameCoder) options.unshift(...options.splice(options.indexOf(sameCoder), 1));
+    let started: SubmitResult | undefined;
+    for (const label of ordered) {
+      for (const [route] of options.filter(([, config]) => config.model === label)) {
+        const req: JobRequest = { route, activity, dataTier: parent.dataTier, tools: role === 'code' ? 'write' : 'read', output: role === 'code' ? 'patch_only' : 'text_only',
+          cwd: parent.workspace!, prompt: { text: prompt }, caller: parent.caller, persistPrompt: false,
+          stamp: { ...stamp, name: role === 'plan' ? 'Coding plan' : role === 'code' ? 'Coding implementation' : 'Coding review' },
+          ...(role === 'review' ? { schema: REVIEW_SCHEMA } : {}) };
+        started = this.submitTo(req, { req, hops: [route], coding: step });
+        if ('id' in started) break;
+      }
+      if (started && 'id' in started) break;
+    }
+    if (!started || 'rejected' in started) throw new Error(started?.rejected.reason ?? `No coding ${role} route can start.`);
+    let id = started.id;
+    for (;;) {
+      this.codingRuns.set(parent.id, id);
+      const job = store.get(id)!;
+      if (store.get(parent.id)?.state === 'cancel_requested' && !isTerminal(job.state) && job.state !== 'cancel_requested') this.cancel(id);
+      if (job.retriedAs && isTerminal(job.state)) { id = job.retriedAs; continue; }
+      if (isTerminal(job.state) && (!this.networkPending.has(id) || store.get(parent.id)?.state !== 'running')) {
+        this.codingUsage(parent);
+        if (store.get(parent.id)?.state !== 'running') throw new Error('Coding workflow cancelled.');
+        if (job.state !== 'completed') throw new Error(`Coding ${role} job ${id} ended as ${job.state}.`);
+        const answer = readFileSync(join(this.jobDir(id), 'answer.txt'), 'utf8');
+        if (role === 'code' && job.patch && !this.apply(id)?.ok) throw new Error(`The patch from coding job ${id} could not be applied to the workflow folder.`);
+        return { answer, route: job.route, model: job.ledger?.model ?? job.route };
+      }
+      await sleep(100, undefined, { signal: this.codingShutdown.signal });
+    }
+  }
+
+  stopCoding(): void { this.codingShutdown.abort(); }
+
+  private codingUsage(parent: JobRecord): void {
+    const jobs = this.d.store.list({ root: parent.rootJobId, limit: 2147483647 }).filter(row => row.parentJobId === parent.id);
+    const usage = jobs.flatMap(job => job.usage ? [job.usage] : []);
+    if (!usage.length) return;
+    const total = (key: 'inputTokens' | 'outputTokens' | 'cachedReadTokens' | 'cachedWriteTokens' | 'costUsd') => usage.reduce((sum, row) => sum + (row[key] ?? 0), 0);
+    this.d.store.setUsage(parent.id, { inputTokens: total('inputTokens'), outputTokens: total('outputTokens'), cachedReadTokens: total('cachedReadTokens'),
+      cachedWriteTokens: total('cachedWriteTokens'), source: 'reported',
+      ...(usage.length === jobs.length && usage.every(row => row.costUsd !== undefined) ? { costUsd: total('costUsd'), currency: 'USD' } : {}) });
   }
 
   /**
@@ -390,14 +535,24 @@ export class Supervisor {
     }, undefined, job);
   }
 
-  private submitTo(input: JobRequest, chain?: { req: JobRequest; hops: string[]; resumes?: number; netTries?: number }, routeOverride?: RouteConfig, replayOf: string | null = null, smokeVersion?: number): SubmitResult {
+  private submitTo(input: JobRequest, chain?: SubmitChain, routeOverride?: RouteConfig, replayOf: string | null = null, smokeVersion?: number): SubmitResult {
     let req = input;
-    const bad = this.validate(req);
+    const coding = chain?.coding, codingParent = coding ? this.d.store.get(coding.parentId) : null;
+    if (coding && (codingParent?.state !== 'running' || req.cwd !== codingParent.workspace)) return reject('bad_request', 'The coding workflow is no longer running.');
+    const bad = this.validate(req, !!coding);
     if (bad) return reject('bad_request', bad);
     req = { ...req, persistPrompt: req.persistPrompt ?? this.d.config.persistPrompts };
     const routes = this.d.routes();
     const route = req.route === input.route && routeOverride ? routeOverride : routes && Object.hasOwn(routes, req.route) ? routes[req.route] : undefined;
     if (!route) return reject('unknown_route', `Route ${req.route} is not in routes.json.`);
+    const policy = this.d.policy();
+    if (coding) {
+      const problem = policy ? codingRouteProblem(policy, coding, req.dataTier, req.route, route) : 'Coding requires policy.json.';
+      if (problem) return reject('bad_request', problem);
+      const off = this.d.jobsOff?.();
+      if (off) return reject('jobs_off', off);
+      if (this.limits.held(req.route)) return reject('quota_denied', `Route ${req.route} is held for a provider limit.`);
+    }
     // A route that hit a usage limit stays held for a day, so the job goes straight to its fallback instead of failing there first.
     const heldRoute = this.limits.held(req.route);
     if (heldRoute && !routeOverride && !req.conversation && req.failover !== false && route.fallback?.length) {
@@ -419,7 +574,10 @@ export class Supervisor {
     const conv = this.conversationPlan(req, adapter);
     if ('rejected' in conv) return conv;
 
-    let root: string | null = null, parentId: string | null = null, depth = 0;
+    let root = codingParent?.rootJobId ?? null, parentId = codingParent?.id ?? null, depth = codingParent ? codingParent.depth + 1 : 0;
+    if (codingParent?.parentJobId && (depth > this.d.config.maxDepth || this.d.store.countDescendants(codingParent.rootJobId) >= this.d.config.maxDescendants)) {
+      return reject('delegation_not_granted', 'The coding step exceeds the delegated job tree limits.');
+    }
     if (req.parent) {
       const parent = this.d.store.get(req.parent.jobId);
       if (!parent || isTerminal(parent.state)) return reject('delegation_not_granted', 'The parent job is not running.');
@@ -430,7 +588,7 @@ export class Supervisor {
       if (lineage) return { rejected: lineage };
     }
 
-    const policy = this.d.policy(), usage = this.d.usage();
+    const usage = this.d.usage();
     const promptNamed = !!(policy && req.caller.intent === 'automated' && req.released !== true && resolveBalance(policy.balance).gate.premium.includes(route.model) && req.caller.session &&
       checkNamed(route.model, req.caller.session, false, this.d.store.recentPrompts(req.caller.session, NAMED_PROMPT_WINDOW), this.now()).ok);
     if (promptNamed) req = { ...req, named: true, released: true };
@@ -450,7 +608,9 @@ export class Supervisor {
       const window = live.surplus[provider];
       req = { ...req, premiumGateLift: req.caller.intent === 'interactive' && gate.paceLift.includes(route.model) && (live.gateState[provider] === true || !!window?.open && !window.spent && !window.stale) };
     }
-    const decision = evaluate(req, { policy, usage, route, capabilities: adapter.capabilities, now: new Date(this.now()) });
+    const readSandbox = !!coding && req.tools === 'read' && adapter.id === 'codex-exec';
+    const capabilities = coding ? { ...adapter.capabilities, isolatesWorkspace: true, ...(readSandbox ? { enforcesReadOnly: true } : {}) } : adapter.capabilities;
+    const decision = evaluate(req, { policy, usage, route, capabilities, now: new Date(this.now()) });
     if (!decision.allow) { this.d.store.event(null, 'policy_evaluated', `rejected ${decision.rejection.code}: ${req.route}`, this.now()); return { rejected: named.note && decision.rejection.code === 'ask_first' ? { ...decision.rejection, reason: `${decision.rejection.reason} ${named.note}` } : decision.rejection }; }
     const spent = this.budget(req.route, route);
     if (spent?.exhausted) { this.d.store.event(null, 'policy_evaluated', `rejected budget_exhausted: ${req.route}`, this.now()); return reject('budget_exhausted', spent.exhausted); }
@@ -478,7 +638,7 @@ export class Supervisor {
       return reject('prompt_too_large', `The prompt${attached.items.length ? ' and its text files are' : ' is'} ${size} characters and route ${req.route} takes at most ${maxInput}.`);
     }
     const id = randomBytes(6).toString('hex'), dir = this.jobDir(id);
-    const workspace = adapter.isolation ? join(adapter.isolation.root(route), 'jobs', id) : null;
+    const workspace = adapter.isolation ? join(adapter.isolation.root(route), 'jobs', id) : coding ? join(dir, 'workspace') : null;
     if (workspace) {
       try { checkWorkspace(req.cwd); }
       catch (e) { return reject('bad_request', (e as Error).message); }
@@ -499,7 +659,9 @@ export class Supervisor {
     const inputFiles = req.persistPrompt ? attached.items.map((a, i) => `input-${i}-${basename(a.path)}`) : [];
     const attachments = attached.items.map((a, i) => inputFiles[i] ? { ...a, path: join(dir, inputFiles[i]!) } : a);
     let plan: LaunchPlan;
-    try { plan = adapter.plan(req, route, { jobDir: dir, prompt: sent, workspace, ambient: this.d.config.runner.ambient, ...(conv.resume ? { resume: conv.resume } : {}), ...(attachments.length ? { attachments } : {}), ...(kit && adapter.toolkit ? { toolkit: kit } : {}) }); } catch (e) { return reject('bad_request', `Route ${req.route}: ${(e as Error).message}`); }
+    const launchRequest = coding && workspace ? { ...req, cwd: workspace } : req;
+    const launchRoute = readSandbox ? { ...route, options: { ...route.options, sandbox: 'read-only' } } : route;
+    try { plan = adapter.plan(launchRequest, launchRoute, { jobDir: dir, prompt: sent, workspace, ambient: this.d.config.runner.ambient, ...(conv.resume ? { resume: conv.resume } : {}), ...(attachments.length ? { attachments } : {}), ...(!coding && kit && adapter.toolkit ? { toolkit: kit } : {}) }); } catch (e) { return reject('bad_request', `Route ${req.route}: ${(e as Error).message}`); }
     if (req.schema && !plan.files?.some(f => f.name === 'output-schema.json')) plan.files = [...(plan.files ?? []), { name: 'output-schema.json', content: JSON.stringify(req.schema) }];
     if (process.platform === 'win32') {
       const len = plan.command.length + 1 + plan.args.reduce((n, a) => n + a.length + 3, 0);
@@ -544,11 +706,8 @@ export class Supervisor {
     }
     this.submitted.set(id, chain ?? { req, hops: [req.route] });
     const stamp = req.stamp ?? req.caller.stamp ?? {};
-    const { summary = '', name = '', ...fields } = stamp;
-    this.d.store.ledger.setLocalMetadata(id, { stamp: fields,
-      attribution: { session: fields.sessionId || fields.sessionTitle ? 'stamped' : 'unknown', origin: fields.origin || fields.originLabel ? 'stamped' : 'unknown', process: fields.pid || fields.parentPid ? 'stamped' : 'unknown', host: fields.host ? 'stamped' : 'unknown' },
-      summary, summarySource: summary ? 'caller' : 'none', name, nameSource: name ? 'caller' : 'none', model: route.model, compacted: false });
-    if (this.d.summarizer && (!summary || !name)) {
+    const { summary, name } = this.stampJob(id, stamp, route.model);
+    if (this.d.summarizer && !coding && (!summary || !name)) {
       const get = () => this.d.store.get(id)?.ledger;
       const patch = (meta: NonNullable<JobRecord['ledger']>) => this.d.store.ledger.setLocalMetadata(id, meta);
       if (!summary) void fillJobSummary(prompt, this.d.summarizer, get, patch);
@@ -556,6 +715,14 @@ export class Supervisor {
     }
     this.tick();
     return { id, warnings };
+  }
+
+  private stampJob(id: string, stamp: NonNullable<JobRequest['stamp']>, model: string | null): { summary: string; name: string } {
+    const { summary = '', name = '', ...fields } = stamp;
+    this.d.store.ledger.setLocalMetadata(id, { stamp: fields,
+      attribution: { session: fields.sessionId || fields.sessionTitle ? 'stamped' : 'unknown', origin: fields.origin || fields.originLabel ? 'stamped' : 'unknown', process: fields.pid || fields.parentPid ? 'stamped' : 'unknown', host: fields.host ? 'stamped' : 'unknown' },
+      summary, summarySource: summary ? 'caller' : 'none', name, nameSource: name ? 'caller' : 'none', model, compacted: false });
+    return { summary, name };
   }
 
   // ------------------------------------------------------------------ picks and pressure
@@ -606,8 +773,8 @@ export class Supervisor {
   }
 
   /** Ranks the models a task may use, records the pick, and names the routes that reach each model. */
-  async pick(req: PickParams): Promise<PickAnswer> {
-    const policy = this.d.policy();
+  async pick(req: PickParams, scope?: { policy: PolicyFile; preferred: string[]; repeat?: string }): Promise<PickAnswer> {
+    const policy = scope?.policy ?? this.d.policy();
     if (!policy) return { error: 'policy.json was not found. Augur writes it when a rule is saved.' };
     const role = req.role ? policy.roles?.[req.role] : undefined;
     if (req.role && !role) return { error: `Unknown role ${req.role}.` };
@@ -653,10 +820,19 @@ export class Supervisor {
       const live = rank(policy, this.d.usage(), { activity, dataTier, caller: req.caller ?? 'interactive', ...(req.role ? { role: req.role } : {}), gateState: this.gateRead(), surplusState: this.surplusRead(), ...(req.named ? { named: req.named } : {}), ...depth, ...snippet, spent }, new Date(this.now())).ranking.map(r => r.model);
       for (const m of live) fits[m] = Math.min(1, Math.round((fits[m] ?? 0.5) * learnedTilt(shares[m] ?? 0) * 1000) / 1000);
     }
-    const result = rank(policy, this.d.usage(), {
+    const request = {
       activity, dataTier, caller: req.caller ?? 'interactive', ...(req.role ? { role: req.role } : {}), gateState: this.gateRead(), surplusState: this.surplusRead(), ...(req.named ? { named: req.named } : {}), ...depth, fits, proseSwitched: this.proseWas(), ...snippet,
       spent, ...(choice ? { choice } : {}), draw: !preview && req.best !== true, ...(req.best === true ? { best: true } : {}), ...(req.seed !== undefined ? { seed: req.seed } : {}),
-    }, new Date(this.now()));
+    };
+    const usage = this.d.usage(), now = new Date(this.now()), result = rank(policy, usage, request, now);
+    if (role && req.role && scope) {
+      const candidates = scope.repeat && result.ranking.some(row => row.model === scope.repeat) ? [scope.repeat] : scope.preferred;
+      const preferred = candidates.filter(label => result.ranking.some(row => row.model === label));
+      if (preferred.length) {
+        const first = rank({ ...policy, roles: { ...policy.roles, [req.role]: { ...role, candidates: preferred } } }, usage, request, now);
+        if (first.pick) Object.assign(result, { pick: first.pick, drawn: first.drawn, seed: first.seed, reason: first.reason });
+      }
+    }
     if (!preview && req.caller !== 'automated') this.gateKeep(result.gateState, result.surplus);
     const newId = randomBytes(6).toString('hex');
     const events = preview ? [] : result.blocked.flatMap(b => {
@@ -1004,7 +1180,7 @@ export class Supervisor {
     return { rubrics: picked.map(r => ({ ...gradeStats(rows, r), stakes: r.stakes })), problems: only ? [] : all.problems };
   }
 
-  private validate(req: JobRequest): string | null {
+  private validate(req: JobRequest, privateWorkspace = false): string | null {
     if (req.persistPrompt !== undefined && typeof req.persistPrompt !== 'boolean') return REPLAY_TEXT.badPersistence;
     const badOptions = validateRunOptions(req);
     if (badOptions) return badOptions;
@@ -1014,7 +1190,7 @@ export class Supervisor {
     if (!OUTPUT_MODES.includes(req.output)) return 'Unknown output mode.';
     if (!isAbsolute(req.cwd) || !existsSync(req.cwd) || !statSync(req.cwd).isDirectory()) return 'cwd must be an existing absolute directory.';
     const inData = relative(resolve(this.d.dir), resolve(req.cwd));
-    if ((!inData.startsWith('..') && !isAbsolute(inData)) || realInside(req.cwd, this.d.dir)) return 'cwd may not be inside the service data folder.';
+    if (!privateWorkspace && ((!inData.startsWith('..') && !isAbsolute(inData)) || realInside(req.cwd, this.d.dir))) return 'cwd may not be inside the service data folder.';
     if ((req.prompt.text === undefined) === (req.prompt.file === undefined)) return 'Give the prompt as text or as a file, not both.';
     if (req.prompt.file !== undefined) {
       const file = resolve(req.prompt.file), roots = [req.cwd, ...this.d.config.promptRoots].map(r => resolve(r));
@@ -1121,28 +1297,42 @@ export class Supervisor {
       mkdirSync(join(this.jobDir(rec.id), 'workspace-hooks'), { recursive: true });
     } catch (e) { return `copying the working directory failed: ${(e as Error).message}`; }
     if (!this.workspaceGit(rec, ws, ['init', '-q', `--template=${join(this.jobDir(rec.id), 'workspace-hooks')}`]).ok) return 'git could not record the starting tree';
-    this.workspaceGit(rec, ws, ['add', '-A', '--', '.', ':(exclude,icase)**/.git']);
+    if (!this.workspaceGit(rec, ws, ['add', '-A', '--', '.', ':(exclude,icase)**/.git']).ok) return 'git could not record the starting tree';
     const tree = this.workspaceGit(rec, ws, ['write-tree']);
     if (!tree.ok) return 'git could not record the starting tree';
     writeFileSync(join(this.jobDir(rec.id), 'base-tree'), tree.out.split('\n').pop() ?? '');
     return null;
   }
 
-  private collectPatch(rec: JobRecord): void {
-    const ws = rec.workspace, base = (() => { try { return readFileSync(join(this.jobDir(rec.id), 'base-tree'), 'utf8').trim(); } catch { return ''; } })();
-    if (!ws || !base || !existsSync(ws)) return;
-    this.workspaceGit(rec, ws, ['add', '-A', '--', '.', ':(exclude,icase)**/.git']);
+  private workspacePatch(rec: JobRecord, patch: string): number | null {
+    const ws = rec.workspace;
+    let base: string;
+    try { base = readFileSync(join(this.jobDir(rec.id), 'base-tree'), 'utf8').trim(); } catch { return null; }
+    if (!ws || !base || !existsSync(ws)) return null;
+    if (!this.workspaceGit(rec, ws, ['add', '-A', '--', '.', ':(exclude,icase)**/.git']).ok) return null;
     const names = this.workspaceGit(rec, ws, ['diff', '--cached', '--no-ext-diff', '--no-textconv', '--name-only', base]);
-    const files = names.ok ? names.out.split('\n').filter(Boolean).length : 0;
-    if (!files) return;
-    const patch = join(this.jobDir(rec.id), 'changes.patch');
+    if (!names.ok) return null;
+    const files = names.out.split('\n').filter(Boolean).length;
+    if (!files) return 0;
     // git writes the file itself: routing a diff through a text stream would strip the CR of CRLF lines and the patch would no longer apply.
-    if (this.workspaceGit(rec, ws, ['diff', '--cached', '--no-ext-diff', '--no-textconv', '--binary', `--output=${patch}`, base]).ok) this.d.store.setPatch(rec.id, patch, files);
+    return this.workspaceGit(rec, ws, ['diff', '--cached', '--no-ext-diff', '--no-textconv', '--binary', `--output=${patch}`, base]).ok ? files : null;
+  }
+
+  private isCodingChild(rec: JobRecord): boolean {
+    return !!rec.parentJobId && this.d.store.get(rec.parentJobId)?.adapter === CODING_ADAPTER;
+  }
+
+  private collectPatch(rec: JobRecord): boolean {
+    if (!rec.workspace || (rec.tools === 'read' && this.isCodingChild(rec))) return true;
+    const patch = join(this.jobDir(rec.id), 'changes.patch'), files = this.workspacePatch(rec, patch);
+    if (files) this.d.store.setPatch(rec.id, patch, files);
+    return files !== null;
   }
 
   private launch(id: string): void {
     const rec = this.d.store.get(id);
     if (!rec || rec.state !== 'queued') return;
+    if (this.isCodingChild(rec) && this.d.store.get(rec.parentJobId!)?.state !== 'running') { this.cancel(id); return; }
     const dir = this.jobDir(id), route = this.d.routes()?.[rec.route];
     const file = readJobFile(join(dir, 'job.json'));
     const share = file && rec.adapter === openaiApi.id && file.args.includes('--share');
@@ -1199,8 +1389,8 @@ export class Supervisor {
       this.gateKeep(state.gateState, state.surplus);
       if ((this.backlog.list('queued').length || this.backlog.list('awaiting-approval').length) && this.now() - this.lastBacklogEvaluation >= 5000) { this.lastBacklogEvaluation = this.now(); this.releaseDue(this.now()); }
     }
-    for (const rec of store.active()) this.watch(rec);
-    const slots = new Slots(this.d.config.maxConcurrent, this.d.config.quickSlots, store.active().map(r => this.isQuick(r.route)));
+    for (const rec of store.active()) if (rec.adapter !== CODING_ADAPTER) this.watch(rec);
+    const slots = new Slots(this.d.config.maxConcurrent, this.d.config.quickSlots, store.active().filter(r => r.adapter !== CODING_ADAPTER).map(r => this.isQuick(r.route)));
     if (slots.free <= 0) return;
     const gate = this.parallelGate();
     const scan = gate || this.d.config.quickSlots > 0;
@@ -1238,7 +1428,7 @@ export class Supervisor {
       return null;
     };
     const running = new Map<string, number>();
-    for (const r of this.d.store.active()) { const who = identity(r.route); if (who) running.set(who.key, (running.get(who.key) ?? 0) + 1); }
+    for (const r of this.d.store.active()) { const who = r.adapter === CODING_ADAPTER ? null : identity(r.route); if (who) running.set(who.key, (running.get(who.key) ?? 0) + 1); }
     return {
       admit: (rec: JobRecord): boolean => {
         const who = identity(rec.route);
@@ -1261,10 +1451,13 @@ export class Supervisor {
     }
     const result = readJson<RunnerResult>(join(dir, 'result.json'));
     if (result) { this.finalize(rec, result); return; }
+    const codingWriter = rec.tools === 'write' && this.isCodingChild(rec);
+    if (codingWriter) this.watchCodingTripwire(rec, dir);
     let age = Infinity;
     try { age = this.now() - statSync(join(dir, 'heartbeat')).mtimeMs; } catch { /* runner not started yet */ }
     const seen = age !== Infinity, since = this.now() - (rec.startedAt ?? rec.createdAt), pid = inner.runnerPid;
-    const gone = (!alive(pid) && (seen ? age > 3000 : since > 8000)) || (seen && age > this.d.config.runnerStaleS * 1000);
+    const running = alive(pid);
+    const gone = (!running && (seen ? age > 3000 : since > 8000)) || (seen && age > this.d.config.runnerStaleS * 1000 && !codingWriter);
     if (!gone) return;
     const child = state?.childPid ?? inner.childPid, orphan = alive(child);
     if (orphan) this.killTree(child as number);
@@ -1281,6 +1474,32 @@ export class Supervisor {
     this.cleanup(rec.id);
   }
 
+  private watchCodingTripwire(rec: JobRecord, dir: string): void {
+    if (this.codingTripwires.get(rec.id)?.alerted || rec.state !== 'running') return;
+    if (this.checkCodingTripwire(rec, this.now(), 0)) return;
+    const stdoutPath = join(dir, 'stdout.log'), stderrPath = join(dir, 'stderr.log');
+    try {
+      const size = (statSync(stdoutPath, { throwIfNoEntry: false })?.size ?? 0) + (statSync(stderrPath, { throwIfNoEntry: false })?.size ?? 0);
+      if (!size || this.codingTripwires.get(rec.id)?.size === size) return;
+      this.codingTripwires.set(rec.id, { size, alerted: false });
+      const adapter = this.d.adapters.get(rec.adapter);
+      if (!adapter?.capabilities.reportsUsage || adapter.transport !== 'exec') return;
+      const usage = adapter.extract({ stdout: this.tail(stdoutPath, 4 * 1024 * 1024), stdoutPath, stderr: this.tail(stderrPath, 1024 * 1024), exitCode: null, jobDir: dir, workspace: rec.workspace }).usage;
+      this.checkCodingTripwire(rec, this.now(), usage?.inputTokens ?? 0);
+    } catch { /* The runner can still be writing the usage record. */ }
+  }
+
+  private checkCodingTripwire(rec: JobRecord, at: number, inputTokens: number): boolean {
+    if (this.codingTripwires.get(rec.id)?.alerted) return true;
+    const { codingInputTokens, codingWallMinutes } = this.d.config;
+    const tokensExceeded = inputTokens > codingInputTokens;
+    if (!tokensExceeded && at - (rec.startedAt ?? at) <= codingWallMinutes * 60000) return false;
+    const summary = tokensExceeded ? `Coding job exceeded ${codingInputTokens} input tokens.` : `Coding job exceeded ${codingWallMinutes} minutes.`;
+    this.d.store.ledger.alertLocal(rec.id, 'job.coding-tripwire', summary);
+    this.codingTripwires.set(rec.id, { size: 0, alerted: true });
+    return true;
+  }
+
   private finalize(rec: JobRecord, res: RunnerResult): void {
     const store = this.d.store, inner = store.internal(rec.id), at = this.now(), dir = this.jobDir(rec.id);
     const adapter = this.d.adapters.get(rec.adapter) ?? (rec.adapter === openaiApi.id ? openaiApi : undefined);
@@ -1289,7 +1508,7 @@ export class Supervisor {
     if (this.adopted.delete(rec.id)) store.event(rec.id, 'reconciled', 'finished while the service was not watching', at);
     store.event(rec.id, 'process_exited', `exit ${res.exitCode}${res.killedBy ? ` after ${res.killedBy}` : ''}${res.endedAfterDone ? ' after the harness reported its turn complete, ending leftover processes' : ''}`, at);
     if (res.killedBy === 'cancel') store.event(rec.id, 'cancellation_acknowledged', '', at);
-    this.collectPatch(rec);
+    const patchCollected = this.collectPatch(rec);
 
     let answer: string | null = null, failure: string | undefined, engineReason: string | undefined, failureCode: string | undefined, sessionId: string | null = null;
     let extraction: Extraction | undefined;
@@ -1308,6 +1527,8 @@ export class Supervisor {
       if (x.served && Object.keys(x.served).length) store.setServed(rec.id, x.served);
       if (x.usage) { store.setUsage(rec.id, x.usage); store.event(rec.id, 'usage_recorded', `${x.usage.inputTokens} in, ${x.usage.outputTokens} out`, at); }
     }
+    const codingChild = this.isCodingChild(rec);
+    if (codingChild && rec.tools === 'write') this.checkCodingTripwire(rec, res.endedAt, extraction?.usage?.inputTokens ?? 0);
     const schema = readJson<Record<string, unknown>>(join(dir, 'output-schema.json'));
     if (schema) {
       const checked = validateSchemaAnswer(answer ?? '', schema);
@@ -1327,10 +1548,13 @@ export class Supervisor {
     else if (res.exitCode !== 0) store.transition(rec.id, 'failed', { ...patch, reason: engineReason ?? failureLine(`exit ${res.exitCode}${res.stderrDetail ? `: ${res.stderrDetail}` : ''}`), ...(failureCode ? { failureCode } : {}) }, at);
     else if (!answer) store.transition(rec.id, 'failed', { ...patch, reason: failure ?? 'exited cleanly but produced no answer', ...(failureCode ? { failureCode } : {}) }, at);
     else if (failure) store.transition(rec.id, 'failed', { ...patch, reason: failure, ...(failureCode ? { failureCode } : {}) }, at);
+    else if (codingChild && !patchCollected) store.transition(rec.id, 'failed', { ...patch, reason: 'The coding patch could not be recorded.' }, at);
     else if (expectProblem) store.transition(rec.id, 'artifact_validation_failed', { ...patch, reason: expectProblem }, at);
     else { if (expected) store.event(rec.id, 'artifact_validated', inner!.expectFile ?? '', at); store.transition(rec.id, 'completed', patch, at); }
     store.event(rec.id, 'finalized', '', this.now());
     const done = store.get(rec.id), model = this.d.routes()?.[rec.route]?.model ?? rec.route;
+    const codingParent = codingChild && rec.parentJobId ? store.get(rec.parentJobId) : null;
+    if (codingParent && isTerminal(codingParent.state)) this.codingUsage(codingParent);
     const backlogItem = this.backlog.list('running').find(item => item.result?.jobId === rec.id);
     if (backlogItem) this.backlog.update(backlogItem.id, done?.state === 'completed' ? 'done' : done?.state === 'cancelled' ? 'cancelled' : 'failed', done?.reason ?? done?.state ?? 'job ended');
     if (done?.state === 'completed' && model.includes('/')) {
@@ -1370,9 +1594,12 @@ export class Supervisor {
     if (tries >= max) { this.d.store.event(rec.id, 'network_retry_exhausted', `network failure after ${tries} ${tries === 1 ? 'retry' : 'retries'} on ${rec.route}`, at); return false; }
     const attempt = tries + 1, wait = (this.d.networkBackoffS ?? networkBackoffS)(attempt);
     this.d.store.event(rec.id, 'network_retry_waiting', `network failure on ${rec.route}: retry ${attempt} of ${max} in ${wait}s`, at);
+    if (held.coding) this.networkPending.add(rec.id);
     const timer = setTimeout(() => {
+      this.networkPending.delete(rec.id);
+      if (held.coding && this.codingShutdown.signal.aborted) return;
       const req = { ...held.req, allow: [...new Set([...(held.req.allow ?? []), 'unpicked' as const])] };
-      const submitted = this.submitTo(req, { req: held.req, hops: held.hops, ...(held.resumes ? { resumes: held.resumes } : {}), netTries: attempt });
+      const submitted = this.submitTo(req, { ...held, netTries: attempt });
       const now = this.now();
       if ('rejected' in submitted) { this.d.store.event(rec.id, 'network_retry_refused', submitted.rejected.reason, now); return; }
       this.d.store.linkRetry(rec.id, submitted.id);
@@ -1427,7 +1654,7 @@ export class Supervisor {
       if (next === rec.route || held.hops.includes(next)) continue;
       // A named claim for the share route cannot clear the destination's pick check.
       const request = { ...held.req, route: next, ...(share ? { named: false } : {}) };
-      const submitted = this.submitTo(request, { req: share ? request : held.req, hops: [...held.hops, next] });
+      const submitted = this.submitTo(request, { req: share ? request : held.req, hops: [...held.hops, next], ...(held.coding ? { coding: held.coding } : {}) });
       if ('rejected' in submitted) {
         if (share) this.d.store.event(rec.id, 'failover_refused', `${next}: ${submitted.rejected.code}`, this.now());
         continue;
@@ -1454,7 +1681,7 @@ export class Supervisor {
       if (!held || held.req.conversation || held.req.failover === false || held.hops.length >= MAX_HOPS || (job.tools !== 'read' && job.tools !== 'none')) continue;
       for (const next of fallbacks) {
         if (next === route || held.hops.includes(next) || this.limits.held(next)) continue;
-        const moved = this.submitTo({ ...held.req, route: next }, { req: held.req, hops: [...held.hops, next] });
+        const moved = this.submitTo({ ...held.req, route: next }, { req: held.req, hops: [...held.hops, next], ...(held.coding ? { coding: held.coding } : {}) });
         if ('rejected' in moved) continue;
         const at = this.now();
         this.d.store.linkRetry(job.id, moved.id);
@@ -1491,6 +1718,7 @@ export class Supervisor {
   private cleanup(id: string, extraction?: Extraction): void {
     this.outputSeen.delete(id);
     this.submitted.delete(id);
+    this.codingTripwires.delete(id);
     const file = readJobFile(join(this.jobDir(id), 'job.json')), rec = this.d.store.get(id);
     if (file && !file.redact) return;
     if (file) atomicWrite(join(this.jobDir(id), 'job.json'), JSON.stringify({ ...file,
@@ -1501,6 +1729,9 @@ export class Supervisor {
       try { unlinkSync(f.inWorkspace && rec?.workspace ? join(rec.workspace, f.name) : join(this.jobDir(id), f.name)); } catch { /* not written or already gone */ }
     }
     if (file?.smokeVersion !== undefined && rec && !this.d.store.ledger.smokeResult(id)) this.finishSmoke(rec, file.smokeVersion, extraction);
+    if (rec?.workspace && this.isCodingChild(rec)) {
+      try { rmSync(rec.workspace, { recursive: true, force: true }); } catch { /* Retention retries removal. */ }
+    }
   }
 
   /** Ends what a runner that is gone had followed out of the job's process group, matching each pid to its recorded start time. */
@@ -1531,7 +1762,12 @@ export class Supervisor {
   reconcile(): void {
     const store = this.d.store, active = store.active();
     store.event(null, 'daemon_started', `${active.length} running jobs to re-adopt`, this.now());
-    for (const rec of active) this.adopted.add(rec.id);
+    for (const rec of active) {
+      if (rec.adapter === CODING_ADAPTER) {
+        this.codingUsage(rec);
+        store.transition(rec.id, rec.state === 'cancel_requested' ? 'cancelled' : 'failed', { reason: 'The service restarted during the coding workflow.' }, this.now());
+      } else this.adopted.add(rec.id);
+    }
     this.tick();
     this.purge();
   }
@@ -1595,6 +1831,12 @@ export class Supervisor {
     if (!rec) return null;
     if (isTerminal(rec.state)) return { ok: false, state: rec.state };
     const at = this.now();
+    if (rec.adapter === CODING_ADAPTER) {
+      store.transition(id, 'cancel_requested', {}, at);
+      const child = this.codingRuns.get(id);
+      if (child && store.get(child)?.state !== 'cancel_requested') this.cancel(child);
+      return { ok: true, state: 'cancel_requested' };
+    }
     if (rec.state === 'queued' || rec.state === 'needs_approval') { if (store.transition(id, 'cancelled', { reason: 'cancelled before launch' }, at)) this.settleConversation(rec, false, null); this.cleanup(id); return { ok: true, state: 'cancelled' }; }
     store.event(id, 'cancellation_requested', '', at);
     writeFileSync(join(this.jobDir(id), 'cancel.request'), '1');
@@ -1636,9 +1878,12 @@ export class Supervisor {
     if (!job.patch) return { ok: false, output: 'This job left no patch.' };
     if (!existsSync(job.patch.path)) return { ok: false, output: 'The patch file has been removed.' };
     if (!existsSync(job.cwd)) return { ok: false, output: 'The working directory no longer exists.' };
-    const dry = this.git(job.cwd, ['apply', '--check', job.patch.path]);
+    const parent = job.parentJobId ? this.d.store.get(job.parentJobId) : null;
+    const snapshot = job.adapter === CODING_ADAPTER ? job : parent?.adapter === CODING_ADAPTER ? parent : null;
+    const git = (args: string[]) => snapshot ? this.workspaceGit(snapshot, job.cwd, args) : this.git(job.cwd, args);
+    const dry = git(['apply', '--check', job.patch.path]);
     if (!dry.ok || check) return { ok: dry.ok, output: dry.out || (dry.ok ? 'The patch applies cleanly.' : 'The patch does not apply.') };
-    const run = this.git(job.cwd, ['apply', job.patch.path]);
+    const run = git(['apply', job.patch.path]);
     if (run.ok) this.d.store.event(id, 'patch_applied', job.cwd, this.now());
     return { ok: run.ok, output: run.out || 'Applied.' };
   }

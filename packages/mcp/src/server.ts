@@ -113,6 +113,18 @@ export function buildServer(tools: Tools, version: string): McpServer {
     inputSchema: runSchema,
   }, async (a) => out(await tools.run(a)));
 
+  server.registerTool('augur_code', {
+    title: 'Plan, code, and review',
+    description: 'Runs a coding workflow and returns its parent job. The service picks routes, writes changes in a job folder, and attaches the final review to the parent.',
+    inputSchema: {
+      prompt: z.string().min(1).describe('The coding request.'),
+      data_tier: z.enum(DATA_TIERS).describe('The most sensitive data the request or folder contains.'),
+      cwd: z.string().optional().describe('The source folder. Defaults to the server folder.'),
+      wait_s: z.number().int().min(0).max(900).optional().describe('Seconds to wait for the workflow. Defaults to 300.'),
+      name: z.string().optional().describe('Parent job name. Defaults to AUGUR_NAME.'),
+    },
+  }, async a => out(await tools.code(a)));
+
   server.registerTool('augur_replay', {
     title: REPLAY_TEXT.title, description: REPLAY_TEXT.description,
     inputSchema: { job: z.string().describe(REPLAY_TEXT.job), route: z.string().describe(REPLAY_TEXT.route) },
