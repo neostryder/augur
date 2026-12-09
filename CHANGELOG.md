@@ -4,10 +4,15 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ## [Unreleased]
 
+### Added
+
+- [Visible] [Providers] A route can set effortSource to route so its own effort applies to every job whatever effort the request carries.
+
 ### Fixed
 
 - [Visible] [Platform] MCP runs carry the host session's id and title when the server finds its session file.
 - [Visible] [Platform] A shared MCP server groups jobs under the host session that made each call when it finds a matching transcript.
+- [Visible] [UI] The two-ring usage chart draws the longer window on the outer ring and the shorter window on the inner ring.
 
 ## [1.23.0] - 2026-12-05
 

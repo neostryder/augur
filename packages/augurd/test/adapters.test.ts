@@ -347,6 +347,29 @@ describe('command lines', () => {
     expect(() => mcodeExec.plan(req(), r, ctx('hi'))).toThrow(/workspace copy/);
   });
 
+  it('the request effort takes precedence by default', () => {
+    const r = route('mcode-exec', { command: process.execPath, effort: 'low' });
+    const p = mcodeExec.plan(req({ effort: 'high' }), r, ctx('hi', 'C:/jobs/j1', 'C:/work/jobs/j1'));
+    expect(p.args.slice(-2)).toEqual(['--effort', 'high']);
+  });
+
+  it('the route effort takes precedence when effortSource is route', () => {
+    const r = route('mcode-exec', { command: process.execPath, effort: 'low', effortSource: 'route' });
+    const p = mcodeExec.plan(req({ effort: 'high' }), r, ctx('hi', 'C:/jobs/j1', 'C:/work/jobs/j1'));
+    expect(p.args.slice(-2)).toEqual(['--effort', 'low']);
+  });
+
+  it('the effort flag is absent when effortSource is route and the route effort is unset', () => {
+    const r = route('mcode-exec', { command: process.execPath, effortSource: 'route' });
+    const p = mcodeExec.plan(req({ effort: 'high' }), r, ctx('hi', 'C:/jobs/j1', 'C:/work/jobs/j1'));
+    expect(p.args).not.toContain('--effort');
+  });
+
+  it('an invalid effortSource fails route validation', () => {
+    const r = route('mcode-exec', { command: process.execPath, effortSource: 'invalid' });
+    expect(mcodeExec.validate(r)).toBe('route option effortSource must be request or route');
+  });
+
   it('mcode-exec: resolves the command on PATH and defaults copies to the service data folder', () => {
     const dir = mkdtempSync(join(tmpdir(), 'mcode-path-'));
     writeFileSync(join(dir, process.platform === 'win32' ? 'mcode.exe' : 'mcode'), '');
