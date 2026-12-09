@@ -7,6 +7,7 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 ### Changed
 
 - [Visible] [Platform] Laya sync reads the host list from `LAYA_SYNC_HOST` and the remote folder from `LAYA_SYNC_HOME`. `deploy.py` accepts `--remote`.
+- [Visible] [Docs] The phone app docs call the server the hosted relay and say that you set its address in settings. The relay and phone app fields say the same, and their placeholders are example addresses.
 
 ## [1.24.0] - 2026-12-09
 
@@ -785,7 +786,7 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 - [Visible] [UI] **Personal layout.** Cards can be reordered, collapsed, recolored and trimmed to the meters you want, with light, dark and system themes.
 - [Visible] [Alerts] **Notifications before a limit bites.** Alerts fire when a limit passes a percentage you choose, when usage is burning faster than a ratio you set for session and weekly windows, and when a balance drops below an amount.
 - [Visible] [Alerts] **Stale figures are marked.** A provider that fails to refresh keeps its last numbers with a Stale badge and the time they are from, and one notification says so.
-- [Visible] [Sync] **Phone app with end-to-end encrypted sync.** The web app at augur.rpgm.tools installs to a phone's home screen, tracks key-based providers directly, and shows the desktop's Claude, ChatGPT and Grok numbers after pairing by QR code.
+- [Visible] [Sync] **Phone app with end-to-end encrypted sync.** The hosted relay's web app installs to a phone's home screen, tracks key-based providers directly, and shows the desktop's Claude, ChatGPT and Grok numbers after pairing by QR code.
 - [Visible] [Providers] **Refresh interval per provider.** Each provider can be read less often than the rest, from every 15 minutes to once a week. Jev defaults to weekly because its balance sits behind a Cloudflare check, and the refresh button still reads everything at once.
 - [Visible] [Platform] **Automatic updates.** The desktop app checks for a signed release every six hours and installs it while the panel is closed; this can be turned off in settings.
 - [Visible] [Platform] **Data file for scripts.** After each refresh the desktop app can write the latest numbers and a one-line summary to a JSON file in your home folder.

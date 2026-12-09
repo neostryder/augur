@@ -287,8 +287,8 @@ export class SettingsPage implements Page {
       c.sync = { ...c.sync, relay: c.sync?.relay ?? '', channel: c.sync?.channel ?? '', pwaUrl: c.sync?.pwaUrl ?? '', ...part };
     }, part.shareKeys === undefined ? SETTINGS_TEXT.saved : '');
     const out: Row[] = [{ kind: 'heading', text: PHONE_TEXT.heading }];
-    out.push({ kind: 'text', id: 'relay', label: PHONE_TEXT.relay, desc: PHONE_TEXT.relayHelp, value: sync?.relay || HOSTED, placeholder: HOSTED, save: (v) => setSync({ relay: v }) });
-    out.push({ kind: 'text', id: 'pwa', label: PHONE_TEXT.pwa, desc: PHONE_TEXT.pwaHelp, value: sync?.pwaUrl || HOSTED, placeholder: HOSTED, save: (v) => setSync({ pwaUrl: v }) });
+    out.push({ kind: 'text', id: 'relay', label: PHONE_TEXT.relay, desc: PHONE_TEXT.relayHelp, value: sync?.relay || HOSTED, placeholder: 'https://relay.example.net', save: (v) => setSync({ relay: v }) });
+    out.push({ kind: 'text', id: 'pwa', label: PHONE_TEXT.pwa, desc: PHONE_TEXT.pwaHelp, value: sync?.pwaUrl || HOSTED, placeholder: 'https://apps.example.net', save: (v) => setSync({ pwaUrl: v }) });
     if (paired) {
       out.push({ kind: 'action', id: 'pair-show', label: PHONE_TEXT.paired, desc: PHONE_TEXT.pairedDesc, button: PHONE_TEXT.show,
         run: async () => { const url = await this.act(ctx, 'pairUrl', []); if (typeof url === 'string') ctx.overlay(pairOverlay(url)); } });

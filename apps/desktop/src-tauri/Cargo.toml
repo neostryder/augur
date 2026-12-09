@@ -5,7 +5,7 @@ description = "AI plan usage and credit balances in your tray"
 authors = ["neostryder"]
 license = "MIT"
 repository = "https://github.com/neostryder/augur"
-homepage = "https://augur.rpgm.tools"
+homepage = "https://github.com/neostryder/augur"
 edition = "2024"
 
 [lib]

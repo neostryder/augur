@@ -324,7 +324,7 @@ export function updateRows(m: Pick<SettingsModel, 'update' | 'config'>): string 
 }
 
 function phoneSection(m: SettingsModel): string {
-  const relayField = `<div class="field"><label for="relay">${PHONE_TEXT.relay}</label><input type="text" id="relay" data-sync="relay" value="${esc(m.relay)}" placeholder="https://augur.rpgm.tools">
+  const relayField = `<div class="field"><label for="relay">${PHONE_TEXT.relay}</label><input type="text" id="relay" data-sync="relay" value="${esc(m.relay)}" placeholder="https://relay.example.net">
     <span class="help">${m.shellKind === 'pwa'
       ? 'Sends requests to providers that do not allow browser apps, and brings updates from your desktop. It keeps nothing it passes along.'
       : PHONE_TEXT.relayHelp}</span></div>`;
@@ -342,7 +342,7 @@ function phoneSection(m: SettingsModel): string {
   }
   const paired = !!m.sync?.channel;
   return `<h2 class="sec">${PHONE_TEXT.heading}</h2><div class="card">${relayField}
-    <div class="field"><label for="pwa">${PHONE_TEXT.pwa}</label><input type="text" id="pwa" data-sync="pwaUrl" value="${esc(m.pwaUrl)}" placeholder="https://augur.rpgm.tools">
+    <div class="field"><label for="pwa">${PHONE_TEXT.pwa}</label><input type="text" id="pwa" data-sync="pwaUrl" value="${esc(m.pwaUrl)}" placeholder="https://apps.example.net">
       <span class="help">${PHONE_TEXT.pwaHelp}</span></div>
     <div class="row"><label class="name">${paired ? PHONE_TEXT.paired : PHONE_TEXT.sync}<span class="desc">${paired ? PHONE_TEXT.pairedDesc : PHONE_TEXT.syncDesc}</span></label>
       ${paired ? `<button class="btn small" data-action="sync-show">${PHONE_TEXT.show}</button><button class="btn small" data-action="sync-unpair">${PHONE_TEXT.unpair}</button>`

@@ -15,7 +15,7 @@ Please report security problems privately through GitHub's [private vulnerabilit
 
 ## The hosted relay
 
-The relay at augur.rpgm.tools forwards requests from the web app to a fixed list of usage and status endpoints. Its code stores and logs none of them, though Cloudflare, which runs it, keeps its own request logs. It passes your API key through to the provider in the request you make, the same as a direct call. If you would rather not use it, deploy your own copy from `apps/relay` and enter its address in settings.
+The hosted relay forwards requests from the web app to a fixed list of usage and status endpoints. Its code stores and logs none of them. When the relay is a Cloudflare Worker, Cloudflare keeps its own request logs. It passes your API key through to the provider in the request you make, the same as a direct call. The desktop and web apps use the built-in relay address until you enter your own in settings. To use a relay of your own, deploy a copy from `apps/relay` and enter its address there.
 
 ## The dispatch service
 

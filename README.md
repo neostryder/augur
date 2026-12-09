@@ -402,7 +402,7 @@ Once a day by default, the service looks for a newer model matching each series 
 
 ## Phone app
 
-The web app works in any modern mobile browser. Open [augur.rpgm.tools](https://augur.rpgm.tools) on the phone and add it to your home screen: on iPhone, tap Share in Safari (on newer iPhones it is in the menu at the bottom) and then Add to Home Screen; on Android, use the install prompt. On its own it can track the providers that use API keys: the keys are encrypted on the phone and requests go through a relay that forwards them without storing anything.
+The web app works in any modern mobile browser. Open your relay in the phone's browser and add it to your home screen: on iPhone, tap Share in Safari (on newer iPhones it is in the menu at the bottom) and then Add to Home Screen; on Android, use the install prompt. On its own it can track the providers that use API keys: the keys are encrypted on the phone and requests go through a relay that forwards them without storing anything.
 
 To use it with your desktop, choose Pair a phone in the desktop app's settings. Then open Augur on the phone. A phone with nothing saved opens on a Pair with your desktop screen, where Scan pairing code scans the code and Set up without a desktop skips pairing; a paired or set-up phone has the same button in settings. On an iPhone, scan from inside the home-screen app rather than with the Camera app: the camera opens links in Safari, which keeps its storage apart from the home-screen app. A pairing link that opens in the phone's browser first asks you to confirm the relay it names, and a code scanned in the app asks only when it would replace a pairing that already works. A relay has to use https, or sit on your home network. The phone then shows everything the desktop tracks, set up the way you have it there, and receives the desktop's API keys, so there is nothing to type. It refreshes key-based providers itself. Claude, Codex, Grok and Jev's balance come from the desktop, which sends new numbers every 10 minutes. Tapping refresh on the phone asks the desktop to read them again, and the new numbers arrive within about two minutes while the desktop app is running. Turn on alerts in the phone's own settings if you want them there too. Augur asks the browser to keep its saved data, so a phone that runs short on space should not clear the pairing, although the browser can turn the request down. If the home-screen app on an iPhone still opens on setup, remove it from the home screen, add it again from Safari, and scan the code inside the new app.
 
@@ -413,7 +413,7 @@ flowchart TB
     ui["apps/ui<br/>served by augur web"]
   end
   subgraph cf["Cloudflare, apps/relay"]
-    pwa["Web app at augur.rpgm.tools"]
+    pwa["Web app on your relay"]
     kv[("Encrypted snapshots<br/>kept 14 days")]
     fwd["Forwarder<br/>allowlisted usage and status endpoints"]
   end
@@ -482,7 +482,7 @@ pnpm --filter @augur/ui build
 pnpm --filter @augur/relay run deploy
 ```
 
-The desktop and web apps use `https://augur.rpgm.tools` until you enter another relay address in settings. For the service to serve the web app itself, build the web app before `pnpm build:service`, which copies it into the service's `web` folder.
+The desktop and web apps use the built-in relay address until you enter your own relay address and phone app address in settings. That address is `HOSTED` in `packages/core/src/sync.ts`. For the service to serve the web app itself, build the web app before `pnpm build:service`, which copies it into the service's `web` folder.
 
 ### Keys from Bitwarden Secrets Manager
 

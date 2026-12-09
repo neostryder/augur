@@ -9,7 +9,7 @@ import type { HistoryRow } from './history.js';
 import { withCompactFleet } from './fleet.js';
 import { keyMayGoTo } from './net.js';
 
-/** The shared relay and web app. It serves the phone app and forwards its requests, so a fresh install can pair a phone without setup. */
+/** Built-in relay and web app address. The relay and phone app settings override it. */
 export const HOSTED = 'https://augur.rpgm.tools';
 
 /** Stores a secret where the device keeps them: the keychain on the desktop, the browser's store on the phone. */
