@@ -378,7 +378,7 @@ The key is in plain text, so the file's mode is the only thing keeping it privat
 
 | Job request field | CLI option | Value | What it does |
 | --- | --- | --- | --- |
-| `effort` | `--effort <level>` | Optional string | Overrides the route's effort setting for this job without changing the saved route. Takes 1 to 16 letters, digits, or hyphens. Adapters with no effort setting ignore it. |
+| `effort` | `--effort <level>` | Optional string | Overrides the route's effort setting for this job by default without changing the saved route. Takes 1 to 16 letters, digits, or hyphens. Adapters with no effort setting and routes with `effortSource` set to `route` ignore it. |
 | `schema` | `--schema <file>` | Optional JSON object | Path to a JSON Schema object (at most 64 KB) the answer must match. codex-exec and grok-exec use their native structured output, and every other adapter gets an instruction block added to the prompt. When the job ends, Augur parses the answer as JSON, strips one surrounding code fence, and checks `type`, `properties`, `required`, `items`, and `enum`. A failure adds a schema warning to the job without failing it. |
 
 #### `codex-exec`: Codex CLI
@@ -459,6 +459,7 @@ Runs the Hermes command line with a prompt and reads its usage file.
 | --- | --- | --- |
 | `model` | text | The provider/model id mcode uses, or empty for mcode's own default model. |
 | `effort` | text | Passed to the harness as its effort setting. Leave empty for its default. |
+| `effortSource` | request, route | The default, `request`, gives the request effort precedence over the route effort, while `route` uses only the route effort and omits the flag if it is unset. |
 | `command` | text | Full path to the harness, for when it is not on the search path. |
 | `workRoot` | text | The folder where job copies are made, by default a `mcode` folder in the service data folder. |
 | `maxSteps` | number | The most steps a job may take, by default 60 for a read job and 400 otherwise. |
