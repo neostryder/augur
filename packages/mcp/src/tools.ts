@@ -9,6 +9,7 @@ import { TOOL_TIERS, checkBalanceSetting, describeCapabilities, isTerminal, rank
 import { SMOKE_EVAL_TIMEOUT_S, ledgerDate, ledgerDetail, ledgerPage, ledgerQuery, ledgerTime, nameLine, smokeResultLine } from '@augur/dispatch-protocol';
 import type { LedgerFilters, LedgerJob, LedgerQuery } from '@augur/dispatch-protocol';
 import type { JobRecord, JobRequest, Methods, ProseAddParams, ProseQueueStatus, ProseStatus, ResetAction, ShareCommand, ToolTier, UsageSnapshot } from '@augur/dispatch-protocol';
+import { callSession } from './call-session.js';
 
 export interface ToolResult { text: string; isError?: boolean; data?: Record<string, unknown> }
 
@@ -80,6 +81,7 @@ async function guarded<T>(work: () => Promise<T>, then: (v: T) => ToolResult): P
 }
 
 export function createTools(d: McpDeps) {
+  const sessionNow = () => callSession.getStore() ?? d.stamp?.sessionId ?? d.session;
   const sleep = d.sleep ?? ((ms: number) => new Promise<void>(r => setTimeout(r, ms)));
 
   const jobLine = (j: LedgerJob) => `${j.id}  ${j.state}  ${j.kind}  ${j.route ?? j.model ?? '-'}  ${j.name || j.summary}${j.replayOf ? `  replay of ${j.replayOf}` : ''}`;
@@ -132,7 +134,7 @@ export function createTools(d: McpDeps) {
     if (a.data_tier && !dataTier) return fail(`${a.data_tier} is not a data tier. Use one of: ${DATA_TIERS.join(', ')}.`);
     if (!a.task && (!activity || !dataTier)) return fail('Give a task, or both an activity and a data tier, each one of the known values.');
     if (a.model && !a.role) return fail('model names one candidate of a caller-chosen role, so it needs role too.');
-    return guarded(() => d.call('pick', { caller: 'interactive', ...(activity ? { activity: activity as ActivityId } : {}), ...(dataTier ? { dataTier: dataTier as DataTier } : {}), ...(a.role ? { role: a.role } : {}), ...(a.model ? { choice: a.model } : {}), ...(a.depth === 'routine' || a.depth === 'everyday' || a.depth === 'deep' || a.depth === 'core' ? { depth: a.depth } : {}), ...(a.task ? { task: a.task } : {}), ...(a.best_only ? { best: true } : {}), ...(a.snippet ? { snippet: true } : {}), session: d.session }, d.opts), r => {
+    return guarded(() => d.call('pick', { caller: 'interactive', ...(activity ? { activity: activity as ActivityId } : {}), ...(dataTier ? { dataTier: dataTier as DataTier } : {}), ...(a.role ? { role: a.role } : {}), ...(a.model ? { choice: a.model } : {}), ...(a.depth === 'routine' || a.depth === 'everyday' || a.depth === 'deep' || a.depth === 'core' ? { depth: a.depth } : {}), ...(a.task ? { task: a.task } : {}), ...(a.best_only ? { best: true } : {}), ...(a.snippet ? { snippet: true } : {}), session: sessionNow() }, d.opts), r => {
       if ('error' in r) return fail(r.error);
       const lines = r.ranking.map(x => `${x.model.padEnd(24)} score ${x.score.toFixed(2)}  odds ${Math.round((x.odds ?? 0) * 100)}%  routes ${(r.routes[x.model] ?? []).join(', ') || 'none'}`);
       const callerChoice = a.role && !a.model ? `This role is caller-chosen. Choose one with model from: ${r.ranking.map(x => x.model).join(', ') || 'no permitted candidates'}.` : '';
@@ -141,9 +143,9 @@ export function createTools(d: McpDeps) {
   }
 
   async function smoke(a: { route: string }): Promise<ToolResult> {
-    const stamp = { ...d.stamp, origin: 'mcp' as const, originLabel: 'augur-mcp', sessionId: d.stamp?.sessionId ?? d.session };
+    const stamp = { ...d.stamp, origin: 'mcp' as const, originLabel: 'augur-mcp', sessionId: sessionNow() };
     return guarded(() => d.call('smoke', {
-      route: a.route, caller: { kind: 'mcp', session: d.session, stamp, intent: 'automated' },
+      route: a.route, caller: { kind: 'mcp', session: sessionNow(), stamp, intent: 'automated' },
     }, { ...d.opts, timeoutMs: (SMOKE_EVAL_TIMEOUT_S + 30) * 1000 }), result => ({ text: smokeResultLine(result), data: { ...result } }));
   }
 
@@ -156,14 +158,14 @@ export function createTools(d: McpDeps) {
     if (!a.route || !a.prompt) return fail('A route and a prompt are required.');
     const badOptions = validateRunOptions(a);
     if (badOptions) return fail(badOptions);
-    const stamp = { ...d.stamp, origin: 'mcp' as const, originLabel: 'augur-mcp', sessionId: d.stamp?.sessionId ?? d.session };
+    const stamp = { ...d.stamp, origin: 'mcp' as const, originLabel: 'augur-mcp', sessionId: sessionNow() };
     if (a.name !== undefined) stamp.name = nameLine(a.name);
     const req: JobRequest = { stamp, route: a.route, activity: activity as ActivityId, dataTier: dataTier as DataTier, tools: tools as ToolTier, output: output as OutputMode, cwd: a.cwd ?? d.cwd,
       ...(a.effort !== undefined ? { effort: a.effort } : {}), ...(a.schema !== undefined ? { schema: a.schema } : {}),
       ...(a.persistPrompt !== undefined ? { persistPrompt: a.persistPrompt } : {}),
       prompt: { text: a.prompt }, ...(a.timeout_s ? { timeoutS: a.timeout_s } : {}), ...(a.packs ? { packs: a.packs } : {}), ...(a.no_charter ? { noCharter: true } : {}), ...(a.conversation ? { conversation: a.conversation } : {}),
       ...(a.attachments?.length ? { attach: a.attachments } : {}), ...(a.urgent ? { urgent: true } : {}),
-      caller: { kind: 'mcp', label: 'augur-mcp', session: d.session, intent: 'interactive' } };
+      caller: { kind: 'mcp', label: 'augur-mcp', session: sessionNow(), intent: 'interactive' } };
     let sub;
     try { sub = await d.call('submit', req, d.opts); } catch (e) { return fail(e instanceof Error ? e.message : String(e)); }
     return waitForSubmission(sub, a.wait_s);
@@ -172,12 +174,12 @@ export function createTools(d: McpDeps) {
   async function code(a: { prompt: string; data_tier: string; cwd?: string; wait_s?: number; name?: string }): Promise<ToolResult> {
     const dataTier = oneOf(DATA_TIERS, a.data_tier);
     if (!dataTier || !a.prompt.trim()) return fail('Give a coding request and its data tier.');
-    const stamp = { ...d.stamp, origin: 'mcp' as const, originLabel: 'augur-mcp', sessionId: d.stamp?.sessionId ?? d.session };
+    const stamp = { ...d.stamp, origin: 'mcp' as const, originLabel: 'augur-mcp', sessionId: sessionNow() };
     if (a.name !== undefined) stamp.name = nameLine(a.name);
     let sub;
     try {
       sub = await d.call('code', { prompt: a.prompt, dataTier, cwd: a.cwd ?? d.cwd, stamp,
-        caller: { kind: 'mcp', label: 'augur-mcp', session: d.session, intent: 'automated' } }, d.opts);
+        caller: { kind: 'mcp', label: 'augur-mcp', session: sessionNow(), intent: 'automated' } }, d.opts);
     } catch (e) { return fail(e instanceof Error ? e.message : String(e)); }
     return waitForSubmission(sub, a.wait_s);
   }
@@ -217,7 +219,7 @@ export function createTools(d: McpDeps) {
   }
 
   async function replay(a: { job: string; route: string }): Promise<ToolResult> {
-    return guarded(async () => d.call('replay', { job: await executionId(a.job), route: a.route, caller: { stamp: { ...d.stamp, origin: 'mcp', originLabel: 'augur-mcp', sessionId: d.stamp?.sessionId ?? d.session }, kind: 'mcp', label: 'augur-mcp', session: d.session, intent: 'interactive' } }, d.opts), r =>
+    return guarded(async () => d.call('replay', { job: await executionId(a.job), route: a.route, caller: { stamp: { ...d.stamp, origin: 'mcp', originLabel: 'augur-mcp', sessionId: sessionNow() }, kind: 'mcp', label: 'augur-mcp', session: sessionNow(), intent: 'interactive' } }, d.opts), r =>
       'rejected' in r ? fail(REPLAY_TEXT.rejected(r.rejected.code, r.rejected.reason), { rejected: r.rejected }) : { text: REPLAY_TEXT.started(r.id), data: { ...r } });
   }
 
@@ -268,12 +270,12 @@ export function createTools(d: McpDeps) {
     }, r => r ? { text: `${ledgerDetail(r)}${r.history.length ? `\nHistory:\n${r.history.map(e => `${ledgerDate(e.at)}  ${e.kind}`).join('\n')}` : ''}`, data: r } : fail('No such job.'));
   }
 
-  const query = (a: LedgerFilters): LedgerQuery => ledgerQuery(a, d.stamp?.sessionId ?? d.session);
+  const query = (a: LedgerFilters): LedgerQuery => ledgerQuery(a, sessionNow());
 
   async function jobs(a: LedgerFilters & { since?: string }): Promise<ToolResult> {
     return guarded(async () => {
       const now = Date.now();
-      const q = ledgerQuery({ ...a, limit: a.limit ?? 20 }, d.stamp?.sessionId ?? d.session, now);
+      const q = ledgerQuery({ ...a, limit: a.limit ?? 20 }, sessionNow(), now);
       if (a.since === undefined) return ledgerPage(await d.call('ledger_list', q, d.opts), a, now);
       if (a.page !== undefined) throw new Error('Pass a change cursor or a page cursor, not both.');
       const page = await d.call('ledger_changes', { since: a.since, limit: q.limit }, d.opts);

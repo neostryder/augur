@@ -4,7 +4,9 @@
 
 It needs the dispatch service, which runs whenever the Augur app is open; without the app, `augur service start` starts it, and `augur service enable` starts it at each login. Tools that run a job also need "Also run jobs" turned on in Augur's settings, and the service refuses jobs with `jobs_off` until it is. The server and the service run on Windows, macOS and Linux.
 
-The server stamps each run with origin `mcp` and label `augur-mcp`. The server checks `AUGUR_SESSION`, then `CLAUDE_CODE_SESSION_ID`, then reads the first valid host session file it finds along its parent process chain. When the file supplies the session id, its title fills in for an unset `AUGUR_SESSION_TITLE`. The server uses a generated id only when it finds no host session. `AUGUR_SUMMARY` and `AUGUR_NAME` supply other host metadata. The session also identifies the server's picks, and ledger queries default to that session. The [job ledger](job-ledger.md) documents the stamp and the service query contract.
+The server stamps each run with origin `mcp` and label `augur-mcp`. The server chooses the session from `AUGUR_SESSION`, `CLAUDE_CODE_SESSION_ID`, the first valid host session file along its parent process chain, or a per-call lookup, in that order. When none supplies a session, the server uses a generated id. When a parent process file supplies the session id, its title fills in for an unset `AUGUR_SESSION_TITLE`. `AUGUR_SUMMARY` and `AUGUR_NAME` supply other host metadata. The session also identifies the server's picks, and ledger queries default to that session. The [job ledger](job-ledger.md) documents the stamp and the service query contract.
+
+For the per-call lookup, the server takes the tool-use id that the host sends with each call and looks for it in the tails of the most recently changed host transcript files. The matching file name supplies the session id. The host writes a call to its transcript shortly after the call arrives, so the lookup retries for a few seconds before it gives up and uses the generated id. The lookup never keeps or sends transcript content.
 
 ## Registering it
 
@@ -29,7 +31,7 @@ The server talks over standard input and output. Nothing else is written to stan
 
 ## How a session works
 
-Each server process makes one random session id, and sends it with every call. `augur_pick` records the pick under that id, and the service allows a run only when its model was picked, or was cleared by a pick, for the same session within the last hour. A client that skips the pick gets a refusal that says so.
+`augur_pick` records the pick under the calling session's id, and the service allows a run only when its model was picked, or was cleared by a pick, for the same session within the last hour. A client that skips the pick gets a refusal that says so.
 
 The server never sends the `allow` list that skips the pick or plan-usage checks from the command line, and it never tells the service that a person named a job's model, so an agent has no way to claim its owner did. Jobs from the server are recorded with the caller kind `mcp`.
 

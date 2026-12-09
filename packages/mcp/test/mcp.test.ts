@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { callSession } from '../src/call-session.js';
 import { buildServer } from '../src/server.js';
 import { REPLAY_TEXT, createTools } from '../src/tools.js';
 import type { McpDeps } from '../src/tools.js';
@@ -438,6 +439,48 @@ describe('ledger tools', () => {
 });
 
 describe('the server', () => {
+  const toolMeta = { 'claudecode/toolUseId': 'toolu_01Abc', progressToken: 1 };
+
+  it('uses the host session for tools with and without an input schema', async () => {
+    const [a, b] = InMemoryTransport.createLinkedPair(), calls: Calls[] = [];
+    const sessionOf = vi.fn(async (_id: string) => 'host-session');
+    const observedSession = vi.fn(() => callSession.getStore());
+    const tools = createTools(deps({
+      submit: { id: 'job', warnings: [] }, ledger_list: { jobs: [], next: null },
+      ledger_nodes: () => { observedSession(); return []; },
+    }, calls));
+    const server = buildServer(tools, 'test', { sessionOf }), client = new Client({ name: 'test', version: '1' });
+    await Promise.all([server.connect(a), client.connect(b)]);
+    try {
+      const args = { route: 'luna', prompt: 'Read notes.', activity: 'research', data_tier: 'public', wait_s: 0 };
+      expect((await client.callTool({ name: 'augur_run', arguments: args, _meta: toolMeta })).isError).toBeUndefined();
+      expect(calls.at(-1)).toMatchObject({ method: 'submit', params: { caller: { session: 'host-session' }, stamp: { sessionId: 'host-session' } } });
+      expect((await client.callTool({ name: 'augur_jobs', arguments: {}, _meta: toolMeta })).isError).toBeUndefined();
+      expect(calls.at(-1)).toMatchObject({ method: 'ledger_list', params: { session: 'host-session' } });
+      expect((await client.callTool({ name: 'augur_nodes', _meta: toolMeta })).isError).toBeUndefined();
+      expect(observedSession).toHaveReturnedWith('host-session');
+      expect(sessionOf.mock.calls).toEqual(Array.from({ length: 3 }, () => [toolMeta['claudecode/toolUseId']]));
+    } finally { await client.close(); await server.close(); }
+  });
+
+  it.each([
+    { reason: 'the request has no tool-use id', meta: { progressToken: 1 }, lookup: true, expected: 0 },
+    { reason: 'the lookup misses', meta: toolMeta, lookup: true, expected: 1 },
+    { reason: 'the lookup is disabled', meta: toolMeta, lookup: false, expected: 0 },
+  ])('uses the static session when $reason', async ({ meta, lookup, expected }) => {
+    const [a, b] = InMemoryTransport.createLinkedPair(), calls: Calls[] = [];
+    const sessionOf = vi.fn(async (_id: string) => undefined);
+    const tools = createTools(deps({ ledger_list: { jobs: [], next: null } }, calls));
+    const server = lookup ? buildServer(tools, 'test', { sessionOf }) : buildServer(tools, 'test');
+    const client = new Client({ name: 'test', version: '1' });
+    await Promise.all([server.connect(a), client.connect(b)]);
+    try {
+      expect((await client.callTool({ name: 'augur_jobs', arguments: {}, _meta: meta })).isError).toBeUndefined();
+      expect(calls.at(-1)).toMatchObject({ method: 'ledger_list', params: { session: 'mcp-test' } });
+      expect(sessionOf).toHaveBeenCalledTimes(expected);
+    } finally { await client.close(); await server.close(); }
+  });
+
   it('sends reset planning actions through the service and returns status as structured content', async () => {
     const [a, b] = InMemoryTransport.createLinkedPair(), calls: Calls[] = [];
     const rows = [{ provider: 'claude', kind: 'refill', resetMarginDays: 3, grants: [], week: null, why: 'No unused resets' }];
