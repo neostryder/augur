@@ -113,7 +113,7 @@ Click the icon to open the panel. The ring on the icon shows your most-used limi
   <sub>Hovering over the tray icon shows every provider at a glance.</sub>
 </p>
 
-Usage summarizes provider health, the highest use and the next reset. Needs attention lists unresolved refresh and sign-in problems with actions. Provider rings show the first two visible meters, and a tick shows expected pace where it can be calculated. Each meter lists its reset when known. Open a meter to see the last seven days. Drag a card by its handle or press Alt+Up or Alt+Down on the handle to reorder it. Collapse a card to keep its main reading and hide the extra details. Wide windows use two columns in Auto, and the tray starts in one column.
+Usage summarizes provider health, the highest use and the next reset. Needs attention lists unresolved refresh and sign-in problems with actions. Provider rings show the first two visible meters, and a tick shows expected pace where it can be calculated. The longer window appears on the outer ring when both lengths are known and differ, and the center percentage shows the first meter. Each meter lists its reset when known. Open a meter to see the last seven days. Drag a card by its handle or press Alt+Up or Alt+Down on the handle to reorder it. Collapse a card to keep its main reading and hide the extra details. Wide windows use two columns in Auto, and the tray starts in one column.
 
 In the window app, click Restart in the Usage top bar to restart the service in one click. The button sits beside Update when an update is available. Running jobs keep going, and the top bar reports the result.
 

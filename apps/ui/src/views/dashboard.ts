@@ -84,9 +84,15 @@ function credentialAction(p: ProviderSnapshot, c: Credential, place: 'card' | 'a
   return `<button id="${place}-credential-${esc(p.id)}" class="btn small caution" data-action="usage-credential" data-value="${esc(p.id)}" data-credential="${c.kind}" data-field-key="${esc(c.value)}" aria-label="${esc(c.action)} for ${esc(p.name)}">${c.action}</button>`;
 }
 
+export function ringOrder(meters: readonly Meter[]): { outer?: Meter; inner?: Meter } {
+  const [outer, inner] = meters;
+  if (outer?.windowSeconds != null && inner?.windowSeconds != null && inner.windowSeconds > outer.windowSeconds) return { outer: inner, inner: outer };
+  return { outer, inner };
+}
+
 function ring(model: DashboardModel, pid: string, meters: Meter[], credentialFailed: boolean): string {
   if (!meters.length && !credentialFailed) return '';
-  const [primary, secondary] = meters;
+  const { outer, inner } = ringOrder(meters);
   const arc = (m: Meter | undefined, r: number, width: number): string => {
     const pct = m?.usedPct;
     const track = `<circle cx="50" cy="50" r="${r}" stroke="var(--track)" stroke-width="${width}"/>`;
@@ -100,8 +106,8 @@ function ring(model: DashboardModel, pid: string, meters: Meter[], credentialFai
     const angle = 3.6 * elapsed;
     return track + progress + `<line x1="50" x2="50" y1="${50 - r - 5}" y2="${50 - r + 5}" stroke="var(--ink)" stroke-width="1.5" transform="rotate(${angle} 50 50)"/>`;
   };
-  const value = primary?.usedPct;
-  return `<div class="usage-ring" aria-hidden="true"><svg viewBox="0 0 100 100" fill="none">${arc(primary, 44, 7)}${secondary ? arc(secondary, 33, 5) : ''}</svg><span class="${credentialFailed ? 'caution' : ''}">${value == null ? (credentialFailed ? ICON.warn : '-') : `${Math.round(value)}<small>%</small>`}</span></div>`;
+  const value = meters[0]?.usedPct;
+  return `<div class="usage-ring" aria-hidden="true"><svg viewBox="0 0 100 100" fill="none">${arc(outer, 44, 7)}${inner ? arc(inner, 33, 5) : ''}</svg><span class="${credentialFailed ? 'caution' : ''}">${value == null ? (credentialFailed ? ICON.warn : '-') : `${Math.round(value)}<small>%</small>`}</span></div>`;
 }
 
 function meterHtml(model: DashboardModel, pid: string, m: Meter): string {

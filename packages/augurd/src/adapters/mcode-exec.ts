@@ -20,6 +20,8 @@ export const mcodeExec: Adapter = {
   validate(route: RouteConfig) {
     if (route.options?.workRoot !== undefined && !optStr(route.options, 'workRoot')?.trim()) return 'route option workRoot must be a non-empty path';
     if (route.options?.maxSteps !== undefined && (!Number.isInteger(optNum(route.options, 'maxSteps')) || (optNum(route.options, 'maxSteps') ?? 0) < 1)) return 'route option maxSteps must be a positive integer';
+    const effortSource = route.options?.effortSource;
+    if (effortSource !== undefined && effortSource !== 'request' && effortSource !== 'route') return 'route option effortSource must be request or route';
     return command(route) ? null : 'mcode was not found on PATH; set the command route option';
   },
   plan(request: JobRequest, route: RouteConfig, ctx: PlanContext): LaunchPlan {
@@ -28,7 +30,9 @@ export const mcodeExec: Adapter = {
     const steps = optNum(route.options, 'maxSteps') ?? (request.tools === 'read' ? 60 : 400);
     const args = [...exe.prefix, 'exec', '--input', '-', '--cwd', ctx.workspace,
       '--max-steps', String(steps), '--permission', request.tools === 'read' ? 'smart' : 'full', '--output-format', 'json'];
-    const model = optStr(route.options, 'model'), effort = request.effort ?? optStr(route.options, 'effort');
+    const model = optStr(route.options, 'model');
+    const routeEffort = optStr(route.options, 'effort');
+    const effort = route.options?.effortSource === 'route' ? routeEffort : request.effort ?? routeEffort;
     if (model) args.push('--model', model);
     if (effort) args.push('--effort', effort);
     if (request.timeoutS !== undefined) args.push('--timeout', `${request.timeoutS}s`);

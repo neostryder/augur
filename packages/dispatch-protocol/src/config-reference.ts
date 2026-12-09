@@ -108,7 +108,7 @@ export function renderAdapterReference(): string {
   const out: string[] = [
     '| Job request field | CLI option | Value | What it does |',
     '| --- | --- | --- | --- |',
-    '| `effort` | `--effort <level>` | Optional string | Overrides the route\'s effort setting for this job without changing the saved route. Takes 1 to 16 letters, digits, or hyphens. Adapters with no effort setting ignore it. |',
+    '| `effort` | `--effort <level>` | Optional string | Overrides the route\'s effort setting for this job by default without changing the saved route. Takes 1 to 16 letters, digits, or hyphens. Adapters with no effort setting and routes with `effortSource` set to `route` ignore it. |',
     '| `schema` | `--schema <file>` | Optional JSON object | Path to a JSON Schema object (at most 64 KB) the answer must match. codex-exec and grok-exec use their native structured output, and every other adapter gets an instruction block added to the prompt. When the job ends, Augur parses the answer as JSON, strips one surrounding code fence, and checks `type`, `properties`, `required`, `items`, and `enum`. A failure adds a schema warning to the job without failing it. |',
     '',
   ];
