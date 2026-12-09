@@ -4,6 +4,10 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ## [Unreleased]
 
+### Fixed
+
+- [Visible] [Platform] MCP runs carry the host session's id and title when the server finds its session file.
+
 ## [1.23.0] - 2026-12-05
 
 ### Added

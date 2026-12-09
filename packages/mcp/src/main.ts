@@ -9,6 +9,7 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { appendPolicyEdits, augurHome, call, dataDir } from '@augur/augurd';
 import { INBOX_FILE, RESULTS_FILE } from '@augur/core';
 import { buildServer } from './server.js';
+import { resolveHostSession } from './host-session.js';
 import { createTools } from './tools.js';
 
 declare const __AUGUR_VERSION__: string | undefined;
@@ -16,7 +17,11 @@ const version = typeof __AUGUR_VERSION__ === 'string' ? __AUGUR_VERSION__ : 'dev
 
 const dir = dataDir();
 const read = (name: string): string | null => { try { return readFileSync(join(augurHome(), name), 'utf8'); } catch { return null; } };
-const stamp = { ...stampFromEnv({ ...process.env, AUGUR_SESSION: process.env.AUGUR_SESSION ?? process.env.CLAUDE_CODE_SESSION_ID }, 'mcp'), origin: 'mcp' as const, originLabel: 'augur-mcp', host: hostname(), pid: process.pid, parentPid: process.ppid };
+const envSession = process.env.AUGUR_SESSION ?? process.env.CLAUDE_CODE_SESSION_ID;
+const hostSession = envSession === undefined ? resolveHostSession() : undefined;
+const stamp = { ...stampFromEnv({
+  ...process.env, AUGUR_SESSION: envSession ?? hostSession?.sessionId, AUGUR_SESSION_TITLE: process.env.AUGUR_SESSION_TITLE ?? hostSession?.title,
+}, 'mcp'), origin: 'mcp' as const, originLabel: 'augur-mcp', host: hostname(), pid: process.pid, parentPid: process.ppid };
 const tools = createTools({
   stamp,
   call, opts: { dir, role: 'agent' as const, ...(process.env.AUGURD_PIPE ? { pipe: process.env.AUGURD_PIPE } : {}) },
