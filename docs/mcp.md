@@ -4,7 +4,7 @@
 
 It needs the dispatch service, which runs whenever the Augur app is open; without the app, `augur service start` starts it, and `augur service enable` starts it at each login. Tools that run a job also need "Also run jobs" turned on in Augur's settings, and the service refuses jobs with `jobs_off` until it is. The server and the service run on Windows, macOS and Linux.
 
-The server stamps each run with origin `mcp` and label `augur-mcp`. Host metadata comes from `AUGUR_SESSION`, `AUGUR_SESSION_TITLE`, `AUGUR_SUMMARY`, and `AUGUR_NAME`. The `CLAUDE_CODE_SESSION_ID` variable supplies the session when `AUGUR_SESSION` is absent. A host session also identifies the server's picks, and ledger queries default to that session. The [job ledger](job-ledger.md) documents the stamp and the service query contract.
+The server stamps each run with origin `mcp` and label `augur-mcp`. The server checks `AUGUR_SESSION`, then `CLAUDE_CODE_SESSION_ID`, then reads the first valid host session file it finds along its parent process chain. When the file supplies the session id, its title fills in for an unset `AUGUR_SESSION_TITLE`. The server uses a generated id only when it finds no host session. `AUGUR_SUMMARY` and `AUGUR_NAME` supply other host metadata. The session also identifies the server's picks, and ledger queries default to that session. The [job ledger](job-ledger.md) documents the stamp and the service query contract.
 
 ## Registering it
 
