@@ -4,6 +4,8 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ## [Unreleased]
 
+## [1.24.0] - 2026-12-09
+
 ### Added
 
 - [Visible] [Providers] A route can set effortSource to route so its own effort applies to every job whatever effort the request carries.
