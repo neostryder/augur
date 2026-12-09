@@ -7,6 +7,7 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 ### Fixed
 
 - [Visible] [Platform] MCP runs carry the host session's id and title when the server finds its session file.
+- [Visible] [Platform] A shared MCP server groups jobs under the host session that made each call when it finds a matching transcript.
 
 ## [1.23.0] - 2026-12-05
 

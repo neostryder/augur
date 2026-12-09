@@ -1,8 +1,10 @@
 // The MCP protocol layer: names, descriptions and input shapes for the tools in tools.ts. Claude Code, Claude Desktop and any other MCP client see these.
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { ToolCallback } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { ACTIVITIES, DATA_TIERS, OUTPUT_MODES } from '@augur/core';
 import { z } from 'zod';
 import { JOB_STATES, LEDGER_KINDS, LEDGER_STATES, ORIGIN_KINDS } from '@augur/dispatch-protocol';
+import { callSession } from './call-session.js';
 import type { ToolResult, Tools } from './tools.js';
 import { REPLAY_TEXT } from './tools.js';
 
@@ -54,8 +56,20 @@ const ledgerFilters = {
   page: z.string().optional().describe('Cursor for the next page, using the same filters.'),
 };
 
-export function buildServer(tools: Tools, version: string): McpServer {
+export function buildServer(tools: Tools, version: string, opts?: { sessionOf?: (toolUseId: string) => Promise<string | undefined> }): McpServer {
   const server = new McpServer({ name: 'augur', version }, { instructions: INSTRUCTIONS });
+  const sessionOf = opts?.sessionOf;
+  if (sessionOf) {
+    const registerTool = server.registerTool.bind(server);
+    type ToolArgs = Parameters<ToolCallback> | [unknown, ...Parameters<ToolCallback>];
+    server.registerTool = ((name: string, config: Parameters<McpServer['registerTool']>[1], callback: (...args: ToolArgs) => ReturnType<ToolCallback>) =>
+      registerTool(name, config, async (...args: ToolArgs) => {
+        const extra = args.length === 1 ? args[0] : args[1];
+        const toolUseId = extra._meta?.['claudecode/toolUseId'];
+        const sessionId = typeof toolUseId === 'string' ? await sessionOf(toolUseId) : undefined;
+        return sessionId === undefined ? callback(...args) : callSession.run(sessionId, () => callback(...args));
+      })) as McpServer['registerTool'];
+  }
   const readOnly = { readOnlyHint: true, openWorldHint: false };
 
   server.registerTool('augur_models', {

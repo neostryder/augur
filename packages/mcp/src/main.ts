@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { appendPolicyEdits, augurHome, call, dataDir } from '@augur/augurd';
 import { INBOX_FILE, RESULTS_FILE } from '@augur/core';
+import { createTranscriptLookup } from './call-session.js';
 import { buildServer } from './server.js';
 import { resolveHostSession } from './host-session.js';
 import { createTools } from './tools.js';
@@ -31,5 +32,8 @@ const tools = createTools({
   session: stamp.sessionId ?? `mcp-${randomUUID()}`, cwd: process.cwd(),
 });
 
-await buildServer(tools, version).connect(new StdioServerTransport());
+const server = envSession === undefined && hostSession === undefined
+  ? buildServer(tools, version, { sessionOf: createTranscriptLookup() })
+  : buildServer(tools, version);
+await server.connect(new StdioServerTransport());
 process.stderr.write(`augur-mcp ${version} is ready.\n`);
