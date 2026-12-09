@@ -10,7 +10,7 @@ const dirs: string[] = [];
 const tmp = () => { const d = mkdtempSync(join(tmpdir(), 'augur-cert-')); dirs.push(d); return d; };
 afterEach(() => { for (const d of dirs.splice(0)) rmSync(d, { recursive: true, force: true }); });
 
-const NAMES = ['127.0.0.1', '::1', '192.168.2.9', 'fd00::1234', 'localhost', 'my-box', 'my-box.local'];
+const NAMES = ['127.0.0.1', '::1', '203.0.113.9', 'fd00::1234', 'localhost', 'my-box', 'my-box.local'];
 const DAY = 86_400_000;
 
 describe('web certificate', () => {
@@ -22,7 +22,7 @@ describe('web certificate', () => {
     expect(x.checkHost('my-box.local')).toBe('my-box.local');
     expect(x.checkHost('localhost')).toBe('localhost');
     expect(x.checkHost('elsewhere.example')).toBeUndefined();
-    expect(x.checkIP('192.168.2.9')).toBe('192.168.2.9');
+    expect(x.checkIP('203.0.113.9')).toBe('203.0.113.9');
     expect(x.checkIP('127.0.0.1')).toBe('127.0.0.1');
     expect(x.checkIP('10.0.0.1')).toBeUndefined();
     expect(x.subjectAltName).toContain('IP Address:FD00:0:0:0:0:0:0:1234');

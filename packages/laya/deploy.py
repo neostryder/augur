@@ -1,7 +1,7 @@
 """Copy the Laya server and trainer scripts to the machines that run them.
 
     python deploy.py                 this PC:   %LOCALAPPDATA%/Augur/laya/lora and run-laya.ps1
-    python deploy.py --bilbo         the Mac mini: ~/laya-serve/lora over ssh
+    python deploy.py --bilbo         a second machine: ~/laya-serve/lora over ssh
 
 Both hosts run the same files from a `lora` folder inside their Laya home, so the scripts find the
 adapters, data and logs one level up without any setting.
