@@ -45,6 +45,8 @@ pnpm test
 cd apps/desktop/src-tauri && cargo fmt --check && cargo check
 ```
 
+On Windows, run `pnpm --filter @augur/augurd build:jobhost` before `pnpm test`. Service tests refuse to start a job when `jobhost.exe` is missing.
+
 The [API migration guide](docs/api-migrations.md) covers changes to the shared API and the migration check that runs in CI.
 
 The Dependabot auto-merge workflow requires the pull request head to match the triggering run's commit SHA. Run `bash .github/test-dependabot-automerge.sh` with `jq` to test the merge and check gates locally with a stubbed GitHub CLI.

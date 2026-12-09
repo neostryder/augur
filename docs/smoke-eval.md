@@ -10,4 +10,4 @@ The result contains `route`, `model`, `jobId`, `version`, `status`, `failureReas
 
 Tool calls appear in reported order, or as an empty list when names are unavailable. Output tokens are null when the adapter reports no count. Augur classifies overhead using inclusive limits on both reported counts. `minimal` allows up to 1 tool call and 32 output tokens. `some` allows up to 4 tool calls and 128 output tokens. A count above either upper limit is `heavy`. A null token count leaves the tool count as the only limit.
 
-The [job ledger](job-ledger.md#service-calls) appends each result on its `smoke` channel. The `ledger_smoke_latest` service call returns one result per route, newest first, including refusals.
+The [job ledger](job-ledger.md#query-api) appends each result on its `smoke` channel. The `ledger_smoke_latest` service call returns one result per route, newest first, including refusals.
