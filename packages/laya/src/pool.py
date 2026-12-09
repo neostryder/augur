@@ -15,7 +15,7 @@ adapters, the registry, and training rows. `syncHosts` lists more copy targets. 
 object `{"host": "user@host", "rows": false}` receives adapters and the registry only, and `rows` defaults to true.
 An object's optional `server` key names an existing pool server and takes precedence over hostname matching.
 `syncHost` is still included when `syncHosts` is set, once. `repo` is the Augur checkout the trainer exports from.
-`LAYA_BILBO` replaces the copy list with that one host, and it receives rows.
+`LAYA_SYNC_HOST` replaces the copy list with that one host, and it receives rows.
 
 A sync host matches a server by explicit `server` name, then by server `name`, then by the host in the server `url`. Hostname comparisons ignore case, scheme, and port. The pool keeps that server's `url` and does not add a second address. A sync host with no matching server is still listed, at `http://<name>:8010`, and `health` checks it. `post` uses it as a failover target once it answers, including when that host stores no training rows.
 """
@@ -79,7 +79,7 @@ def _target_from_entry(entry) -> dict:
 def sync_targets(config=None, env=None) -> list:
     """Copy targets as `{"host", "rows", "name"}` dicts with an optional `server` name.
 
-    `name` is the hostname, the part of `host` after `@`. `LAYA_BILBO` in `env` (the process environment when `env`
+    `name` is the hostname, the part of `host` after `@`. `LAYA_SYNC_HOST` in `env` (the process environment when `env`
     is omitted) is the only target, and it receives rows. Otherwise a string `syncHost` is one target that receives
     rows, then each `syncHosts` entry. A string entry receives rows. An object uses `host` and `rows`, and `rows`
     defaults to true. The same `host` string is kept once, and the earlier entry wins.
@@ -91,7 +91,7 @@ def sync_targets(config=None, env=None) -> list:
         config = {}
     if env is None:
         env = os.environ
-    forced = env.get("LAYA_BILBO") if isinstance(env, dict) or hasattr(env, "get") else None
+    forced = env.get("LAYA_SYNC_HOST") if isinstance(env, dict) or hasattr(env, "get") else None
     if isinstance(forced, str) and forced.strip():
         one = _target_from_host(forced, True)
         return [one] if one else []

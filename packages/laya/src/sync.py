@@ -18,8 +18,8 @@ of it, and two files that each have lines the other lacks are reported as a conf
 `rows` set to false gets adapters and the registry only.
 
 The registry is replaced with a rename, so a server that re-reads it on its next request never sees half a file.
-Hosts come from `LAYA_BILBO`, or from `syncHost` and `syncHosts` in `~/.augur/laya.json`. `LAYA_BILBO`, when set,
-is the only host, and it receives rows. `LAYA_BILBO_HOME` is the remote folder (default `laya-serve`).
+Hosts come from `LAYA_SYNC_HOST`, or from `syncHost` and `syncHosts` in `~/.augur/laya.json`. `LAYA_SYNC_HOST`, when set,
+is the only host, and it receives rows. `LAYA_SYNC_HOME` is the remote folder (default `laya-serve`).
 """
 
 import hashlib
@@ -39,7 +39,7 @@ def home() -> str:
 
 
 def remote_root() -> str:
-    return os.environ.get("LAYA_BILBO_HOME", "laya-serve")
+    return os.environ.get("LAYA_SYNC_HOME", "laya-serve")
 
 
 def ssh(host: str, command: str) -> str:
@@ -264,7 +264,7 @@ def parse_args(argv: list) -> tuple:
 
 def select_targets(targets: list, host_filter) -> list:
     if not targets:
-        sys.exit("No second machine is set. Put syncHost (user@host) or syncHosts in ~/.augur/laya.json, or set LAYA_BILBO.")
+        sys.exit("No second machine is set. Put syncHost (user@host) or syncHosts in ~/.augur/laya.json, or set LAYA_SYNC_HOST.")
     if not host_filter:
         return targets
     chosen = [t for t in targets if host_filter == t["host"] or host_filter == t["name"]]

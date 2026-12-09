@@ -245,19 +245,19 @@ Each outbox line, and each webhook body in the default `augur` format, is exactl
 A stalled job:
 
 ```json
-{"version":1,"id":"eru:24:job.stalled","type":"job.stalled","at":1794049200000,"jobId":"eru:24","node":"eru","state":"stalled","route":"local","sessionId":"review-42","summary":"Review release metadata","elapsedMs":720000,"usualMs":null,"samples":2}
+{"version":1,"id":"alpha:24:job.stalled","type":"job.stalled","at":1794049200000,"jobId":"alpha:24","node":"alpha","state":"stalled","route":"local","sessionId":"review-42","summary":"Review release metadata","elapsedMs":720000,"usualMs":null,"samples":2}
 ```
 
 A failed job:
 
 ```json
-{"version":1,"id":"eru:25:job.failed","type":"job.failed","at":1794049200000,"jobId":"eru:25","node":"eru","state":"failed","route":"local","sessionId":null,"summary":"Download reference data","elapsedMs":5000,"usualMs":null,"samples":0}
+{"version":1,"id":"alpha:25:job.failed","type":"job.failed","at":1794049200000,"jobId":"alpha:25","node":"alpha","state":"failed","route":"local","sessionId":null,"summary":"Download reference data","elapsedMs":5000,"usualMs":null,"samples":0}
 ```
 
 A job over its usual time:
 
 ```json
-{"version":1,"id":"eru:26:job.over-usual-time","type":"job.over-usual-time","at":1794049200000,"jobId":"eru:26","node":"eru","state":"running","route":"local","sessionId":"review-42","summary":"Index archive metadata","elapsedMs":190000,"usualMs":60000,"samples":12}
+{"version":1,"id":"alpha:26:job.over-usual-time","type":"job.over-usual-time","at":1794049200000,"jobId":"alpha:26","node":"alpha","state":"running","route":"local","sessionId":"review-42","summary":"Index archive metadata","elapsedMs":190000,"usualMs":60000,"samples":12}
 ```
 
 ## Cresset webhook format
@@ -284,17 +284,17 @@ The stalled example above becomes:
 
 ```json
 {
-  "host": "eru",
+  "host": "alpha",
   "component": "augur.job:local",
   "class": "stalled",
   "severity": 3,
   "title": "Review release metadata",
-  "description": "The job stalled on node eru using route local, with state stalled and elapsed time 12 min. There are 2 completed duration samples.",
+  "description": "The job stalled on node alpha using route local, with state stalled and elapsed time 12 min. There are 2 completed duration samples.",
   "assessment": "unknown",
   "owner": "Augur",
-  "next_step": "Open the job in the Augur job ledger (eru:24).",
-  "fingerprint": "augur:eru:local:job.stalled",
-  "evidence_tail": "jobId=eru:24 alertId=eru:24:job.stalled",
+  "next_step": "Open the job in the Augur job ledger (alpha:24).",
+  "fingerprint": "augur:alpha:local:job.stalled",
+  "evidence_tail": "jobId=alpha:24 alertId=alpha:24:job.stalled",
   "first_seen": "2026-11-07T11:00:00.000Z",
   "last_seen": "2026-11-07T11:00:00.000Z",
   "count": 1,
