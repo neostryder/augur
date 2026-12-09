@@ -8,6 +8,7 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 - [Visible] [Platform] Laya sync reads the host list from `LAYA_SYNC_HOST` and the remote folder from `LAYA_SYNC_HOME`. `deploy.py` accepts `--remote`.
 - [Visible] [Docs] The phone app docs call the server the hosted relay and say that you set its address in settings. The relay and phone app fields say the same, and their placeholders are example addresses.
+- [Visible] [Docs] Job alert docs call the second webhook format the event payload and point at an intake URL ending in `/v1/events`.
 
 ## [1.24.0] - 2026-12-09
 
@@ -183,7 +184,7 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 - [Visible] [Alerts] `augur nodes` reports node polling and reachability, and `augur alerts` lists persisted job alert events with time filters. Usage alerts can still be dismissed.
 - [Visible] [Platform] MCP ledger queries support session scope, filters, paging, and change cursors. MCP also has read-only tools for counts, nodes, and alerts, and its job details contain metadata only.
 - [Visible] [Platform] Replays and backlog releases carry job stamps. CLI and MCP session stamps fall back to the host session id.
-- [Visible] [Alerts] Job webhooks can send the Cresset event format, selected with the Webhook payload format setting in the app and the terminal.
+- [Visible] [Alerts] Job webhooks can send the event payload, selected with the Webhook payload format setting in the app and the terminal.
 - [Visible] [UI] The Jobs pages in the desktop app, the service-served PWA, and the terminal show ledger metadata, session scopes, filters, paging, and node health.
 - [Visible] [Alerts] Job alerts have editable rules, desktop notifications that link to the job, a rotating JSONL outbox, optional HTTPS webhooks, and durable delivery receipts.
 - [Visible] [Platform] **Laya can copy adapters to more than one machine.** `syncHosts` in `~/.augur/laya.json` lists more `user@host` targets alongside `syncHost`. A string entry receives the adapters, the registry, and the training row files, and an entry `{"host": "user@host", "rows": false}` receives the adapters and the registry only. `python packages/laya/src/sync.py push` copies to each host in order and reports each host separately, and a host that does not answer does not stop the others or leave a half-written registry. `status` prints the same per-host report, `pull` reads rows from the first host that receives them, and `--host` limits any of the three commands to one host. `push` and `pull` exit 1 after trying every host when any host failed. `push` now prints one JSON object, `{"hosts": [...]}`, even for a single host. Each sync host also joins the Laya pool as a failover server.

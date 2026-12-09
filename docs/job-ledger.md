@@ -260,11 +260,11 @@ A job over its usual time:
 {"version":1,"id":"alpha:26:job.over-usual-time","type":"job.over-usual-time","at":1794049200000,"jobId":"alpha:26","node":"alpha","state":"running","route":"local","sessionId":"review-42","summary":"Index archive metadata","elapsedMs":190000,"usualMs":60000,"samples":12}
 ```
 
-## Cresset webhook format
+## Event webhook format
 
-To send job alerts to Cresset, set `ledgerAlerts.webhookFormat` to `cresset` and `ledgerAlerts.webhookUrl` to your Cresset intake URL ending in `/v1/events`. Store the source's bearer token under a `ledger-alerts.name` reference, then set `ledgerAlerts.webhookKeyName` to that reference. The app and the terminal app offer the format under Alerts. The JSONL outbox keeps the public Augur contract whichever webhook format is set.
+To send the event payload, set `ledgerAlerts.webhookFormat` to `cresset` and `ledgerAlerts.webhookUrl` to an intake URL ending in `/v1/events`. Store the source's bearer token under a `ledger-alerts.name` reference, then set `ledgerAlerts.webhookKeyName` to that reference. The app and the terminal app offer the format under Alerts. The JSONL outbox keeps the public Augur contract whichever webhook format is set.
 
-| Cresset field | Job alert mapping |
+| Event field | Job alert mapping |
 | --- | --- |
 | `host` | `node`, at most 255 characters |
 | `component` | `augur.job:<route>` when the route is non-empty, otherwise `augur.job`; at most 120 characters |
