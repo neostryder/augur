@@ -4,7 +4,7 @@ import { smokeOverhead } from '../src/job-ledger.js';
 import { checkBalanceSetting, ledgerId, nameLine, resolveBalance, stampFromEnv, stampFromHeaders, stampHeaders, summaryLine, validCursor, validLedgerGap, validLedgerJob, validLedgerSession, validNodeJobPage, validStamp } from '../src/index.js';
 import type { LedgerJob } from '../src/index.js';
 
-const job = (): LedgerJob => ({ id: 'eru:1', node: 'eru', localId: '1', kind: 'llm-request', state: 'running', stamp: {}, attribution: { session: 'unknown', origin: 'unknown', process: 'unknown', host: 'unknown' }, summary: '', summarySource: 'none', route: null, model: 'summarize', activity: 'summarize', createdAt: 1, startedAt: 2, endedAt: null, durationMs: null, updatedAt: 2, lastActivityAt: 2, parentId: null, retryOf: null, retriedAs: null, usage: null, exitReason: null, compacted: false });
+const job = (): LedgerJob => ({ id: 'delta:1', node: 'delta', localId: '1', kind: 'llm-request', state: 'running', stamp: {}, attribution: { session: 'unknown', origin: 'unknown', process: 'unknown', host: 'unknown' }, summary: '', summarySource: 'none', route: null, model: 'summarize', activity: 'summarize', createdAt: 1, startedAt: 2, endedAt: null, durationMs: null, updatedAt: 2, lastActivityAt: 2, parentId: null, retryOf: null, retriedAs: null, usage: null, exitReason: null, compacted: false });
 
 describe('the job ledger contract', () => {
   it('normalizes job names to a bounded ASCII line', () => {
@@ -63,14 +63,14 @@ describe('the job ledger contract', () => {
     for (const value of [null, [], {}]) expect(validLedgerGap(value)).toBe(false);
   });
   it('qualifies identifiers with a durable node id', () => {
-    expect(ledgerId('eru', '1')).not.toBe(ledgerId('bilbo', '1'));
+    expect(ledgerId('delta', '1')).not.toBe(ledgerId('charlie', '1'));
     for (const node of ['', 'a:b', '../a']) expect(() => ledgerId(node, '1')).toThrow();
-    expect(validLedgerJob({ ...job(), replayOf: 'eru:2' })).toBe(true);
-    for (const replayOf of ['eru:1', 'bare', 1]) expect(validLedgerJob({ ...job(), replayOf })).toBe(false);
+    expect(validLedgerJob({ ...job(), replayOf: 'delta:2' })).toBe(true);
+    for (const replayOf of ['delta:1', 'bare', 1]) expect(validLedgerJob({ ...job(), replayOf })).toBe(false);
   });
   it('validates every work kind and rejects unrecognized fields and task data', () => {
     for (const kind of ['augur-job', 'media-job', 'llm-request', 'model-load', 'model-evict', 'install', 'download']) expect(validLedgerJob({ ...job(), kind })).toBe(true);
-    for (const fields of [{ prompt: 'private input' }, { answer: 'private output' }, { key: 'private credential' }, { usage: { source: 'reported', inputTokens: 1, outputTokens: 2, text: 'private' } }, { state: 'done' }, { id: 'other:1' }, { attribution: {} }, { stamp: { secret: 'private' } }, { createdAt: NaN }, { durationMs: 1 }, { parentId: 'eru:1' }]) expect(validLedgerJob({ ...job(), ...fields })).toBe(false);
+    for (const fields of [{ prompt: 'private input' }, { answer: 'private output' }, { key: 'private credential' }, { usage: { source: 'reported', inputTokens: 1, outputTokens: 2, text: 'private' } }, { state: 'done' }, { id: 'other:1' }, { attribution: {} }, { stamp: { secret: 'private' } }, { createdAt: NaN }, { durationMs: 1 }, { parentId: 'delta:1' }]) expect(validLedgerJob({ ...job(), ...fields })).toBe(false);
   });
   it('checks terminal times, durations, summaries, and reported accounting', () => {
     const done = { ...job(), state: 'done', endedAt: 12, durationMs: 10, summary: 'Summarize notes', summarySource: 'caller', usage: { source: 'reported', inputTokens: 12, outputTokens: 4, costUsd: 0.1 } };
@@ -95,12 +95,12 @@ describe('the job ledger contract', () => {
   it('uses decimal uint64 cursors and a strict node-event envelope', () => {
     expect(validCursor('18446744073709551615')).toBe(true);
     for (const v of ['18446744073709551616', '-1', '01', 1, '1.1']) expect(validCursor(v)).toBe(false);
-    const page = { version: 1, node: 'eru', events: [{ seq: '1', at: 2, job: job() }], next: '1', more: false };
+    const page = { version: 1, node: 'delta', events: [{ seq: '1', at: 2, job: job() }], next: '1', more: false };
     expect(validNodeJobPage(page)).toBe(true);
     const named = (name: string) => ({ ...page, events: [{ ...page.events[0]!, job: { ...job(), name, nameSource: 'caller' } }] });
     expect(validNodeJobPage(named('Review notes'))).toBe(true);
     expect(validNodeJobPage(named('Review notes.'))).toBe(false);
-    for (const fields of [{ version: 2 }, { node: 'bilbo' }, { next: '2' }, { prompt: 'private' }, { events: [{ seq: '1', at: 1, job: job() }, { seq: '1', at: 2, job: job() }] }, { events: [], more: true }]) expect(validNodeJobPage({ ...page, ...fields })).toBe(false);
+    for (const fields of [{ version: 2 }, { node: 'charlie' }, { next: '2' }, { prompt: 'private' }, { events: [{ seq: '1', at: 1, job: job() }, { seq: '1', at: 2, job: job() }] }, { events: [], more: true }]) expect(validNodeJobPage({ ...page, ...fields })).toBe(false);
   });
   it('resolves and validates the retention policy without changing route weights', () => {
     expect(resolveBalance(undefined).ledger.retentionDays).toBe(90);
@@ -119,7 +119,7 @@ describe('ledger query arguments', () => {
     expect(ledgerQuery({ all: true }, 'host')).toEqual({});
     expect(ledgerQuery({ session: 'explicit', all: true }, 'host')).toEqual({ session: 'explicit' });
     expect(ledgerQuery({})).toEqual({});
-    expect(ledgerQuery({ session: 's', origin: 'cli', node: 'eru', kind: ['download'], state: ['running'], root: 'root', route: 'route', from: '6h', until: '90m', text: 'notes', limit: 10, page: 'cursor' }, 'host', now)).toEqual({ session: 's', origin: 'cli', node: 'eru', kind: ['download'], state: ['running', 'stalled'], localState: 'running', root: 'root', route: 'route', from: now - 21600000, to: now - 5400000, text: 'notes', limit: 10, page: 'cursor' });
+    expect(ledgerQuery({ session: 's', origin: 'cli', node: 'delta', kind: ['download'], state: ['running'], root: 'root', route: 'route', from: '6h', until: '90m', text: 'notes', limit: 10, page: 'cursor' }, 'host', now)).toEqual({ session: 's', origin: 'cli', node: 'delta', kind: ['download'], state: ['running', 'stalled'], localState: 'running', root: 'root', route: 'route', from: now - 21600000, to: now - 5400000, text: 'notes', limit: 10, page: 'cursor' });
   });
   it('retains execution state names and intersects running with state', () => {
     expect(ledgerQuery({ state: ['completed'] })).toEqual({ localState: 'completed' });

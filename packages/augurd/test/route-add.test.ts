@@ -64,7 +64,7 @@ const good = { name: 'acme', adapter: 'codex-exec', provider: 'acme', model: { l
 
 function fleet(engine: UsageEngine, fetchedAt = new Date().toISOString(), stale = false) {
   engine.state.snapshot = { schema: 1, generatedAt: fetchedAt, providers: { cogitator: { id: 'cogitator', name: 'Cogitator', ok: !stale, stale, fetchedAt, error: null, meters: [], money: [],
-    notes: { fleet: readFleet({ self: { name: 'eru', ledger: { models: [{ id: 'laya' }, { id: 'embeddinggemma-2' }, { id: 'qwen3-asr-1.7b' }, { id: 'comfyui' }, { id: 'unknown' }] }, roles: [{ name: 'judge', chain: ['laya'] }] } }) } } } };
+    notes: { fleet: readFleet({ self: { name: 'delta', ledger: { models: [{ id: 'laya' }, { id: 'embeddinggemma-2' }, { id: 'qwen3-asr-1.7b' }, { id: 'comfyui' }, { id: 'unknown' }] }, roles: [{ name: 'judge', chain: ['laya'] }] } }) } } } };
 }
 
 describe('Cogitator offers', () => {
@@ -97,13 +97,13 @@ describe('Cogitator offers', () => {
   it('uses the configured gateway and the request mode for the entry kind', async () => {
     const { engine, routesPath, accept } = await boot();
     const config = structuredClone(engine.state.config);
-    config.providers.find(provider => provider.id === 'cogitator')!.settings.baseUrl = 'http://eru:8470';
+    config.providers.find(provider => provider.id === 'cogitator')!.settings.baseUrl = 'http://delta:8470';
     await engine.saveConfig(config);
     fleet(engine);
     expect((await accept('embeddinggemma-2', 'embed-local')).ok).toBe(true);
     expect((await accept('qwen3-asr-1.7b', 'listen-local')).ok).toBe(true);
     const routes = JSON.parse(readFileSync(routesPath, 'utf8')).routes;
-    expect(routes['embed-local'].options).toMatchObject({ baseUrl: 'http://eru:8470/v1', mode: 'embeddings' });
+    expect(routes['embed-local'].options).toMatchObject({ baseUrl: 'http://delta:8470/v1', mode: 'embeddings' });
     expect(routes['listen-local'].options.mode).toBe('transcribe');
   });
 
