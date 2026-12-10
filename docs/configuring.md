@@ -88,7 +88,7 @@ Job alert settings live under `ledgerAlerts` in the service's `config.json`, whe
 
 Failure alerts page once per reason on each node and route until a job on that route succeeds. The ledger treats reasons that differ only in digit sequences as the same reason, and the first failure must fall within the one-hour alert window to page.
 
-`ledgerAlerts.webhookFormat` defaults to `augur`. To send the [event webhook format](job-ledger.md#event-webhook-format), select `cresset` in Alerts, use an intake URL ending in `/v1/events`, and store the per-source bearer token under the webhook key reference. The outbox keeps its format in either case.
+An HTTPS URL and the default **Augur job alert** format are enough to [set up a plain webhook](job-ledger.md#webhook-setup). The optional **Event payload** format adds severity and a description for receivers that accept the [event webhook format](job-ledger.md#event-webhook-format). The local JSONL outbox uses Augur job alert JSON with either setting or with the webhook disabled.
 ### Laya machines
 
 `laya.json` in `~/.augur` lists the Laya servers that scripts try in order and the machines that receive copies of the adapters trained on this PC.

@@ -42,6 +42,18 @@ describe('the configuring page', () => {
   it('carries the adapter tables drawn from the code', () => check('adapter-reference', renderAdapterReference()));
 });
 
+describe('job alert documentation', () => {
+  it('uses generic terms for webhook delivery', () => {
+    for (const path of ['README.md', 'docs/configuring.md', 'docs/job-ledger.md']) {
+      expect(readFileSync(new URL(`../../../${path}`, import.meta.url), 'utf8'), path).not.toMatch(/cresset/i);
+    }
+    const changes = readFileSync(new URL('../../../CHANGELOG.md', import.meta.url), 'utf8');
+    const unreleased = changes.split(/^## /m)[1];
+    expect(unreleased).toMatch(/^\[Unreleased\]/);
+    expect(unreleased).not.toMatch(/cresset/i);
+  });
+});
+
 describe('the classic defaults', () => {
   it('stay exactly as an install with no profile has always resolved them', () => {
     const now = JSON.parse(JSON.stringify(resolveBalance(undefined)));

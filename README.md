@@ -19,7 +19,7 @@ Settings, the job ledger, the MCP server, and the service-served web app are doc
   </tr>
 </table>
 
-The service also keeps a [job ledger](docs/job-ledger.md) of caller sessions, job summaries, remote node events, and alert events, and it answers history queries over those records. The desktop app, the service-served PWA, and the terminal each have a Jobs page that switches between session and global views, filters jobs, shows metadata details, and reports node health. In the window app and PWA, jobs start with a short name and appear under Needs attention, Running, or Closed. Wide windows use aligned rows and a side inspector. The tray and phones stack the rows and open the inspector at full width. You can set a name with `augur run --name`. Job alerts go to the desktop, a JSONL outbox, and an optional webhook.
+The service also keeps a [job ledger](docs/job-ledger.md) of caller sessions, job summaries, remote node events, and alert events, and it answers history queries over those records. The desktop app, the service-served PWA, and the terminal each have a Jobs page that switches between session and global views, filters jobs, shows metadata details, and reports node health. In the window app and PWA, jobs start with a short name and appear under Needs attention, Running, or Closed. Wide windows use aligned rows and a side inspector. The tray and phones stack the rows and open the inspector at full width. You can set a name with `augur run --name`. Job alerts go to the desktop and a local JSONL outbox. An optional [HTTPS webhook](docs/job-ledger.md#webhook-setup) sends Augur job alert JSON to any receiver that accepts it.
 
 ## What it tracks
 

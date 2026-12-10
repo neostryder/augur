@@ -217,12 +217,16 @@ Job alerts live in the Alerts area of Settings, and the terminal Settings screen
 | `ledgerAlerts.usualMultiple` | `3` | Whole multiplier from 1 through 1000 |
 | `ledgerAlerts.minSamples` | `8` | Whole sample count from 1 through 10000 |
 | `ledgerAlerts.webhookUrl` | Empty | Optional HTTPS URL without credentials, query, or fragment |
-| `ledgerAlerts.webhookFormat` | `augur` | `augur` or `cresset`; unknown values load as `augur` |
+| `ledgerAlerts.webhookFormat` | Augur job alert | The settings controls offer **Augur job alert** and **Event payload**. `augur config set` accepts `augur` and `event`. |
 | `ledgerAlerts.webhookKeyName` | Empty | Optional `ledger-alerts.name` secret-store reference |
 
 The switches control whether new events are created, and turning one off leaves an already pending event in place. Remote stall state comes from the node itself. A node that is missing or unreachable does not produce a failed-job alert. A duration alert compares jobs with the same node, kind, and route, and it fires only when elapsed time exceeds both the configured multiple of the median and one minute.
 
 The owner-only calls `ledger_settings`, `ledger_settings_set`, and `ledger_delivery` read the settings, save one setting, and report sink health. A call to `ledger_settings_set` looks like `{ "key": "ledgerAlerts.failed", "value": "false" }`. The authenticated web app reaches these calls through `/api/dispatch`, and an agent token cannot call them. They change no other service setting, and execution calls on the HTTP endpoint keep their restrictions on automated callers.
+
+## Webhook setup
+
+In Settings under Alerts, enter an HTTPS URL for a receiver that accepts a JSON `POST` and select **Augur job alert** under **Webhook payload format**. The default body follows the public alert JSON contract below and includes the job ID, state, and timing. Leave **Webhook key reference** blank for a receiver that accepts requests without authentication. If the receiver requires a bearer token, store it under a `ledger-alerts.name` reference and enter that reference. The desktop and local JSONL outbox receive alerts independently of the webhook.
 
 ## Public alert JSON contract, version 1
 
@@ -262,7 +266,7 @@ A job over its usual time:
 
 ## Event webhook format
 
-To send the event payload, set `ledgerAlerts.webhookFormat` to `cresset` and `ledgerAlerts.webhookUrl` to an intake URL ending in `/v1/events`. Store the source's bearer token under a `ledger-alerts.name` reference, then set `ledgerAlerts.webhookKeyName` to that reference. The app and the terminal app offer the format under Alerts. The JSONL outbox keeps the public Augur contract whichever webhook format is set.
+For an HTTPS receiver that accepts the schema below, select **Event payload** under **Webhook payload format** and enter its URL. The format includes a severity and a description of the alert. The JSONL outbox uses Augur job alert JSON in both formats.
 
 | Event field | Job alert mapping |
 | --- | --- |
