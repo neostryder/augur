@@ -86,6 +86,57 @@ describe('ledger delivery', () => {
     await delivery.close();
   });
 
+  it.each([204, 503])('attempts one labeled late webhook delivery across restarts (response: %s)', async status => {
+    const f = fixture(), event = alert(); f.insert(event); let now = 0;
+    const desktop = { emit: vi.fn() }, outbox = { emit: vi.fn() };
+    const fetcher = vi.fn<typeof fetch>().mockResolvedValueOnce(new Response(null, { status: 503 })).mockResolvedValue(new Response(null, { status }));
+    const webhook = new WebhookAlertSink(() => 'https://alerts.example/events', () => '', async () => null, () => 'event', fetcher);
+    const sinks = [{ name: 'desktop', sink: desktop, preferredSink: () => 'webhook' }, { name: 'outbox', sink: outbox }, { name: 'webhook', sink: webhook }];
+    const delivery = new LedgerDelivery(f.store.db, sinks, () => now);
+    await delivery.tick(); await delivery.tick();
+    expect(desktop.emit).toHaveBeenCalledOnce(); expect(outbox.emit).toHaveBeenCalledOnce(); expect(fetcher).toHaveBeenCalledOnce();
+    expect(JSON.parse(fetcher.mock.calls[0]![1]!.body as string).title).toBe('Read notes');
+    await delivery.close(); f.store.close();
+
+    const reopened = new Store(f.dir); cleanup.push(() => reopened.close());
+    const recovered = new LedgerDelivery(reopened.db, sinks, () => now);
+    const receipt = reopened.db.prepare("select delivered_at from ledger_delivery where alert_id=? and sink='webhook'");
+    let attemptRecorded = false;
+    fetcher.mockImplementationOnce(async () => {
+      attemptRecorded = receipt.get(event.id)?.delivered_at === -2;
+      return new Response(null, { status });
+    });
+    now = 1000; await recovered.tick(); await recovered.close();
+    expect(attemptRecorded).toBe(true);
+    const init = fetcher.mock.calls[1]![1]!;
+    expect(JSON.parse(init.body as string)).toEqual({ ...cressetPayload(event), title: 'Late delivery: Read notes' });
+    expect(init.headers).toMatchObject({ 'Idempotency-Key': event.id });
+
+    const restarted = new LedgerDelivery(reopened.db, sinks, () => 1000000);
+    await restarted.tick(); await restarted.close();
+    expect(fetcher).toHaveBeenCalledTimes(2); expect(desktop.emit).toHaveBeenCalledOnce(); expect(outbox.emit).toHaveBeenCalledOnce();
+    expect(restarted.status()).toContainEqual({ sink: 'webhook', pending: 0, delivered: status === 204 ? 1 : 0, failed: 0, error: null });
+  });
+
+  it('waits for an active desktop fallback before retrying the preferred sink', async () => {
+    const f = fixture(), event = alert(); f.insert(event); let now = 0, finish!: () => void;
+    const desktop = { emit: vi.fn(() => new Promise<void>(resolve => { finish = resolve; })) };
+    const webhook = { emit: vi.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValue(undefined) };
+    const delivery = new LedgerDelivery(f.store.db, [
+      { name: 'desktop', sink: desktop, preferredSink: () => 'webhook' },
+      { name: 'webhook', sink: webhook },
+    ], () => now);
+    await delivery.tick();
+    const fallback = delivery.tick(); await Promise.resolve();
+    expect(desktop.emit).toHaveBeenCalledOnce();
+    now = 1000; const retry = delivery.tick();
+    expect(webhook.emit).toHaveBeenCalledOnce();
+    finish(); await Promise.all([fallback, retry]);
+    await delivery.tick();
+    expect(webhook.emit).toHaveBeenNthCalledWith(2, event, true);
+    await delivery.close();
+  });
+
   it('does not deliver to a disabled webhook, then recovers when it is configured', async () => {
     const f = fixture(); f.insert(alert()); let enabled = false;
     const sink = { emit: vi.fn() }, delivery = new LedgerDelivery(f.store.db, [{ name: 'webhook', sink, enabled: () => enabled }]);

@@ -13,6 +13,7 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ### Fixed
 
+- [Visible] [Alerts] After the desktop accepts a job alert, the event webhook makes at most one more attempt with a "Late delivery: " title prefix. The local outbox still retries failed writes.
 - [Internal] [Security] The phone relay checks request fields and enforces byte limits while reading requests and responses.
 - [Internal] [Security] The local service accepts only nonempty strings as IPC tokens.
 - [Visible] [Sync] Phone settings explain invalid addresses. Pairing checks the addresses before replacing saved keys, and the phone uses the paired relay unless a relay address was saved separately.
