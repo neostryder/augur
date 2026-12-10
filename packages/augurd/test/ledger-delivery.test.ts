@@ -100,7 +100,7 @@ describe('outbox sink', () => {
 
 describe('webhook sink', () => {
   it('reads the current format for each delivery and preserves headers and transport options', async () => {
-    let format: 'augur' | 'cresset' = 'cresset';
+    let format: 'augur' | 'event' = 'event';
     const fetcher = vi.fn(async () => new Response(null, { status: 204 }));
     const sink = new WebhookAlertSink(() => 'https://alerts.example/v1/events', () => 'ledger-alerts.token', async () => 'TEST_CREDENTIAL', () => format, fetcher as typeof fetch);
     const event = Object.assign(alert(), { prompt: 'PRIVATE_PROMPT', answer: 'PRIVATE_ANSWER' });
@@ -231,10 +231,14 @@ describe('job alert settings', () => {
       expect(loadConfig(dir).ledgerAlerts.webhookFormat).toBe('augur');
     }
     for (const value of ['unknown', '', 'EVENT']) expect(setConfigValue(dir, 'ledgerAlerts.webhookFormat', value)).toEqual({ ok: false, error: 'ledgerAlerts.webhookFormat is one of augur, event.' });
-    for (const [input, value, stored] of [['cresset', 'event', 'cresset'], ['event', 'event', 'cresset'], ['augur', 'augur', 'augur']] as const) {
+    for (const webhookFormat of ['cresset', 'event']) {
+      writeFileSync(join(dir, 'config.json'), JSON.stringify({ ledgerAlerts: { webhookFormat, webhookUrl: 'https://alerts.example/events', webhookKeyName: 'ledger-alerts.token' } }));
+      expect(loadConfig(dir).ledgerAlerts).toMatchObject({ webhookFormat: 'event', webhookUrl: 'https://alerts.example/events', webhookKeyName: 'ledger-alerts.token' });
+    }
+    for (const [input, value] of [['cresset', 'event'], ['event', 'event'], ['augur', 'augur']] as const) {
       expect(setConfigValue(dir, 'ledgerAlerts.webhookFormat', input)).toMatchObject({ ok: true, value });
-      expect(loadConfig(dir).ledgerAlerts.webhookFormat).toBe(stored);
-      expect(JSON.parse(readFileSync(join(dir, 'config.json'), 'utf8'))).toMatchObject({ ledgerAlerts: { webhookFormat: stored } });
+      expect(loadConfig(dir).ledgerAlerts.webhookFormat).toBe(value);
+      expect(JSON.parse(readFileSync(join(dir, 'config.json'), 'utf8'))).toMatchObject({ ledgerAlerts: { webhookFormat: value } });
       const line = configLines(dir).find(line => line.key === 'ledgerAlerts.webhookFormat');
       expect(line).toMatchObject({ value, default: 'augur', kind: 'choice', choices: ['augur', 'event'] });
       expect(JSON.stringify(line)).not.toMatch(/cresset/i);
@@ -244,7 +248,7 @@ describe('job alert settings', () => {
   it('round trips switches and thresholds through config.json and the existing setting editor', () => {
     const { dir } = fixture();
     for (const [key, value] of Object.entries({ 'ledgerAlerts.stalled': 'false', 'ledgerAlerts.failed': 'false', 'ledgerAlerts.overUsualTime': 'false', 'ledgerAlerts.usualMultiple': '5', 'ledgerAlerts.minSamples': '12', 'ledgerAlerts.webhookUrl': 'https://alerts.example/events', 'ledgerAlerts.webhookKeyName': 'ledger-alerts.token', 'ledgerAlerts.webhookFormat': 'cresset', stallMinutes: '7' })) expect(setConfigValue(dir, key, value).ok).toBe(true);
-    expect(loadConfig(dir)).toMatchObject({ stallMinutes: 7, ledgerAlerts: { stalled: false, failed: false, overUsualTime: false, usualMultiple: 5, minSamples: 12, webhookUrl: 'https://alerts.example/events', webhookKeyName: 'ledger-alerts.token', webhookFormat: 'cresset' } });
+    expect(loadConfig(dir)).toMatchObject({ stallMinutes: 7, ledgerAlerts: { stalled: false, failed: false, overUsualTime: false, usualMultiple: 5, minSamples: 12, webhookUrl: 'https://alerts.example/events', webhookKeyName: 'ledger-alerts.token', webhookFormat: 'event' } });
     expect(configLines(dir).find(line => line.key === 'ledgerAlerts.usualMultiple')).toMatchObject({ value: '5', default: '3' });
     expect(DEFAULT_CONFIG.ledgerAlerts.minSamples).toBe(8);
   });

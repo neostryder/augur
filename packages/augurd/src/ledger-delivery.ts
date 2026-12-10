@@ -121,7 +121,7 @@ export class WebhookAlertSink implements AlertSink {
     if (keyName && !key) throw new Error('The webhook credential is unavailable.');
     const headers: Record<string, string> = { 'Content-Type': 'application/json', 'Idempotency-Key': event.id };
     if (key) headers.Authorization = `Bearer ${key}`;
-    const response = await this.fetcher(this.url(), { method: 'POST', headers, body: JSON.stringify(this.format() === 'cresset' ? cressetPayload(event) : alertPayload(event)), redirect: 'error', signal: AbortSignal.timeout(10000) });
+    const response = await this.fetcher(this.url(), { method: 'POST', headers, body: JSON.stringify(this.format() === 'event' ? cressetPayload(event) : alertPayload(event)), redirect: 'error', signal: AbortSignal.timeout(10000) });
     try { if (!response.ok) throw new Error('The webhook refused the alert.'); }
     finally { await response.body?.cancel().catch(() => undefined); }
   }

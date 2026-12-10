@@ -217,7 +217,7 @@ Job alerts live in the Alerts area of Settings, and the terminal Settings screen
 | `ledgerAlerts.usualMultiple` | `3` | Whole multiplier from 1 through 1000 |
 | `ledgerAlerts.minSamples` | `8` | Whole sample count from 1 through 10000 |
 | `ledgerAlerts.webhookUrl` | Empty | Optional HTTPS URL without credentials, query, or fragment |
-| `ledgerAlerts.webhookFormat` | Augur job alert | The settings controls offer **Augur job alert** and **Event payload**. `augur config set` accepts `augur` and `event`. |
+| `ledgerAlerts.webhookFormat` | `augur` | `augur` sends an **Augur job alert**, and `event` sends an **Event payload**. Existing selections load automatically. |
 | `ledgerAlerts.webhookKeyName` | Empty | Optional `ledger-alerts.name` secret-store reference |
 
 The switches control whether new events are created, and turning one off leaves an already pending event in place. Remote stall state comes from the node itself. A node that is missing or unreachable does not produce a failed-job alert. A duration alert compares jobs with the same node, kind, and route, and it fires only when elapsed time exceeds both the configured multiple of the median and one minute.
