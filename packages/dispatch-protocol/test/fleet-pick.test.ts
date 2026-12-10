@@ -24,12 +24,12 @@ function policy(): PolicyFile {
 }
 
 const model = (id: string, state: string) => ({ id, state, memory_mb: 6000, idle_secs: 5, yielded: [] });
-const hosts = (over: { eruFree?: number; bilboUp?: boolean; summarize?: string } = {}) => ({
-  self: { name: 'eru', ledger: { budget_mb: 16000, used_mb: 8000, free_mb: over.eruFree ?? 8000, models: [model('judge-8b', 'ready'), model('summarize-8b', over.summarize ?? 'ready')] },
-    roles: [{ name: 'judge', chain: ['judge-8b'], refuses_degrade: false }, { name: 'summarize', chain: ['summarize-8b', 'apple@bilbo'], refuses_degrade: false },
-      { name: 'embed', chain: ['embed-small@aragorn'], refuses_degrade: true }] },
-  peers: [{ name: 'bilbo', up: over.bilboUp ?? true, error: null, checked_secs_ago: 3, models: [{ id: 'apple' }], ledger: { budget_mb: 24000, used_mb: 6000, free_mb: 18000, models: [model('apple', 'ready')] } },
-    { name: 'aragorn', up: false, error: 'connection refused', checked_secs_ago: 9, models: [], ledger: null }] });
+const hosts = (over: { alphaFree?: number; bravoUp?: boolean; summarize?: string } = {}) => ({
+  self: { name: 'alpha', ledger: { budget_mb: 16000, used_mb: 8000, free_mb: over.alphaFree ?? 8000, models: [model('judge-8b', 'ready'), model('summarize-8b', over.summarize ?? 'ready')] },
+    roles: [{ name: 'judge', chain: ['judge-8b'], refuses_degrade: false }, { name: 'summarize', chain: ['summarize-8b', 'apple@bravo'], refuses_degrade: false },
+      { name: 'embed', chain: ['embed-small@charlie'], refuses_degrade: true }] },
+  peers: [{ name: 'bravo', up: over.bravoUp ?? true, error: null, checked_secs_ago: 3, models: [{ id: 'apple' }], ledger: { budget_mb: 24000, used_mb: 6000, free_mb: 18000, models: [model('apple', 'ready')] } },
+    { name: 'charlie', up: false, error: 'connection refused', checked_secs_ago: 9, models: [], ledger: null }] });
 const usage = (body: unknown, over: Record<string, unknown> = {}): UsageSnapshot => ({ providers: { cogitator: { fetchedAt: now.toISOString(), stale: false, notes: { fleet: readFleet(body) }, ...over } } });
 const pick = (u: UsageSnapshot | null) => rank(policy(), u, { activity: 'summarize_extract', dataTier: 'internal' }, now);
 
@@ -46,20 +46,20 @@ describe('the fleet in the pick', () => {
     expect(loaded.usage).toBe(1);
     expect(cold.usage).toBe(COLD_FACTOR);
     expect(cold.score).toBeCloseTo(loaded.score * COLD_FACTOR, 3);
-    expect(cold.why).toBe('summarize on eru is not loaded');
+    expect(cold.why).toBe('summarize on alpha is not loaded');
   });
 
   it('scores a machine short of memory lower, and both nudges multiply', () => {
-    const tight = pick(usage(hosts({ eruFree: 1000 }))).ranking.find(r => r.model === 'cogitator/judge')!;
+    const tight = pick(usage(hosts({ alphaFree: 1000 }))).ranking.find(r => r.model === 'cogitator/judge')!;
     expect(tight.usage).toBe(PRESSURE_FACTOR);
-    expect(tight.why).toBe('eru is short of memory');
-    const both = pick(usage(hosts({ eruFree: 1000, summarize: 'installed' }))).ranking.find(r => r.model === 'cogitator/summarize')!;
+    expect(tight.why).toBe('alpha is short of memory');
+    const both = pick(usage(hosts({ alphaFree: 1000, summarize: 'installed' }))).ranking.find(r => r.model === 'cogitator/summarize')!;
     expect(both.usage).toBeCloseTo(COLD_FACTOR * PRESSURE_FACTOR, 3);
   });
 
   it('follows a role to the second link when the first machine is down', () => {
     const down = hosts();
-    down.self.roles = [{ name: 'summarize', chain: ['summarize-8b@bilbo', 'apple@bilbo'], refuses_degrade: false }] as never;
+    down.self.roles = [{ name: 'summarize', chain: ['summarize-8b@bravo', 'apple@bravo'], refuses_degrade: false }] as never;
     down.peers[0]!.up = false;
     expect(pick(usage(down)).blocked.find(b => b.model === 'cogitator/summarize')?.why).toBe('no machine can serve summarize now');
   });
@@ -81,11 +81,11 @@ describe('the fleet in the pick', () => {
 
   it('reads a model id the gateway lists on a machine, not only a role', () => {
     expect(localReading(usage(hosts({ summarize: 'installed' })), 'summarize-8b', now)).toMatchObject({ factor: COLD_FACTOR });
-    expect(localReading(usage(hosts({ bilboUp: false })), 'apple', now)).toMatchObject({ blocked: 'bilbo is down' });
+    expect(localReading(usage(hosts({ bravoUp: false })), 'apple', now)).toMatchObject({ blocked: 'bravo is down' });
   });
 
   it('leaves hosted routes alone', () => {
-    const r = pick(usage(hosts({ summarize: 'installed', eruFree: 500 })));
+    const r = pick(usage(hosts({ summarize: 'installed', alphaFree: 500 })));
     expect(r.ranking.find(x => x.model === 'xai/grok')!.usage).toBe(1);
   });
 
@@ -95,7 +95,7 @@ describe('the fleet in the pick', () => {
     stored.providers.cogitator.defaults = { dataTier: 'internal', askFirst: false, cost: 'free' };
     addModels(stored, 'cogitator', [{ label: 'cogitator/laya', id: 'laya' }], 'manual', now);
     const meta = [{ id: 'cogitator', name: 'Cogitator', metered: false }];
-    const fleet = usage({ self: { name: 'eru', ledger: { budget_mb: 16000, free_mb: 500, models: [model('laya', 'installed')] } } });
+    const fleet = usage({ self: { name: 'alpha', ledger: { budget_mb: 16000, free_mb: 500, models: [model('laya', 'installed')] } } });
     const req = { activity: 'typed_decisions', dataTier: 'internal' } as const;
     expect(rank(buildPolicyFile(stored, meta), fleet, req, now).blocked).toContainEqual({ model: 'cogitator/laya', why: 'status unreviewed' });
     const entry = stored.providers.cogitator.models['cogitator/laya']!;
@@ -116,7 +116,7 @@ describe('the fleet in the pick', () => {
   });
 
   it('limits a role with an uncensored fallback to internal data even when an earlier link serves', () => {
-    const fleet = usage({ self: { name: 'eru', ledger: { models: [model('gemma-4-12b', 'ready'), model('gemma-4-12b-uncensored', 'installed')] }, roles: [{ name: 'summarize', chain: ['gemma-4-12b', 'gemma-4-12b-uncensored'] }] } });
+    const fleet = usage({ self: { name: 'alpha', ledger: { models: [model('gemma-4-12b', 'ready'), model('gemma-4-12b-uncensored', 'installed')] }, roles: [{ name: 'summarize', chain: ['gemma-4-12b', 'gemma-4-12b-uncensored'] }] } });
     const result = rank(policy(), fleet, { activity: 'summarize_extract', dataTier: 'regulated' }, now);
     expect(result.blocked).toContainEqual({ model: 'cogitator/summarize', why: 'gemma-4-12b-uncensored is limited to internal data' });
     expect(rank(policy(), fleet, { activity: 'summarize_extract', dataTier: 'internal' }, now).ranking.some(row => row.model === 'cogitator/summarize')).toBe(true);

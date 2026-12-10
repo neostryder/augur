@@ -9,7 +9,7 @@ describe('a pairing link', () => {
   it('names the relay and says when it replaces a working pairing', () => {
     expect(pairingQuestion(link('https://relay.example.com'), null)).toContain('relay.example.com');
     expect(pairingQuestion(link('https://relay.example.com'), null)).not.toContain('replaces');
-    expect(pairingQuestion(link('https://relay.example.com'), link('https://augur.rpgm.tools', other))).toContain('replaces the desktop');
+    expect(pairingQuestion(link('https://relay.example.com'), link('https://other.example.net', other))).toContain('replaces the desktop');
   });
   it('asks a scan question only when a working pairing would change', () => {
     expect(replacesPairing(link('https://r.example'), null)).toBe(false);

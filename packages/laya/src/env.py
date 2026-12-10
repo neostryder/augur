@@ -4,7 +4,7 @@ import os
 
 
 def home(script_dir: str) -> str:
-    """LAYA_HOME holds adapters/, data/ and logs/. Without it the folder above the scripts is used, which matches a lora folder placed inside the data folder."""
+    """LAYA_HOME holds adapters/, data/ and logs/. Without it the folder above the scripts is used, which is the layout on another machine."""
     return os.environ.get("LAYA_HOME") or os.path.dirname(script_dir)
 
 

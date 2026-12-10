@@ -290,7 +290,7 @@ class YieldRouteTests(unittest.TestCase):
     def test_a_request_from_another_machine_is_refused(self):
         w, calls = watch()
         w.mark_loaded()
-        status, _, _ = self.call(w, client=("203.0.113.40", 50000))
+        status, _, _ = self.call(w, client=("198.51.100.30", 50000))
         self.assertEqual(status, 403)
         self.assertEqual(calls, [])
         self.assertFalse(w.unloaded)

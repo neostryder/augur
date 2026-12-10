@@ -164,7 +164,7 @@ describe('settings page', () => {
   });
 
   it('pairs a phone and draws the code with the link, which c copies', async () => {
-    const url = 'https://augur.rpgm.tools/#pair=abc123';
+    const url = 'https://apps.example.net/#pair=abc123';
     const { app, page, calls, copied, draw } = settings({}, state(), { pair: url });
     page.form.focus = 'pair';
     await app.key(k('enter'));

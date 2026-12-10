@@ -88,7 +88,7 @@ Job alert settings live under `ledgerAlerts` in the service's `config.json`, whe
 
 Failure alerts page once per reason on each node and route until a job on that route succeeds. The ledger treats reasons that differ only in digit sequences as the same reason, and the first failure must fall within the one-hour alert window to page.
 
-`ledgerAlerts.webhookFormat` defaults to `augur`. To send the [Cresset event format](job-ledger.md#cresset-webhook-format), select `cresset` in Alerts, use an intake URL ending in `/v1/events`, and store the per-source bearer token under the webhook key reference. The outbox keeps its format in either case.
+`ledgerAlerts.webhookFormat` defaults to `augur`. To send the [event webhook format](job-ledger.md#event-webhook-format), select `cresset` in Alerts, use an intake URL ending in `/v1/events`, and store the per-source bearer token under the webhook key reference. The outbox keeps its format in either case.
 ### Laya machines
 
 `laya.json` in `~/.augur` lists the Laya servers that scripts try in order and the machines that receive copies of the adapters trained on this PC.
@@ -99,7 +99,7 @@ Failure alerts page once per reason on each node and route until a job on that r
 - `rows`: in a `syncHosts` object, whether the host receives row files. Defaults to true.
 - `server`: in a `syncHosts` object, optional. It names an existing `servers` entry for this host.
 
-When both `syncHost` and `syncHosts` are set, `syncHost` is included once, with rows. A host string that appears more than once is kept once. The `LAYA_BILBO` environment variable replaces the whole list with that single host, with rows.
+When both `syncHost` and `syncHosts` are set, `syncHost` is included once, with rows. A host string that appears more than once is kept once. The `LAYA_SYNC_HOST` environment variable replaces the whole list with that single host, with rows.
 
 Each sync host joins the pool as the `servers` entry it matches. Laya tries these matches in order:
 

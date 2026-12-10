@@ -25,8 +25,8 @@ export async function prepare(theme = 'light', kind: 'desktop' | 'pwa' = 'pwa'):
   dispose(); document.body.replaceChildren(); document.body.className = kind === 'desktop' ? 'desktop' : 'served'; document.documentElement.dataset.theme = theme;
   const root = document.createElement('main'), tip = document.createElement('div'); root.id = 'app'; document.body.append(root, tip);
   const now = Date.now();
-  const base: LedgerJob = { id: 'eru:1', node: 'eru', localId: '1', kind: 'llm-request', state: 'running', stamp: { sessionId: 'review-42', sessionTitle: 'Review release notes', origin: 'cli', originLabel: 'Terminal', pid: 812 }, attribution: { session: 'stamped', origin: 'stamped', process: 'stamped', host: 'unknown' }, summary: 'Review release metadata', summarySource: 'caller', route: 'local', model: 'local', activity: 'research', createdAt: now - 8000, startedAt: now - 2000, endedAt: null, durationMs: null, updatedAt: now, lastActivityAt: now - 1000, activityLine: 'Output activity', parentId: null, retryOf: null, retriedAs: null, usage: null, exitReason: null, compacted: false };
-  const jobs = [base, { ...base, id: 'eru:2', localId: '2', summary: 'Download reference data', kind: 'download' as const, state: 'stalled' as const, activityLine: 'Waiting for bytes' }, { ...base, id: 'bilbo:3', node: 'bilbo', localId: '3', summary: 'Index archive metadata', state: 'done' as const, stamp: { sessionId: 'archive', origin: 'service' as const }, startedAt: now - 60000, endedAt: now - 30000, durationMs: 30000, compacted: true }];
+  const base: LedgerJob = { id: 'alpha:1', node: 'alpha', localId: '1', kind: 'llm-request', state: 'running', stamp: { sessionId: 'review-42', sessionTitle: 'Review release notes', origin: 'cli', originLabel: 'Terminal', pid: 812 }, attribution: { session: 'stamped', origin: 'stamped', process: 'stamped', host: 'unknown' }, summary: 'Review release metadata', summarySource: 'caller', route: 'local', model: 'local', activity: 'research', createdAt: now - 8000, startedAt: now - 2000, endedAt: null, durationMs: null, updatedAt: now, lastActivityAt: now - 1000, activityLine: 'Output activity', parentId: null, retryOf: null, retriedAs: null, usage: null, exitReason: null, compacted: false };
+  const jobs = [base, { ...base, id: 'alpha:2', localId: '2', summary: 'Download reference data', kind: 'download' as const, state: 'stalled' as const, activityLine: 'Waiting for bytes' }, { ...base, id: 'bravo:3', node: 'bravo', localId: '3', summary: 'Index archive metadata', state: 'done' as const, stamp: { sessionId: 'archive', origin: 'service' as const }, startedAt: now - 60000, endedAt: now - 30000, durationMs: 30000, compacted: true }];
   const queries: LedgerQuery[] = [];
   Object.assign(base, { name: 'Review release notes', nameSource: 'caller', kind: 'augur-job', usage: { inputTokens: 2500, outputTokens: 850, source: 'reported' } });
   const canceled: string[] = [];
@@ -36,7 +36,7 @@ export async function prepare(theme = 'light', kind: 'desktop' | 'pwa' = 'pwa'):
     if (offline) throw new Error('The ledger connection is offline.');
     if (method === 'ledger_list') { queries.push(params); return { jobs: jobs.filter(job => matches(job, params)), next: null }; }
     if (method === 'ledger_counts') return Object.fromEntries(LEDGER_STATES.map(state => [state, jobs.filter(job => job.state === state && matches(job, params)).length]));
-    if (method === 'ledger_nodes') return [{ node: 'eru', cursor: '2', lastSeenAt: now, unreachableSince: null, gap: { at: now, from: '0', to: '1', retentionDays: 7 } }, { node: 'bilbo', cursor: '3', lastSeenAt: now - 30000, unreachableSince: now - 10000 }];
+    if (method === 'ledger_nodes') return [{ node: 'alpha', cursor: '2', lastSeenAt: now, unreachableSince: null, gap: { at: now, from: '0', to: '1', retentionDays: 7 } }, { node: 'bravo', cursor: '3', lastSeenAt: now - 30000, unreachableSince: now - 10000 }];
     if (method === 'ledger_changes') return { changes: [], cursor: '3', more: false };
     if (method === 'ledger_get') return { job: jobs.find(job => job.id === params.id), parent: null, children: [], retries: [] };
     if (method === 'cancel') { canceled.push(params.id ?? ''); return { ok: true, state: 'cancel_requested' }; }
@@ -67,7 +67,7 @@ export async function exercise(): Promise<string> {
   check((document.activeElement as HTMLElement)?.id === 'ledger-state', 'The filter lost keyboard focus.');
   await filter('state', ''); q('#jobs-filter-toggle').click(); await filter('kind', 'download'); check(root.querySelectorAll('.ledger-row').length === 1, 'The kind filter did not apply.');
   check(q('#jobs-filter-toggle').textContent === 'Filters (1)', 'The advanced filter count was missing.');
-  await filter('kind', ''); await filter('node', 'bilbo'); check(root.querySelectorAll('.ledger-row').length === 1, 'The node filter did not apply.');
+  await filter('kind', ''); await filter('node', 'bravo'); check(root.querySelectorAll('.ledger-row').length === 1, 'The node filter did not apply.');
   await filter('node', ''); await filter('origin', 'service'); check(root.querySelectorAll('.ledger-row').length === 1, 'The origin filter did not apply.');
   await filter('origin', ''); await filter('route', 'missing'); check(root.textContent.includes('No jobs are running.'), 'The empty state was missing.');
   await filter('route', ''); await filter('session', 'archive'); check(root.querySelectorAll('.ledger-row').length === 1, 'The session filter did not apply.');
@@ -77,10 +77,10 @@ export async function exercise(): Promise<string> {
   check((times?.from ?? 0) > 0 && (times?.to ?? 0) > (times?.from ?? 0), 'The time filters were not forwarded.');
   q('#jobs-clear').click(); await settle();
   check(!queries.at(-1)?.from && !queries.at(-1)?.to && q('#jobs-filter-toggle').textContent === 'Filters', 'Clear all left filters applied.');
-  const before = q('[data-job-timing="eru:1"]').textContent;
-  for (let i = 0; i < 15 && q('[data-job-timing="eru:1"]').textContent === before; i++) await new Promise(resolve => setTimeout(resolve, 200));
-  check(q('[data-job-timing="eru:1"]').textContent !== before, `The elapsed time did not update from ${before}.`);
-  const first = q('[data-job="eru:2"]'), second = q('[data-job="eru:1"]');
+  const before = q('[data-job-timing="alpha:1"]').textContent;
+  for (let i = 0; i < 15 && q('[data-job-timing="alpha:1"]').textContent === before; i++) await new Promise(resolve => setTimeout(resolve, 200));
+  check(q('[data-job-timing="alpha:1"]').textContent !== before, `The elapsed time did not update from ${before}.`);
+  const first = q('[data-job="alpha:2"]'), second = q('[data-job="alpha:1"]');
   first.focus(); first.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }));
   check(document.activeElement === second && second.tabIndex === 0 && first.tabIndex === -1, 'ArrowDown did not select the next row.');
   base.activityLine = 'More output'; await app.loadJobs(); await settle();
@@ -96,8 +96,8 @@ export async function exercise(): Promise<string> {
   offline(false); await app.loadJobs(); await settle(); check(!root.textContent.includes('connection is offline'), 'The page did not reconnect.');
   check(!queries.some((query: LedgerQuery) => Object.hasOwn(query, 'prompt')), 'The query included task text.');
   app.shell.kind = 'desktop'; app.shell.served = false;
-  await app.openJobNotification('eru:1'); app.onPopupShown(); await settle();
-  check(app.view === 'jobs' && app.jobs.ledger.selected === 'eru:1', 'Popup activation replaced the notification job.');
+  await app.openJobNotification('alpha:1'); app.onPopupShown(); await settle();
+  check(app.view === 'jobs' && app.jobs.ledger.selected === 'alpha:1', 'Popup activation replaced the notification job.');
   app.leaveJobs(); return 'ledger browser flows';
 }
 
@@ -116,7 +116,7 @@ export async function verifyLayout(theme: string, kind: 'desktop' | 'pwa', wide:
     check(targets.every(control => control.getBoundingClientRect().height >= 44), 'A Jobs touch target was shorter than 44 px.');
   }
   check(document.documentElement.scrollWidth <= innerWidth, 'The Jobs list overflowed horizontally.');
-  rows.find(row => row.dataset.job === 'eru:1')?.focus();
+  rows.find(row => row.dataset.job === 'alpha:1')?.focus();
 }
 
 export function verifyInspector(wide: boolean): void {

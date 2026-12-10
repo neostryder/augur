@@ -72,7 +72,7 @@ describe('the usage engine', () => {
     config.policy.providers.cogitator = { ...newProvider(), listMode: 'auto' };
     const f = fakeShell(config);
     f.secrets.set('cogitator.manageKey', 'test-manage');
-    f.shell.host.http = async () => ({ status: 200, headers: {}, body: JSON.stringify({ self: { name: 'eru', ledger: { models: [{ id: 'laya' }] } } }) });
+    f.shell.host.http = async () => ({ status: 200, headers: {}, body: JSON.stringify({ self: { name: 'alpha', ledger: { models: [{ id: 'laya' }] } } }) });
     engine = new UsageEngine(f.shell, { hosted: 'https://augur.example.com' });
     await engine.start();
     await engine.listModels('cogitator');

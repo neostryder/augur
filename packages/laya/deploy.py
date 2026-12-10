@@ -1,7 +1,7 @@
 """Copy the Laya server and trainer scripts to the machines that run them.
 
     python deploy.py                 this PC:   %LOCALAPPDATA%/Augur/laya/lora and run-laya.ps1
-    python deploy.py --bilbo         a second machine: ~/laya-serve/lora over ssh
+    python deploy.py --remote        another machine: ~/laya-serve/lora over ssh
 
 Both hosts run the same files from a `lora` folder inside their Laya home, so the scripts find the
 adapters, data and logs one level up without any setting.
@@ -18,7 +18,7 @@ FILES = ["browser_guard.py", "calib.py", "env.py", "lora.py", "ctxutil.py", "loa
 sys.path.insert(0, os.path.join(HERE, "src"))
 from pool import load_config  # noqa: E402
 
-BILBO = os.environ.get("LAYA_BILBO") or load_config().get("syncHost") or ""
+SYNC_HOST = os.environ.get("LAYA_SYNC_HOST") or load_config().get("syncHost") or ""
 
 
 def local_home() -> str:
@@ -26,12 +26,12 @@ def local_home() -> str:
 
 
 def main() -> None:
-    if "--bilbo" in sys.argv:
-        if not BILBO:
-            sys.exit("No second machine is set. Put syncHost (user@host) in ~/.augur/laya.json, or set LAYA_BILBO.")
+    if "--remote" in sys.argv:
+        if not SYNC_HOST:
+            sys.exit("No second machine is set. Put syncHost (user@host) in ~/.augur/laya.json, or set LAYA_SYNC_HOST.")
         for f in FILES:
-            subprocess.run(["scp", "-q", os.path.join(SRC, f), f"{BILBO}:laya-serve/lora/{f}"], check=True)
-        print(f"copied {len(FILES)} files to {BILBO}:laya-serve/lora")
+            subprocess.run(["scp", "-q", os.path.join(SRC, f), f"{SYNC_HOST}:laya-serve/lora/{f}"], check=True)
+        print(f"copied {len(FILES)} files to {SYNC_HOST}:laya-serve/lora")
         return
     dest = os.path.join(local_home(), "lora")
     os.makedirs(dest, exist_ok=True)

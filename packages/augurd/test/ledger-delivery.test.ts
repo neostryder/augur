@@ -154,7 +154,7 @@ function expectCressetShape(payload: ReturnType<typeof cressetPayload>) {
   }
 }
 
-describe('Cresset payload', () => {
+describe('event payload', () => {
   it.each([
     { type: 'job.failed', state: 'failed', category: 'failed', severity: 2, action: 'failed' },
     { type: 'job.stalled', state: 'stalled', category: 'stalled', severity: 3, action: 'stalled' },
@@ -230,7 +230,7 @@ describe('job alert settings', () => {
       writeFileSync(join(dir, 'config.json'), JSON.stringify({ ledgerAlerts: { webhookFormat } }));
       expect(loadConfig(dir).ledgerAlerts.webhookFormat).toBe('augur');
     }
-    for (const value of ['unknown', '', 'Cresset']) expect(setConfigValue(dir, 'ledgerAlerts.webhookFormat', value).ok).toBe(false);
+    for (const value of ['unknown', '', 'EVENT']) expect(setConfigValue(dir, 'ledgerAlerts.webhookFormat', value).ok).toBe(false);
     for (const value of ['cresset', 'augur']) {
       expect(setConfigValue(dir, 'ledgerAlerts.webhookFormat', value)).toMatchObject({ ok: true, value });
       expect(loadConfig(dir).ledgerAlerts.webhookFormat).toBe(value);
