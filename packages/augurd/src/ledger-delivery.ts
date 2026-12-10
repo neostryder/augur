@@ -128,7 +128,9 @@ export class WebhookAlertSink implements AlertSink {
 }
 
 interface Delivery { alert_id: string; attempts: number; body: string }
-export interface NamedAlertSink { name: string; sink: AlertSink; enabled?(): boolean }
+export interface NamedAlertSink { name: string; sink: AlertSink; enabled?(): boolean; preferredSink?(): string | null }
+
+const DELIVERED_BY_PREFERRED_SINK = -1;
 
 export class LedgerDelivery implements AlertSink {
   private workers = new Map<string, Promise<void>>();
@@ -149,17 +151,29 @@ export class LedgerDelivery implements AlertSink {
     return Promise.all(this.workers.values()).then(() => undefined);
   }
 
-  private async drain({ name, sink }: NamedAlertSink): Promise<void> {
+  private async drain({ name, sink, preferredSink }: NamedAlertSink): Promise<void> {
     const pending = Number((this.db.prepare('select count(*) n from ledger_delivery where sink=? and delivered_at is null').get(name) as { n: number }).n);
     this.db.prepare(`insert or ignore into ledger_delivery(alert_id,sink)
       select id,? from ledger_alerts where not exists(select 1 from ledger_delivery where alert_id=ledger_alerts.id and sink=?) order by rowid limit ?`).run(name, name, Math.max(0, this.capacity - pending));
     const due = this.db.prepare(`select d.alert_id,d.attempts,a.body from ledger_delivery d join ledger_alerts a on a.id=d.alert_id
       where d.sink=? and d.delivered_at is null and d.next_at<=? order by a.rowid limit 20`).all(name, this.now()) as unknown as Delivery[];
+    const settle = this.db.prepare('update ledger_delivery set delivered_at=?,error=null where alert_id=? and sink=?');
     for (const row of due) {
       if (this.closed) break;
+      const preferred = preferredSink?.();
+      if (preferred) {
+        const receipt = this.db.prepare('select delivered_at,attempts from ledger_delivery where alert_id=? and sink=?')
+          .get(row.alert_id, preferred) as { delivered_at: number | null; attempts: number } | undefined;
+        // A local notice would duplicate a successful primary delivery, but a failed first attempt allows the fallback.
+        if (!receipt || (receipt.delivered_at === null && receipt.attempts === 0)) continue;
+        if (receipt.delivered_at !== null) {
+          settle.run(DELIVERED_BY_PREFERRED_SINK, row.alert_id, name);
+          continue;
+        }
+      }
       try {
         await sink.emit(JSON.parse(row.body) as LedgerAlert);
-        this.db.prepare('update ledger_delivery set delivered_at=?,error=null where alert_id=? and sink=?').run(this.now(), row.alert_id, name);
+        settle.run(this.now(), row.alert_id, name);
       } catch {
         // A transport error can contain credentials or response text, so only this fixed message is persisted.
         this.db.prepare('update ledger_delivery set attempts=attempts+1,next_at=?,error=? where alert_id=? and sink=?').run(this.now() + Math.min(300000, 1000 * 2 ** Math.min(row.attempts, 9)), 'Alert delivery failed.', row.alert_id, name);
@@ -169,7 +183,7 @@ export class LedgerDelivery implements AlertSink {
 
   status(): LedgerDeliveryState[] {
     return this.sinks.filter(sink => sink.enabled?.() !== false).map(({ name }) => {
-      const row = this.db.prepare(`select sum(delivered_at is null) pending,sum(delivered_at is not null) delivered,sum(delivered_at is null and attempts>0) failed from ledger_delivery where sink=?`).get(name) as { pending: number | null; delivered: number | null; failed: number | null };
+      const row = this.db.prepare(`select sum(delivered_at is null) pending,sum(delivered_at is not null and delivered_at!=?) delivered,sum(delivered_at is null and attempts>0) failed from ledger_delivery where sink=?`).get(DELIVERED_BY_PREFERRED_SINK, name) as { pending: number | null; delivered: number | null; failed: number | null };
       const backlog = (this.db.prepare('select count(*) n from ledger_alerts where not exists(select 1 from ledger_delivery where alert_id=ledger_alerts.id and sink=?)').get(name) as { n: number }).n;
       return { sink: name, pending: (row.pending ?? 0) + backlog, delivered: row.delivered ?? 0, failed: row.failed ?? 0, error: row.failed ? 'Alert delivery failed.' : backlog > 0 ? 'Alerts are waiting for delivery.' : null };
     });

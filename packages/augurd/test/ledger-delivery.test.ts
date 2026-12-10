@@ -60,6 +60,32 @@ describe('ledger delivery', () => {
     finish(); await Promise.all([first, second, third]); await delivery.close();
   });
 
+  it.each([true, false])('uses the local fallback only if the preferred sink fails (success: %s)', async success => {
+    const f = fixture(); f.insert(alert());
+    const desktop = { emit: vi.fn() }, outbox = { emit: vi.fn() };
+    const webhook = { emit: vi.fn(async () => { if (!success) throw new Error('offline'); }) };
+    let configured = true;
+    const delivery = new LedgerDelivery(f.store.db, [
+      { name: 'desktop', sink: desktop, preferredSink: () => configured ? 'webhook' : null },
+      { name: 'outbox', sink: outbox },
+      { name: 'webhook', sink: webhook, enabled: () => configured },
+    ], () => 1000);
+    await delivery.tick();
+    expect(webhook.emit).toHaveBeenCalledOnce();
+    expect(outbox.emit).toHaveBeenCalledOnce();
+    expect(desktop.emit).not.toHaveBeenCalled();
+    await delivery.tick();
+    expect(desktop.emit).toHaveBeenCalledTimes(success ? 0 : 1);
+    expect(delivery.status()).toContainEqual({ sink: 'desktop', pending: 0, delivered: success ? 0 : 1, failed: 0, error: null });
+    configured = false;
+    f.insert(alert('node:2:job.failed'));
+    await delivery.tick();
+    expect(webhook.emit).toHaveBeenCalledOnce();
+    expect(outbox.emit).toHaveBeenCalledTimes(2);
+    expect(desktop.emit).toHaveBeenCalledTimes(success ? 1 : 2);
+    await delivery.close();
+  });
+
   it('does not deliver to a disabled webhook, then recovers when it is configured', async () => {
     const f = fixture(); f.insert(alert()); let enabled = false;
     const sink = { emit: vi.fn() }, delivery = new LedgerDelivery(f.store.db, [{ name: 'webhook', sink, enabled: () => enabled }]);

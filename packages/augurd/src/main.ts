@@ -193,7 +193,8 @@ export async function startService(opts: ServiceOptions = {}) {
     config.ledgerAlerts = next.ledgerAlerts; config.stallMinutes = next.stallMinutes;
   };
   const delivery = new LedgerDelivery(store.db, [
-    { name: 'desktop', sink: new DesktopAlertSink(() => server.engineLink()?.views ?? null) },
+    { name: 'desktop', sink: new DesktopAlertSink(() => server.engineLink()?.views ?? null),
+      preferredSink: () => config.ledgerAlerts.webhookUrl && config.ledgerAlerts.webhookFormat === 'event' ? 'webhook' : null },
     { name: 'outbox', sink: new OutboxAlertSink(home) },
     { name: 'webhook', enabled: () => !!config.ledgerAlerts.webhookUrl, sink: new WebhookAlertSink(() => config.ledgerAlerts.webhookUrl, () => config.ledgerAlerts.webhookKeyName, name => ledgerKeys.get(name), () => config.ledgerAlerts.webhookFormat) },
   ]);

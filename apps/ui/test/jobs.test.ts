@@ -65,6 +65,7 @@ describe('the ledger Jobs page', () => {
     for (const key of ['stalled', 'failed', 'overUsualTime', 'usualMultiple', 'minSamples', 'webhookUrl', 'webhookFormat', 'webhookKeyName']) expect(html).toContain('data-job-alert="ledgerAlerts.' + key + '"');
     expect(html).toContain('data-job-alert="stallMinutes"'); expect(html).toContain('ledger-alerts.token');
     expect(html).toContain('>Augur job alert</option>'); expect(html).toContain('<option value="event" selected>Event payload</option>');
+    expect(html).toContain('An event webhook takes priority over desktop notifications.');
     expect(html).not.toMatch(/cresset/i);
   });
 

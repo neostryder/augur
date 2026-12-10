@@ -226,7 +226,7 @@ The owner-only calls `ledger_settings`, `ledger_settings_set`, and `ledger_deliv
 
 ## Webhook setup
 
-In Settings under Job alerts, enter an HTTPS URL for a receiver that accepts a JSON `POST` and select **Augur job alert** under **Webhook payload format**. The default body follows the public alert JSON contract below and includes the job ID, state, and timing. Leave **Webhook key reference** blank for a receiver that accepts requests without authentication. If the receiver requires a bearer token, run `augur key set ledger-alerts.webhook` and enter the token at the hidden prompt. Then enter `ledger-alerts.webhook` in **Webhook key reference**. The desktop and local JSONL outbox receive alerts independently of the webhook.
+In Settings under Job alerts, enter an HTTPS URL for a receiver that accepts a JSON `POST` and select **Augur job alert** under **Webhook payload format**. The default body follows the public alert JSON contract below and includes the job ID, state, and timing. Leave **Webhook key reference** blank for a receiver that accepts requests without authentication. If the receiver requires a bearer token, run `augur key set ledger-alerts.webhook` and enter the token at the hidden prompt. Then enter `ledger-alerts.webhook` in **Webhook key reference**. The desktop and local JSONL outbox also receive alerts when you use the default format.
 
 ## Public alert JSON contract, version 1
 
@@ -266,7 +266,7 @@ A job over its usual time:
 
 ## Event webhook format
 
-For an HTTPS receiver that accepts the schema below, select **Event payload** under **Webhook payload format** and enter its URL. The format includes a severity and a description of the alert. The JSONL outbox uses Augur job alert JSON in both formats.
+For an HTTPS receiver that accepts the schema below, select **Event payload** under **Webhook payload format** and enter its URL. The format includes a severity and a description of the alert. With this format and a webhook URL set, Augur tries the webhook before notifying the desktop. If the first attempt fails, Augur tries the desktop and keeps retrying the webhook. The JSONL outbox uses Augur job alert JSON in both formats.
 
 | Event field | Job alert mapping |
 | --- | --- |
