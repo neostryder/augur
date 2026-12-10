@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LedgerModel, type LedgerTransport } from '@augur/view-model';
 import type { ResetEvent } from '@augur/core';
-import { createBrowserShell } from '../src/shells/browser';
+import { createBrowserShell, relayUrl, setRelayUrl } from '../src/shells/browser';
 import { createServedShell } from '../src/shells/served';
 
 const TOKEN = 'f'.repeat(64);
@@ -25,6 +25,27 @@ function stream() {
   const enc = new TextEncoder();
   return { body, push: (m: unknown) => controller.enqueue(enc.encode(JSON.stringify(m) + '\n')), end: () => controller.close(), fail: () => controller.error(new Error('aborted')) };
 }
+
+describe('the browser relay', () => {
+  it('can distinguish a saved relay from the page origin and will not follow provider request redirects', async () => {
+    page();
+    vi.stubGlobal('location', { hostname: 'phone.example', origin: 'https://phone.example' });
+    const destination = 'https://relay.example';
+    expect(relayUrl()).toBe('https://phone.example');
+    expect(relayUrl('')).toBe('');
+    setRelayUrl(destination);
+    expect(relayUrl('')).toBe(destination);
+    const fetcher = vi.fn(async () => Response.json({ status: 200, headers: {}, body: '{}' }));
+    vi.stubGlobal('fetch', fetcher);
+    const shell = createBrowserShell();
+    const req = { url: 'https://openrouter.ai/api/v1/credits' };
+    await shell.host.http(req);
+    expect(fetcher).toHaveBeenCalledExactlyOnceWith(destination + '/fetch', expect.objectContaining({ redirect: 'error' }));
+    setRelayUrl('not a URL');
+    await expect(shell.host.http(req)).rejects.toThrow('Enter a valid relay address in settings.');
+    expect(fetcher).toHaveBeenCalledTimes(1);
+  });
+});
 
 describe('the browser reset ledger', () => {
   it('keeps earlier entries when a later append runs out of storage', async () => {

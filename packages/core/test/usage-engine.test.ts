@@ -464,7 +464,27 @@ describe('the reset ledger in the usage engine', () => {
   });
 });
 
-describe('an empty relay address', () => {
+describe('phone pairing settings', () => {
+  it('preserves saved addresses and the pairing when one address was omitted', () => {
+    const relay = 'https://relay.example', pwaUrl = 'https://phone.example/app/', channel = 'a'.repeat(64);
+    expect(migrateConfig({ sync: { relay, pwaUrl, channel, shareKeys: true } }).sync).toMatchObject({ relay, pwaUrl, channel, shareKeys: true });
+    expect(migrateConfig({ sync: { pwaUrl, channel } }).sync).toMatchObject({ relay: '', pwaUrl, channel });
+  });
+
+  it('keeps the saved pairing when a replacement address is invalid', async () => {
+    const config = base();
+    config.sync = { relay: 'https://relay.example', pwaUrl: 'not a URL', channel: 'a'.repeat(64) };
+    const f = fakeShell(config);
+    const key = 'A'.repeat(43);
+    f.secrets.set('sync.key', key);
+    engine = new UsageEngine(f.shell);
+    await engine.start();
+    expect(await engine.pair()).toBe('');
+    expect(await engine.pairUrl()).toBeNull();
+    expect(f.secrets.get('sync.key')).toBe(key);
+    expect(f.saved()?.sync?.channel).toBe(config.sync.channel);
+  });
+
   it('leaves pairing unavailable and throws nothing', async () => {
     const f = fakeShell(base());
     const urls: string[] = [];

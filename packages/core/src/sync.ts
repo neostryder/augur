@@ -18,7 +18,13 @@ export function pageOrigin(address: string): string {
 /** A relay with no address has nowhere to send. Callers skip the request instead of asking for an empty host. */
 function relayRoot(relay: string): string | null {
   const root = relay.trim().replace(/\/$/, '');
-  return root ? root : null;
+  return keyMayGoTo(root) && !/[?#]/.test(root) ? root : null;
+}
+
+export function canPairPhone(relay: string, pwaUrl: string): boolean {
+  if (!relayRoot(relay) || !keyMayGoTo(pwaUrl)) return false;
+  const page = new URL(pwaUrl);
+  return page.protocol === 'https:' || ['localhost', '127.0.0.1', '[::1]'].includes(page.hostname);
 }
 
 /** Stores a secret where the device keeps them: the keychain on the desktop, the browser's store on the phone. */
@@ -120,12 +126,13 @@ export function isNewerSnapshot(seen: string | null | undefined, at: unknown): b
 
 /** Creates a new channel on the desktop and returns the link the phone opens. */
 export async function createPairing(shell: SecretWriter, relay: string, pwaUrl: string): Promise<{ link: SyncLink; pairUrl: string }> {
+  if (!canPairPhone(relay, pwaUrl)) throw new Error('Enter a valid relay address and HTTPS phone app address.');
   const key = crypto.getRandomValues(new Uint8Array(32));
   const writeSecret = b64(crypto.getRandomValues(new Uint8Array(32)));
   const channel = await sha256Hex(writeSecret);
   await shell.setSecret(KEY_SECRET, b64(key));
   await shell.setSecret(WRITE_SECRET, writeSecret);
-  const link = { relay: relay.replace(/\/$/, ''), channel };
+  const link = { relay: relay.trim().replace(/\/$/, ''), channel };
   return { link, pairUrl: pairingUrl(pwaUrl, link, b64(key)) };
 }
 
@@ -134,13 +141,13 @@ export async function createPairing(shell: SecretWriter, relay: string, pwaUrl: 
  * URL-safe, so a camera app that re-encodes the link still hands over the same text.
  */
 export function pairingUrl(pwaUrl: string, link: SyncLink, key: string): string {
-  return `${pwaUrl.replace(/#.*$/, '')}#pair?r=${encodeURIComponent(link.relay)}&c=${link.channel}&k=${key}`;
+  return `${pwaUrl.trim().replace(/#.*$/, '')}#pair?r=${encodeURIComponent(link.relay)}&c=${link.channel}&k=${key}`;
 }
 
 /** Reads a pairing link in the current form or the older `|`-separated one, raw or percent-encoded. A link whose relay is not an https address (or a home-network one) is not a pairing link. */
 export function parsePairing(text: string): (SyncLink & { key: string }) | null {
   const link = readPairing(text);
-  return link && keyMayGoTo(link.relay) ? link : null;
+  return link && relayRoot(link.relay) ? link : null;
 }
 
 function readPairing(text: string): (SyncLink & { key: string }) | null {
@@ -148,11 +155,11 @@ function readPairing(text: string): (SyncLink & { key: string }) | null {
   if (hash.startsWith('pair?')) {
     const q = new URLSearchParams(hash.slice(5));
     const relay = q.get('r'), channel = q.get('c'), key = q.get('k');
-    return relay && channel && /^[0-9a-f]{64}$/.test(channel) && key && /^[A-Za-z0-9_-]+$/.test(key) ? { relay, channel, key } : null;
+    return relay && channel && /^[0-9a-f]{64}$/.test(channel) && key && /^[A-Za-z0-9_-]{43}$/.test(key) ? { relay, channel, key } : null;
   }
   let plain = hash;
   try { plain = decodeURIComponent(hash); } catch { /* keep as is */ }
-  const m = plain.match(/^pair=([^|]+)\|([0-9a-f]{64})\|([A-Za-z0-9_-]+)$/);
+  const m = plain.match(/^pair=([^|]+)\|([0-9a-f]{64})\|([A-Za-z0-9_-]{43})$/);
   return m ? { relay: m[1]!, channel: m[2]!, key: m[3]! } : null;
 }
 

@@ -14,10 +14,12 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 ### Fixed
 
 - [Internal] [Security] The phone relay checks request fields and enforces byte limits while reading requests and responses.
+- [Internal] [Security] The local service accepts only nonempty strings as IPC tokens.
+- [Visible] [Sync] Phone settings explain invalid addresses. Pairing checks the addresses before replacing saved keys, and the phone uses the paired relay unless a relay address was saved separately.
 
 ### Removed
 
-- [Visible] [Sync] **The built-in relay address is removed.** An install that relied on it has no relay until a relay address and a phone app address are entered in settings.
+- [Visible] [Sync] **The built-in relay and phone app addresses are removed.** Saved addresses and pairing keys stay in place. If either address was supplied by the old default, enter it in Settings under Phone. If you switch to a new phone app address, open that address on the phone and pair there.
 
 ## [1.24.0] - 2026-12-09
 

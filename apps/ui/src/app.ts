@@ -444,7 +444,7 @@ export class App {
   /** Pairing replaces the setup screen: the phone takes its providers, settings and keys from the desktop. */
   private async pairWith(link: { relay: string; channel: string }, refreshNow = true): Promise<void> {
     this.sync = { relay: link.relay, channel: link.channel, pwaUrl: location.origin + location.pathname };
-    if (!relayUrl()) setRelayUrl(link.relay);
+    if (!relayUrl('')) setRelayUrl(link.relay);
     this.justPaired = true;
     this.scanError = '';
     if (this.firstRun) { this.firstRun = false; this.view = 'dashboard'; }

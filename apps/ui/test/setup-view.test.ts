@@ -77,6 +77,14 @@ it('keeps pairing unavailable when the relay and phone app addresses are empty',
   expect(html).toContain('placeholder="https://apps.example.net"');
 });
 
+it('keeps an existing pairing but disables its code when an address is invalid', () => {
+  const relay = 'https://relay.example.net', pwaUrl = 'not a URL';
+  const html = renderSettings({ ...settingsModel(false), relay, pwaUrl, sync: { relay, pwaUrl, channel: 'a'.repeat(64) } });
+  expect(html).toContain('Enter a valid relay address and HTTPS phone app address.');
+  expect(html).toContain('data-action="sync-show" disabled');
+  expect(html).toContain('data-action="sync-unpair"');
+});
+
 it('shows the idle alert grid row and bounded settings in the desktop settings view', () => {
   const html = renderSettings(settingsModel(false));
   expect(html).toContain('Provider is idle');

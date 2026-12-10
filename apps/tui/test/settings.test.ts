@@ -23,7 +23,7 @@ describe('settings page', () => {
     vi.spyOn(t.link, 'call').mockImplementation((async (method: string, params: { key: string; value: string }) => {
       if (method === 'ledger_settings') return { ...values };
       calls.push(params);
-      if (params.key === 'ledgerAlerts.webhookFormat') values.webhookFormat = params.value;
+      if (params.key === 'ledgerAlerts.webhookFormat') values.webhookFormat = params.value === 'event' ? 'cresset' : params.value;
       else values.failed = params.value === 'true';
       return { ok: true };
     }) as never);
@@ -46,6 +46,15 @@ describe('settings page', () => {
     expect(row('relay')).toMatchObject({ value: '', placeholder: 'https://relay.example.net' });
     expect(row('pwa')).toMatchObject({ value: '', placeholder: 'https://apps.example.net' });
     expect(row('pair')).toMatchObject({ disabled: true, desc: 'Enter your relay address and phone app address to pair a phone.' });
+  });
+
+  it('shows why an invalid phone app address disables pairing', () => {
+    const s = state();
+    s.config.sync = { relay: 'https://relay.example.net', pwaUrl: 'not a URL', channel: '' };
+    const t = settings({}, s);
+    expect(t.page.rows(t.app.ctx()!).find(row => 'id' in row && row.id === 'pair')).toMatchObject({
+      disabled: true, desc: 'Enter a valid relay address and HTTPS phone app address.',
+    });
   });
 
   it('lists the providers with their switches, then each section', () => {

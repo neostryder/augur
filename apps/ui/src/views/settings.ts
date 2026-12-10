@@ -1,4 +1,4 @@
-import { ALERT_KINDS } from '@augur/core';
+import { ALERT_KINDS, canPairPhone } from '@augur/core';
 import type { AlertKind, AppConfig, ClaudeStatus, Outlet, Platform, ProviderPlugin, PushStatus, Snapshot } from '@augur/core';
 import type { UpdateState } from '../app';
 import { LEDGER_WEBHOOK_FORMAT, ledgerWebhookFormat, type LedgerAlertSettings } from '@augur/dispatch-protocol';
@@ -326,14 +326,14 @@ export function updateRows(m: Pick<SettingsModel, 'update' | 'config'>): string 
 function phoneSection(m: SettingsModel): string {
   const relayField = `<div class="field"><label for="relay">${PHONE_TEXT.relay}</label><input type="text" id="relay" data-sync="relay" value="${esc(m.relay)}" placeholder="https://relay.example.net">
     <span class="help">${m.shellKind === 'pwa'
-      ? 'Sends requests to providers that do not allow browser apps, and brings updates from your desktop. It keeps nothing it passes along.'
+      ? 'The relay forwards provider requests and stores encrypted updates from your desktop.'
       : PHONE_TEXT.relayHelp}</span></div>`;
   if (m.shellKind === 'pwa') {
     const paired = !!m.sync?.channel;
     return `<h2 class="sec">Desktop sync</h2><div class="card">
       <div class="row"><label class="name">${paired ? 'Paired with your desktop' : 'Not paired'}<span class="desc">${paired
-        ? "Your desktop sends its readings, settings and API keys here. Claude, Codex, and Grok always come from the desktop, since only the apps signed in on the computer can see those plan limits."
-        : "Scan the code from Pair a phone in the desktop app's settings. This phone then shows everything the desktop tracks and gets its API keys, so there is nothing to type here."}</span></label>
+        ? "Your desktop sends readings and settings here. It sends API keys only if you turn on key sharing there. Claude, Codex, and Grok always come from the desktop, since only the apps signed in on the computer can see those plan limits."
+        : "Scan the code from Pair a phone in the desktop app's settings. This phone then shows the readings from your desktop."}</span></label>
       ${paired ? '<button class="btn small" data-action="sync-unpair">Unpair</button>' : ''}</div>
       <div class="actions" style="justify-content:flex-start;margin-top:4px"><button class="btn ${paired ? '' : 'primary'}" data-action="sync-scan">Scan pairing code</button></div>
       ${m.scanError ? `<span class="bad-json">${esc(m.scanError)}</span>` : ''}
@@ -341,12 +341,13 @@ function phoneSection(m: SettingsModel): string {
       ${relayField}</div>`;
   }
   const paired = !!m.sync?.channel;
-  const canPair = !!(m.relay.trim() && m.pwaUrl.trim());
+  const canPair = canPairPhone(m.relay, m.pwaUrl);
+  const addressHelp = m.relay.trim() && m.pwaUrl.trim() ? PHONE_TEXT.invalidAddresses : PHONE_TEXT.needAddresses;
   return `<h2 class="sec">${PHONE_TEXT.heading}</h2><div class="card">${relayField}
     <div class="field"><label for="pwa">${PHONE_TEXT.pwa}</label><input type="text" id="pwa" data-sync="pwaUrl" value="${esc(m.pwaUrl)}" placeholder="https://apps.example.net">
       <span class="help">${PHONE_TEXT.pwaHelp}</span></div>
-    <div class="row"><label class="name">${paired ? PHONE_TEXT.paired : PHONE_TEXT.sync}<span class="desc">${paired ? PHONE_TEXT.pairedDesc : canPair ? PHONE_TEXT.syncDesc : PHONE_TEXT.needAddresses}</span></label>
-      ${paired ? `<button class="btn small" data-action="sync-show">${PHONE_TEXT.show}</button><button class="btn small" data-action="sync-unpair">${PHONE_TEXT.unpair}</button>`
+    <div class="row"><label class="name">${paired ? PHONE_TEXT.paired : PHONE_TEXT.sync}<span class="desc">${canPair ? (paired ? PHONE_TEXT.pairedDesc : PHONE_TEXT.syncDesc) : addressHelp}</span></label>
+      ${paired ? `<button class="btn small" data-action="sync-show" ${canPair ? '' : 'disabled'}>${PHONE_TEXT.show}</button><button class="btn small" data-action="sync-unpair">${PHONE_TEXT.unpair}</button>`
         : `<button class="btn small primary" data-action="sync-pair" ${canPair ? '' : 'disabled'}>${PHONE_TEXT.pair}</button>`}</div>
     ${paired ? `<div class="row"><label class="name">${PHONE_TEXT.shareKeys}<span class="desc">${PHONE_TEXT.shareKeysDesc}</span></label>${toggle('sharekeys', m.sync?.shareKeys === true, PHONE_TEXT.shareKeys)}</div>` : ''}
     ${m.pairQr ? `<div class="field" style="align-items:center">${m.pairQr}<span class="help">Scan it with the phone's camera, or open the <a href="#" data-open="${esc(m.pairUrl ?? '')}">pairing link</a> on the phone. ${PHONE_TEXT.private}</span></div>` : ''}

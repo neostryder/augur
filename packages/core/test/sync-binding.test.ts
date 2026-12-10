@@ -37,6 +37,14 @@ const snap = (at: string) => ({ generatedAt: at, providers: {} }) as never;
 afterEach(() => vi.unstubAllGlobals());
 const serve = (body: string) => vi.stubGlobal('fetch', async () => new Response(body, { status: 200 }));
 
+describe('creating a pairing link', () => {
+  it('validates the phone app address before storing keys', async () => {
+    const setSecret = vi.fn(async () => undefined);
+    await expect(createPairing({ setSecret }, LINK.relay, 'http://phone.example')).rejects.toThrow('HTTPS phone app address');
+    expect(setSecret).not.toHaveBeenCalled();
+  });
+});
+
 describe('channel binding', () => {
   it('refuses a box the relay moved from one channel to another', async () => {
     const { r, desk, phone, link } = await pair();

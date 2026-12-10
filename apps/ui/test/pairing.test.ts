@@ -19,11 +19,16 @@ describe('a pairing link', () => {
     expect(replacesPairing(link('https://evil.example'), link('https://r.example'))).toBe(true);
   });
   it('is refused when the relay is plain http to a public host or carries a login', () => {
-    const at = (r: string) => parsePairing(`#pair?r=${encodeURIComponent(r)}&c=${channel}&k=abc_-`);
+    const at = (r: string) => parsePairing(`#pair?r=${encodeURIComponent(r)}&c=${channel}&k=${'a'.repeat(43)}`);
     expect(at('https://relay.example.com')?.relay).toBe('https://relay.example.com');
     expect(at('http://192.168.1.5:8787')?.relay).toBe('http://192.168.1.5:8787');
     expect(at('http://relay.example.com')).toBeNull();
     expect(at('https://user:pw@relay.example.com')).toBeNull();
     expect(at('javascript:alert(1)')).toBeNull();
+  });
+  it('accepts a saved legacy link with a full-length key and refuses an incomplete scan', () => {
+    const relay = 'https://relay.example.com', key = 'a'.repeat(43);
+    expect(parsePairing(`#pair=${encodeURIComponent([relay, channel, key].join('|'))}`)).toEqual({ relay, channel, key });
+    expect(parsePairing(`#pair?r=${encodeURIComponent(relay)}&c=${channel}&k=short`)).toBeNull();
   });
 });

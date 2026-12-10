@@ -2,7 +2,7 @@
 // writes the usage and policy files, reads model lists, applies agents' rule edits and keeps the Claude installs current. The window app
 // and the terminal app only show its state and send it commands, so the same work runs whether or not a window is open.
 import { FeedKeeper, UPDATE_ALERT_TEXT, type KeeperShell, type Raise } from './feed-keeper.js';
-import { createPairing, pageOrigin, pairingUrl, pullPhoneState, pullRules, pushRules, pushSnapshot, readAsk, sharedConfig, SyncUploadError } from './sync.js';
+import { canPairPhone, createPairing, pageOrigin, pairingUrl, pullPhoneState, pullRules, pushRules, pushSnapshot, readAsk, sharedConfig, SyncUploadError } from './sync.js';
 import { feedFor, feedFromUsage, type AlertFeed } from './feed.js';
 import { CATALOG_VERSION, applyCatalog, syncCogitator } from './catalog.js';
 import { RULES_ONLY_PROVIDERS, addModels, emptyPolicy, mergePolicy, policyDigest, policyFromFile, policyPathFor, buildPolicyFile } from './policy.js';
@@ -511,7 +511,7 @@ export class UsageEngine implements EngineApi {
   async pair(): Promise<string> {
     const relay = this.relay();
     const pwaUrl = this.pwaUrl();
-    if (!relay || !pwaUrl) return '';
+    if (!canPairPhone(relay, pwaUrl)) return '';
     const { link, pairUrl } = await createPairing(this.shell, relay, pwaUrl);
     this.config.sync = { ...link, pwaUrl, shareKeys: this.sync?.shareKeys };
     this.lastPush = 0;
@@ -524,8 +524,9 @@ export class UsageEngine implements EngineApi {
   async pairUrl(): Promise<string | null> {
     const key = await this.shell.host.secret('sync.key').catch(() => null);
     const pwa = this.pwaUrl();
-    if (!key || !this.sync?.channel || !pwa || !this.relay()) return null;
-    return pairingUrl(pwa, this.sync, key);
+    const relay = this.relay();
+    if (!key || !this.sync?.channel || !canPairPhone(relay, pwa)) return null;
+    return pairingUrl(pwa, { ...this.sync, relay }, key);
   }
 
   async unpair(): Promise<void> {
