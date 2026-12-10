@@ -180,89 +180,89 @@ class SyncTests(unittest.TestCase):
         return code, parsed, err.getvalue(), text
 
     def test_sync_host_alone_still_pushes_rows(self):
-        code, parsed, err, _ = self.run_main(["push"], {"syncHost": "aaron@bilbo"})
+        code, parsed, err, _ = self.run_main(["push"], {"syncHost": "user@bilbo"})
         self.assertEqual(code, 0, err)
-        self.assertEqual([h["host"] for h in parsed["hosts"]], ["aaron@bilbo"])
+        self.assertEqual([h["host"] for h in parsed["hosts"]], ["user@bilbo"])
         self.assertTrue(parsed["hosts"][0]["copy_rows"])
         self.assertEqual(parsed["hosts"][0]["rows"]["to_remote"], ["decisions.jsonl"])
-        events = self.remote.state("aaron@bilbo")["events"]
+        events = self.remote.state("user@bilbo")["events"]
         self.assertEqual(events, [
             "list-adapters", "read-registry", "list-rows",
             "scp-adapter", "checksum", "scp-row", "scp-registry-incoming", "registry-renamed",
         ])
-        self.assertEqual(self.remote.state("aaron@bilbo")["registry"]["pilots"], {"augur_fit": {"adapter": "fit-1"}})
-        self.assertIn("decisions.jsonl", self.remote.state("aaron@bilbo")["rows"])
+        self.assertEqual(self.remote.state("user@bilbo")["registry"]["pilots"], {"augur_fit": {"adapter": "fit-1"}})
+        self.assertIn("decisions.jsonl", self.remote.state("user@bilbo")["rows"])
 
     def test_one_host_down_does_not_stop_the_other_or_rename_its_registry(self):
-        self.remote.state("aaron@bilbo")["down"] = True
-        config = {"syncHost": "aaron@bilbo", "syncHosts": [{"host": "aaron@bazzite", "rows": False}]}
+        self.remote.state("user@bilbo")["down"] = True
+        config = {"syncHost": "user@bilbo", "syncHosts": [{"host": "user@bazzite", "rows": False}]}
         code, parsed, err, _ = self.run_main(["push"], config)
         self.assertEqual(code, 1)
-        self.assertIn("aaron@bilbo", err)
+        self.assertIn("user@bilbo", err)
         by_host = {item["host"]: item for item in parsed["hosts"]}
-        self.assertFalse(by_host["aaron@bilbo"]["ok"])
-        self.assertTrue(by_host["aaron@bazzite"]["ok"])
-        self.assertFalse(by_host["aaron@bazzite"]["copy_rows"])
-        self.assertEqual(by_host["aaron@bazzite"]["rows"]["to_remote"], [])
-        self.assertEqual(self.remote.state("aaron@bilbo")["events"], ["down"])
-        self.assertNotIn("registry-renamed", self.remote.state("aaron@bilbo")["events"])
-        self.assertEqual(self.remote.state("aaron@bazzite")["events"], [
+        self.assertFalse(by_host["user@bilbo"]["ok"])
+        self.assertTrue(by_host["user@bazzite"]["ok"])
+        self.assertFalse(by_host["user@bazzite"]["copy_rows"])
+        self.assertEqual(by_host["user@bazzite"]["rows"]["to_remote"], [])
+        self.assertEqual(self.remote.state("user@bilbo")["events"], ["down"])
+        self.assertNotIn("registry-renamed", self.remote.state("user@bilbo")["events"])
+        self.assertEqual(self.remote.state("user@bazzite")["events"], [
             "list-adapters", "read-registry", "scp-adapter", "checksum", "scp-registry-incoming", "registry-renamed",
         ])
-        self.assertNotIn("scp-row", self.remote.state("aaron@bazzite")["events"])
-        self.assertNotIn("list-rows", self.remote.state("aaron@bazzite")["events"])
-        self.assertEqual(self.remote.state("aaron@bazzite")["rows"], {})
+        self.assertNotIn("scp-row", self.remote.state("user@bazzite")["events"])
+        self.assertNotIn("list-rows", self.remote.state("user@bazzite")["events"])
+        self.assertEqual(self.remote.state("user@bazzite")["rows"], {})
 
     def test_a_checksum_mismatch_does_not_rename_that_registry(self):
-        self.remote.state("aaron@bazzite")["bad_sha"] = True
-        config = {"syncHost": "aaron@bilbo", "syncHosts": [{"host": "aaron@bazzite", "rows": False}]}
+        self.remote.state("user@bazzite")["bad_sha"] = True
+        config = {"syncHost": "user@bilbo", "syncHosts": [{"host": "user@bazzite", "rows": False}]}
         code, parsed, _, _ = self.run_main(["push"], config)
         self.assertEqual(code, 1)
         by_host = {item["host"]: item for item in parsed["hosts"]}
-        self.assertTrue(by_host["aaron@bilbo"]["ok"])
-        self.assertFalse(by_host["aaron@bazzite"]["ok"])
-        self.assertIn("checksum mismatch", by_host["aaron@bazzite"]["error"])
-        self.assertIn("registry-renamed", self.remote.state("aaron@bilbo")["events"])
-        bazzite = self.remote.state("aaron@bazzite")["events"]
+        self.assertTrue(by_host["user@bilbo"]["ok"])
+        self.assertFalse(by_host["user@bazzite"]["ok"])
+        self.assertIn("checksum mismatch", by_host["user@bazzite"]["error"])
+        self.assertIn("registry-renamed", self.remote.state("user@bilbo")["events"])
+        bazzite = self.remote.state("user@bazzite")["events"]
         self.assertIn("checksum", bazzite)
         self.assertNotIn("scp-registry-incoming", bazzite)
         self.assertNotIn("registry-renamed", bazzite)
-        self.assertEqual(self.remote.state("aaron@bazzite")["registry"], {"pilots": {}, "history": []})
+        self.assertEqual(self.remote.state("user@bazzite")["registry"], {"pilots": {}, "history": []})
 
     def test_status_reports_each_host_when_one_is_down(self):
-        self.remote.state("aaron@bilbo")["down"] = True
-        config = {"syncHosts": ["aaron@bilbo", {"host": "aaron@bazzite", "rows": False}]}
+        self.remote.state("user@bilbo")["down"] = True
+        config = {"syncHosts": ["user@bilbo", {"host": "user@bazzite", "rows": False}]}
         code, parsed, err, _ = self.run_main(["status"], config)
         self.assertEqual(code, 0)
         self.assertEqual(err, "")
-        self.assertEqual([item["host"] for item in parsed["hosts"]], ["aaron@bilbo", "aaron@bazzite"])
+        self.assertEqual([item["host"] for item in parsed["hosts"]], ["user@bilbo", "user@bazzite"])
         self.assertFalse(parsed["hosts"][0]["ok"])
         self.assertTrue(parsed["hosts"][1]["ok"])
         self.assertEqual(parsed["hosts"][1]["adapters_to_remote"], ["fit-1"])
         self.assertFalse(parsed["hosts"][1]["copy_rows"])
-        self.assertNotIn("registry-renamed", self.remote.state("aaron@bazzite")["events"])
+        self.assertNotIn("registry-renamed", self.remote.state("user@bazzite")["events"])
 
     def test_host_filter_contacts_only_the_named_host(self):
-        config = {"syncHost": "aaron@bilbo", "syncHosts": [{"host": "aaron@bazzite", "rows": False}]}
+        config = {"syncHost": "user@bilbo", "syncHosts": [{"host": "user@bazzite", "rows": False}]}
         code, parsed, err, _ = self.run_main(["push", "--host", "bazzite"], config)
         self.assertEqual(code, 0, err)
-        self.assertEqual([item["host"] for item in parsed["hosts"]], ["aaron@bazzite"])
-        self.assertNotIn("aaron@bilbo", self.remote.hosts)
-        self.assertNotIn("scp-row", self.remote.state("aaron@bazzite")["events"])
+        self.assertEqual([item["host"] for item in parsed["hosts"]], ["user@bazzite"])
+        self.assertNotIn("user@bilbo", self.remote.hosts)
+        self.assertNotIn("scp-row", self.remote.state("user@bazzite")["events"])
 
     def test_pull_reads_only_the_first_host_that_keeps_rows(self):
-        bilbo = self.remote.state("aaron@bilbo")
+        bilbo = self.remote.state("user@bilbo")
         bilbo["adapters"]["from-bilbo"] = "abc"
         bilbo["rows"]["extra.jsonl"] = "deadbeef"
         bilbo["registry"] = {
             "pilots": {"augur_fit": {"adapter": "other"}, "only_there": {"adapter": "x"}},
             "history": [{"ts": "2026-11-07", "pilot": "p"}],
         }
-        config = {"syncHosts": [{"host": "aaron@bazzite", "rows": False}, "aaron@bilbo"]}
+        config = {"syncHosts": [{"host": "user@bazzite", "rows": False}, "user@bilbo"]}
         code, parsed, err, _ = self.run_main(["pull"], config)
         self.assertEqual(code, 0, err)
-        self.assertEqual([item["host"] for item in parsed["hosts"]], ["aaron@bilbo"])
-        self.assertNotIn("aaron@bazzite", self.remote.hosts)
+        self.assertEqual([item["host"] for item in parsed["hosts"]], ["user@bilbo"])
+        self.assertNotIn("user@bazzite", self.remote.hosts)
         self.assertIn("scp-adapter-from", bilbo["events"])
         self.assertTrue(os.path.isfile(os.path.join(self.home, "adapters", "from-bilbo", "manifest.json")))
         with open(os.path.join(self.home, "adapters", "registry.json"), encoding="utf-8") as handle:

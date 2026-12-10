@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_PACE_RULES, resolveBalance, upgradeBalance } from '../src/index.js';
 
-// C:/Users/neost/.augur/policy.json has no balance key.
+// A live policy file with no balance key.
 const liveBalance = undefined;
 
 const fixtures: unknown[] = [
