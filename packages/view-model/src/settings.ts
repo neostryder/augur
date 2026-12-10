@@ -91,9 +91,10 @@ export const refreshDefault = (own: number | undefined): string => `Default (${r
 export const PHONE_TEXT = {
   heading: 'Phone',
   relay: 'Relay address',
-  relayHelp: "Carries updates to your phone, locked with a key only your devices have. The apps use the built-in relay address until you enter your own here. You can run your own relay from the project's source.",
+  relayHelp: "Carries updates to your phone, locked with a key only your devices have. Enter your relay address here. You can run your own relay from the project's source.",
   pwa: 'Web app address',
-  pwaHelp: 'Where the phone opens Augur. The apps use the built-in address until you enter your own here.',
+  pwaHelp: 'Where the phone opens Augur. Enter your phone app address here.',
+  needAddresses: 'Enter your relay address and phone app address to pair a phone.',
   paired: 'Phone paired',
   pairedDesc: 'Each refresh sends an encrypted copy to your phone.',
   sync: 'Phone sync',

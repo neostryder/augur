@@ -2,7 +2,7 @@
 // writes the usage and policy files, reads model lists, applies agents' rule edits and keeps the Claude installs current. The window app
 // and the terminal app only show its state and send it commands, so the same work runs whether or not a window is open.
 import { FeedKeeper, UPDATE_ALERT_TEXT, type KeeperShell, type Raise } from './feed-keeper.js';
-import { createPairing, pairingUrl, pullPhoneState, pullRules, pushRules, pushSnapshot, readAsk, sharedConfig, SyncUploadError } from './sync.js';
+import { createPairing, pageOrigin, pairingUrl, pullPhoneState, pullRules, pushRules, pushSnapshot, readAsk, sharedConfig, SyncUploadError } from './sync.js';
 import { feedFor, feedFromUsage, type AlertFeed } from './feed.js';
 import { CATALOG_VERSION, applyCatalog, syncCogitator } from './catalog.js';
 import { RULES_ONLY_PROVIDERS, addModels, emptyPolicy, mergePolicy, policyDigest, policyFromFile, policyPathFor, buildPolicyFile } from './policy.js';
@@ -55,8 +55,6 @@ export type EngineShell = KeeperShell & Pick<Shell, 'loadConfig' | 'saveConfig' 
   | 'claudeRemove' | 'checkUpdate' | 'appVersion'>;
 
 export interface EngineOptions {
-  /** The hosted relay and phone app, used until the user sets their own. */
-  hosted: string;
   /** Who is asking for edits in the policy history: always the desktop side. */
   device?: string;
 }
@@ -170,7 +168,7 @@ export class UsageEngine implements EngineApi {
   private resetAppend: Promise<void> = Promise.resolve();
   private updateCheckId = 0;
 
-  constructor(private shell: EngineShell, private options: EngineOptions) {
+  constructor(private shell: EngineShell, options: EngineOptions = {}) {
     this.device = options.device ?? 'desktop';
     this.state = {
       config: defaultConfig(), snapshot: null, history: [], resets: [], feed: { schema: 1, generatedAt: new Date(0).toISOString(), alerts: [] }, catalog: {}, listing: [],
@@ -190,8 +188,8 @@ export class UsageEngine implements EngineApi {
 
   private get config(): AppConfig { return this.state.config; }
   private get sync(): NonNullable<AppConfig['sync']> | null { return this.config.sync ?? null; }
-  private relay(): string { return this.sync?.relay || this.options.hosted; }
-  private pwaUrl(): string { return this.sync?.pwaUrl || this.options.hosted; }
+  private relay(): string { return this.sync?.relay?.trim() ?? ''; }
+  private pwaUrl(): string { return this.sync?.pwaUrl?.trim() ?? ''; }
   private pluginMap(): Map<string, ProviderPlugin> { return new Map(allPlugins(this.config).map((p) => [p.id, p])); }
 
   async start(): Promise<void> {
@@ -207,7 +205,7 @@ export class UsageEngine implements EngineApi {
     await this.loadResets();
     this.alertState = alertState;
     this.state.catalog = (await this.shell.loadModelCatalog?.().catch(() => null)) ?? {};
-    this.keeper = new FeedKeeper(this.shell, () => this.config, () => new URL(this.pwaUrl()).origin);
+    this.keeper = new FeedKeeper(this.shell, () => this.config, () => pageOrigin(this.pwaUrl()));
     await this.keeper.load();
     this.state.feed = this.keeper.feed;
     await this.refreshSecrets();
@@ -460,7 +458,7 @@ export class UsageEngine implements EngineApi {
 
   /** Whether the phone has asked for new numbers since the last check. With act set, a new request starts a full refresh, which uploads at once. */
   private async checkAsk(act: boolean): Promise<boolean> {
-    if (!this.sync?.channel) return false;
+    if (!this.sync?.channel || !this.relay()) return false;
     this.lastAskCheck = Date.now();
     const at = await readAsk(this.shell.host, this.sync).catch(() => null);
     if (at == null) return false;
@@ -474,7 +472,7 @@ export class UsageEngine implements EngineApi {
 
   /** Reads what the phone has dismissed and where it wants push. */
   private async checkPhone(): Promise<void> {
-    if (!this.sync?.channel) return;
+    if (!this.sync?.channel || !this.relay()) return;
     this.lastPhoneCheck = Date.now();
     const state = await pullPhoneState(this.shell.host, this.sync).catch(() => null);
     // An unpair that happened while the pull was out leaves nothing to merge.
@@ -483,7 +481,7 @@ export class UsageEngine implements EngineApi {
 
   /** Uploads the current snapshot for the phone. If the relay says it is too soon, it tries again once the gap has passed. */
   private async push(): Promise<void> {
-    if (!this.sync?.channel || !this.state.snapshot) return;
+    if (!this.sync?.channel || !this.relay() || !this.state.snapshot) return;
     clearTimeout(this.pushRetry);
     this.pushRetry = undefined;
     try {
@@ -511,8 +509,10 @@ export class UsageEngine implements EngineApi {
   }
 
   async pair(): Promise<string> {
+    const relay = this.relay();
     const pwaUrl = this.pwaUrl();
-    const { link, pairUrl } = await createPairing(this.shell, this.relay(), pwaUrl);
+    if (!relay || !pwaUrl) return '';
+    const { link, pairUrl } = await createPairing(this.shell, relay, pwaUrl);
     this.config.sync = { ...link, pwaUrl, shareKeys: this.sync?.shareKeys };
     this.lastPush = 0;
     await this.persist();
@@ -523,7 +523,9 @@ export class UsageEngine implements EngineApi {
 
   async pairUrl(): Promise<string | null> {
     const key = await this.shell.host.secret('sync.key').catch(() => null);
-    return key && this.sync?.channel ? pairingUrl(this.sync.pwaUrl, this.sync, key) : null;
+    const pwa = this.pwaUrl();
+    if (!key || !this.sync?.channel || !pwa || !this.relay()) return null;
+    return pairingUrl(pwa, this.sync, key);
   }
 
   async unpair(): Promise<void> {
@@ -539,7 +541,7 @@ export class UsageEngine implements EngineApi {
    */
   private async syncRules(force = false): Promise<void> {
     const link = this.sync;
-    if (!link?.channel || !this.config.policy || this.rulesSyncing) return;
+    if (!link?.channel || !this.relay() || !this.config.policy || this.rulesSyncing) return;
     if (!force && Date.now() - this.lastRulesSync < RULES_SYNC_MS) return;
     this.rulesSyncing = true;
     this.lastRulesSync = Date.now();

@@ -36,6 +36,15 @@ describe('settings page', () => {
     expect(t.page.rows(t.app.ctx()!).find(row => 'id' in row && row.id === 'job-alert-webhookFormat')).toMatchObject({ value: 'cresset' });
     expect(t.page.rows(t.app.ctx()!).find(row => 'id' in row && row.id === 'job-alert-failed')).toMatchObject({ on: false });
   });
+  it('leaves phone pairing off until both addresses are entered', () => {
+    const t = settings();
+    const rows = t.page.rows(t.app.ctx()!);
+    const row = (id: string) => rows.find((item) => 'id' in item && item.id === id);
+    expect(row('relay')).toMatchObject({ value: '', placeholder: 'https://relay.example.net' });
+    expect(row('pwa')).toMatchObject({ value: '', placeholder: 'https://apps.example.net' });
+    expect(row('pair')).toMatchObject({ disabled: true, desc: 'Enter your relay address and phone app address to pair a phone.' });
+  });
+
   it('lists the providers with their switches, then each section', () => {
     const { draw } = settings();
     const text = draw(100, 200);
@@ -165,7 +174,9 @@ describe('settings page', () => {
 
   it('pairs a phone and draws the code with the link, which c copies', async () => {
     const url = 'https://apps.example.net/#pair=abc123';
-    const { app, page, calls, copied, draw } = settings({}, state(), { pair: url });
+    const s = state();
+    s.config.sync = { relay: 'https://relay.example.net', channel: '', pwaUrl: 'https://apps.example.net' };
+    const { app, page, calls, copied, draw } = settings({}, s, { pair: url });
     page.form.focus = 'pair';
     await app.key(k('enter'));
     expect(calls.map(([m]) => m)).toContain('pair');

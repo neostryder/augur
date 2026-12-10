@@ -69,6 +69,14 @@ it('escapes interrupted sign-in notices in settings and setup', () => {
   }
 });
 
+it('keeps pairing unavailable when the relay and phone app addresses are empty', () => {
+  const html = renderSettings(settingsModel(false));
+  expect(html).toContain('Enter your relay address and phone app address to pair a phone.');
+  expect(html).toContain('data-action="sync-pair" disabled');
+  expect(html).toContain('placeholder="https://relay.example.net"');
+  expect(html).toContain('placeholder="https://apps.example.net"');
+});
+
 it('shows the idle alert grid row and bounded settings in the desktop settings view', () => {
   const html = renderSettings(settingsModel(false));
   expect(html).toContain('Provider is idle');

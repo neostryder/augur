@@ -341,12 +341,13 @@ function phoneSection(m: SettingsModel): string {
       ${relayField}</div>`;
   }
   const paired = !!m.sync?.channel;
+  const canPair = !!(m.relay.trim() && m.pwaUrl.trim());
   return `<h2 class="sec">${PHONE_TEXT.heading}</h2><div class="card">${relayField}
     <div class="field"><label for="pwa">${PHONE_TEXT.pwa}</label><input type="text" id="pwa" data-sync="pwaUrl" value="${esc(m.pwaUrl)}" placeholder="https://apps.example.net">
       <span class="help">${PHONE_TEXT.pwaHelp}</span></div>
-    <div class="row"><label class="name">${paired ? PHONE_TEXT.paired : PHONE_TEXT.sync}<span class="desc">${paired ? PHONE_TEXT.pairedDesc : PHONE_TEXT.syncDesc}</span></label>
+    <div class="row"><label class="name">${paired ? PHONE_TEXT.paired : PHONE_TEXT.sync}<span class="desc">${paired ? PHONE_TEXT.pairedDesc : canPair ? PHONE_TEXT.syncDesc : PHONE_TEXT.needAddresses}</span></label>
       ${paired ? `<button class="btn small" data-action="sync-show">${PHONE_TEXT.show}</button><button class="btn small" data-action="sync-unpair">${PHONE_TEXT.unpair}</button>`
-        : `<button class="btn small primary" data-action="sync-pair" ${m.relay && m.pwaUrl ? '' : 'disabled'}>${PHONE_TEXT.pair}</button>`}</div>
+        : `<button class="btn small primary" data-action="sync-pair" ${canPair ? '' : 'disabled'}>${PHONE_TEXT.pair}</button>`}</div>
     ${paired ? `<div class="row"><label class="name">${PHONE_TEXT.shareKeys}<span class="desc">${PHONE_TEXT.shareKeysDesc}</span></label>${toggle('sharekeys', m.sync?.shareKeys === true, PHONE_TEXT.shareKeys)}</div>` : ''}
     ${m.pairQr ? `<div class="field" style="align-items:center">${m.pairQr}<span class="help">Scan it with the phone's camera, or open the <a href="#" data-open="${esc(m.pairUrl ?? '')}">pairing link</a> on the phone. ${PHONE_TEXT.private}</span></div>` : ''}
   </div>`;

@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Host, HttpRequest } from '../src/index.js';
-import { createPairing, isNewerSnapshot, pullPhoneState, pullRules, pullSnapshot, pushPhoneState, pushRules, pushSnapshot } from '../src/sync.js';
+import { askDesktop, createPairing, isNewerSnapshot, pageOrigin, pullPhoneState, pullRules, pullSnapshot, pushPhoneState, pushRules, pushSnapshot, readAsk } from '../src/sync.js';
 import { emptyPolicy } from '../src/index.js';
 
 const LINK = { relay: 'https://relay.example', channel: 'a'.repeat(64) };
@@ -97,4 +97,27 @@ describe('isNewerSnapshot', () => {
     expect(isNewerSnapshot(null, undefined)).toBe(false);
   });
   it('treats an unreadable stored stamp as none', () => { expect(isNewerSnapshot('junk', '2026-10-16T10:00:00.000Z')).toBe(true); });
+});
+
+describe('an empty relay address', () => {
+  it('parses nothing and sends nothing', async () => {
+    expect(pageOrigin('')).toBe('');
+    expect(pageOrigin('not a url')).toBe('');
+    expect(pageOrigin('https://apps.example.net/app/')).toBe('https://apps.example.net');
+    const http = vi.fn(async () => ({ status: 200, headers: {}, body: '' }));
+    const fetchMock = vi.fn(async () => new Response('', { status: 200 }));
+    vi.stubGlobal('fetch', fetchMock);
+    const host: Host = { platform: 'linux', http: http as Host['http'], secret: async () => b64(new Uint8Array(32)) };
+    const link = { relay: '', channel: 'a'.repeat(64) };
+    await pushSnapshot(host, link, snap('2026-10-16T10:00:00.000Z'), []);
+    await pushRules(host, link, emptyPolicy(), false);
+    await pushPhoneState(host, link, { acks: [], push: null });
+    expect(await pullSnapshot(host, link)).toBeNull();
+    expect(await pullRules(host, link, true)).toBeNull();
+    expect(await pullPhoneState(host, link, true)).toBeNull();
+    expect(await readAsk(host, link)).toBeNull();
+    expect(await askDesktop(link)).toBeNull();
+    expect(http).not.toHaveBeenCalled();
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
 });

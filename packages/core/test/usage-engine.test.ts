@@ -53,7 +53,7 @@ describe('the usage engine', () => {
       id: 'claude', name: 'Claude', ok: true, stale: false, fetchedAt: now.toISOString(), error: null, money: [],
       meters: [{ id: 'weekly_all', label: 'Week', windowKind: 'weekly', usedPct: 65, resetsAt: end, windowSeconds: 604800 }],
     } } });
-    engine = new UsageEngine(f.shell, { hosted: 'https://augur.example.com' });
+    engine = new UsageEngine(f.shell);
     await engine.start();
     const next = structuredClone(engine.state.config);
     next.providers.find(p => p.id === 'claude')!.settings = { resets: '1', resetWeekUntil: end };
@@ -73,7 +73,7 @@ describe('the usage engine', () => {
     const f = fakeShell(config);
     f.secrets.set('cogitator.manageKey', 'test-manage');
     f.shell.host.http = async () => ({ status: 200, headers: {}, body: JSON.stringify({ self: { name: 'alpha', ledger: { models: [{ id: 'laya' }] } } }) });
-    engine = new UsageEngine(f.shell, { hosted: 'https://augur.example.com' });
+    engine = new UsageEngine(f.shell);
     await engine.start();
     await engine.listModels('cogitator');
     expect(engine.state.catalog.cogitator?.models.map(model => model.id)).toEqual(['laya']);
@@ -83,7 +83,7 @@ describe('the usage engine', () => {
   it('checks updates using the configured channel', async () => {
     const f = fakeShell(base());
     f.shell.checkUpdate = vi.fn(async () => null);
-    engine = new UsageEngine(f.shell, { hosted: 'https://augur.example.com' });
+    engine = new UsageEngine(f.shell);
     await engine.start();
     engine.state.update.available = { version: '1.17.0-edge.4' };
     engine.state.update.status = 'available';
@@ -100,7 +100,7 @@ describe('the usage engine', () => {
     f.secrets.set('claude-api.apiKey', 'fixture-key');
     let status = 200;
     f.shell.host.http = async () => ({ status, headers: {}, body: '{"data":[]}' });
-    engine = new UsageEngine(f.shell, { hosted: 'https://augur.example.com' });
+    engine = new UsageEngine(f.shell);
     await engine.start();
     expect(await engine.testProviderKey('claude-api')).toBe(true);
     status = 401;
@@ -110,7 +110,7 @@ describe('the usage engine', () => {
 
   it('waits on first run until setup finishes, then saves and refreshes', async () => {
     const f = fakeShell(null);
-    engine = new UsageEngine(f.shell, { hosted: 'https://augur.example.com' });
+    engine = new UsageEngine(f.shell);
     await engine.start();
     expect(engine.state.firstRun).toBe(true);
     expect(engine.state.snapshot).toBeNull();
@@ -126,7 +126,7 @@ describe('the usage engine', () => {
 
   it('keeps both rule edits when two views save from older copies', async () => {
     const f = fakeShell(base());
-    engine = new UsageEngine(f.shell, { hosted: 'https://augur.example.com' });
+    engine = new UsageEngine(f.shell);
     await engine.start();
     const a = structuredClone(engine.state.config), b = structuredClone(engine.state.config);
     setField(a.policy!, fieldPath('codex', null, 'dataTier'), 'internal', 'desktop', new Date(Date.now() + 1000));
@@ -142,7 +142,7 @@ describe('the usage engine', () => {
 
   it('stores a provider key, turns the provider on and lists the key by name only', async () => {
     const f = fakeShell(base());
-    engine = new UsageEngine(f.shell, { hosted: 'https://augur.example.com' });
+    engine = new UsageEngine(f.shell);
     await engine.start();
     const seen: EngineKey[] = [];
     engine.onChange((k) => seen.push(...k));
@@ -159,7 +159,7 @@ describe('the usage engine', () => {
 
   it('writes the usage file to its new place when the path changes', async () => {
     const f = fakeShell(base());
-    engine = new UsageEngine(f.shell, { hosted: 'https://augur.example.com' });
+    engine = new UsageEngine(f.shell);
     await engine.start();
     await engine.refresh(true);
     const c = structuredClone(engine.state.config);
@@ -173,7 +173,7 @@ describe('the usage engine', () => {
     const c = base();
     c.alerts.enabled = true;
     const f = fakeShell(c);
-    engine = new UsageEngine(f.shell, { hosted: 'https://augur.example.com' });
+    engine = new UsageEngine(f.shell);
     await engine.start();
     await (engine as unknown as { raise(i: unknown[]): Promise<void> }).raise([{ id: 'x', kind: 'percent', severity: 'warn', title: 'T', body: 'B', clears: { when: 'never' } }]);
     expect(engine.state.feed.alerts.map((a) => a.id)).toContain('x');
@@ -188,7 +188,7 @@ describe('the usage engine', () => {
     const c = base();
     c.alerts.enabled = true;
     const f = fakeShell(c);
-    engine = new UsageEngine(f.shell, { hosted: 'https://augur.example.com' });
+    engine = new UsageEngine(f.shell);
     await engine.start();
     const notice = { key: 'await.b1', title: 'A premium task waits', body: 'Approve it.' };
     const ids = () => engine!.state.feed.alerts.filter((a) => a.kind === 'backlog').map((a) => a.id);
@@ -206,7 +206,7 @@ describe('the usage engine', () => {
 
   it('stores a proposed rule on an unreviewed model and leaves a route reading off', async () => {
     const f = fakeShell(base());
-    engine = new UsageEngine(f.shell, { hosted: 'https://augur.example.com' });
+    engine = new UsageEngine(f.shell);
     await engine.start();
     const def = { id: 'acme2', name: 'Acme Two', auth: { type: 'bearer' as const }, requests: { balance: { url: 'https://api.acme2.example/balance' } }, money: [{ id: 'balance', label: 'Balance', amount: 'balance:$.balance' }] };
     const rule = { dataTier: 'internal', pause: { until: '2099-01-01T00:00:00Z' }, notes: 'no' } as ProposedRule;
@@ -221,7 +221,7 @@ describe('the usage engine', () => {
 
   it('refuses a command that is not on the list', async () => {
     const f = fakeShell(base());
-    engine = new UsageEngine(f.shell, { hosted: 'https://augur.example.com' });
+    engine = new UsageEngine(f.shell);
     await expect(callEngine(engine, 'start', [])).rejects.toThrow(/Unknown engine command/);
   });
 });
@@ -232,7 +232,7 @@ describe('unpairing', () => {
     c.sync = { relay: 'https://relay.example', channel: 'a'.repeat(64), pwaUrl: 'https://augur.example.com/' };
     const f = fakeShell(c);
     for (const n of ['sync.key', 'sync.writeSecret', 'push.vapid']) f.secrets.set(n, 'x');
-    engine = new UsageEngine(f.shell, { hosted: 'https://augur.example.com' });
+    engine = new UsageEngine(f.shell);
     await engine.start();
     await engine.unpair();
     expect([...f.secrets.keys()]).toEqual([]);
@@ -261,7 +261,7 @@ describe('the reset ledger in the usage engine', () => {
     let hour = 23, used = 40;
     f.shell.host.now = () => new Date(Date.UTC(2026, 9, 3, hour));
     f.shell.host.http = async () => ({ status: 200, headers: {}, body: JSON.stringify({ used }) });
-    engine = new UsageEngine(f.shell, { hosted: 'https://augur.example.com' });
+    engine = new UsageEngine(f.shell);
     await engine.start();
     const config = base();
     config.custom = [{ id: 'ledger', name: 'Ledger', auth: { type: 'none' }, requests: { usage: { url: 'https://usage.example/reading' } },
@@ -288,7 +288,7 @@ describe('the reset ledger in the usage engine', () => {
     f.shell.loadSnapshot = async () => before;
     f.shell.loadResets = async () => [prior];
     f.shell.appendResets = vi.fn(async () => undefined);
-    engine = new UsageEngine(f.shell, { hosted: 'https://augur.example.com' });
+    engine = new UsageEngine(f.shell);
     await engine.start();
     record(engine, reading(kind === 'reset' ? 0 : 83, 24, 1));
     await engine.flush();
@@ -300,7 +300,7 @@ describe('the reset ledger in the usage engine', () => {
     const f = fakeShell(null), logs: string[] = [], persisted: ResetEvent[] = [];
     f.shell.host.log = message => { logs.push(message); };
     f.shell.appendResets = async events => { persisted.push(...events); };
-    engine = new UsageEngine(f.shell, { hosted: 'https://augur.example.com' });
+    engine = new UsageEngine(f.shell);
     await engine.start();
     for (let i = 0; i < 1002; i++) {
       engine.state.snapshot = reading(83, i * 2);
@@ -318,7 +318,7 @@ describe('the reset ledger in the usage engine', () => {
     let release!: () => void;
     const blocked = new Promise<void>(resolve => { release = resolve; });
     f.shell.appendResets = vi.fn(async events => { await blocked; persisted.push(...events); });
-    engine = new UsageEngine(f.shell, { hosted: 'https://augur.example.com' });
+    engine = new UsageEngine(f.shell);
     await engine.start();
     engine.state.snapshot = reading(83, 22);
     record(engine, reading(40, 23));
@@ -337,7 +337,7 @@ describe('the reset ledger in the usage engine', () => {
   it('makes one flush retry after an append rejects and resolves even if the retry rejects', async () => {
     const f = fakeShell(null);
     f.shell.appendResets = vi.fn(async () => { throw new Error('write failed'); });
-    engine = new UsageEngine(f.shell, { hosted: 'https://augur.example.com' });
+    engine = new UsageEngine(f.shell);
     await engine.start();
     engine.state.snapshot = reading(83, 22);
     record(engine, reading(0, 23));
@@ -350,7 +350,7 @@ describe('the reset ledger in the usage engine', () => {
     vi.useFakeTimers();
     const f = fakeShell(null);
     f.shell.appendResets = () => new Promise(() => undefined);
-    engine = new UsageEngine(f.shell, { hosted: 'https://augur.example.com' });
+    engine = new UsageEngine(f.shell);
     await engine.start();
     engine.state.snapshot = reading(83, 22);
     record(engine, reading(0, 23));
@@ -368,7 +368,7 @@ describe('the reset ledger in the usage engine', () => {
     f.shell.loadResets = () => new Promise(() => undefined);
     f.shell.host.log = message => { logs.push(message); };
     f.shell.appendResets = vi.fn(async () => undefined);
-    engine = new UsageEngine(f.shell, { hosted: 'https://augur.example.com' });
+    engine = new UsageEngine(f.shell);
     let started = false;
     const start = engine.start().then(() => { started = true; });
     await vi.advanceTimersByTimeAsync(4999);
@@ -389,7 +389,7 @@ describe('the reset ledger in the usage engine', () => {
     const f = fakeShell(null);
     let release!: (events: ResetEvent[]) => void;
     f.shell.loadResets = () => new Promise(resolve => { release = resolve; });
-    engine = new UsageEngine(f.shell, { hosted: 'https://augur.example.com' });
+    engine = new UsageEngine(f.shell);
     const start = engine.start();
     await vi.advanceTimersByTimeAsync(5000);
     await start;
@@ -412,7 +412,7 @@ describe('the reset ledger in the usage engine', () => {
     f.shell.host.now = () => at;
     f.shell.host.http = async () => ({ status: 200, headers: {}, body: JSON.stringify({ used }) });
     f.shell.appendResets = events => { appended.push(...events); return new Promise(() => undefined); };
-    engine = new UsageEngine(f.shell, { hosted: 'https://augur.example.com' });
+    engine = new UsageEngine(f.shell);
     await engine.start();
     const config = base();
     config.exportPath = '.augur/usage.json';
@@ -434,7 +434,7 @@ describe('the reset ledger in the usage engine', () => {
     expect(appended).toHaveLength(1);
     engine.stop();
     f.shell.loadResets = async () => appended;
-    engine = new UsageEngine(f.shell, { hosted: 'https://augur.example.com' });
+    engine = new UsageEngine(f.shell);
     await engine.start();
     expect(engine.state.resets).toEqual(appended);
   });
@@ -444,7 +444,7 @@ describe('the reset ledger in the usage engine', () => {
     f.shell.host.log = message => { logs.push(message); };
     f.shell.loadResets = async () => { throw new Error('read failed'); };
     f.shell.appendResets = async () => { throw new Error('write failed'); };
-    engine = new UsageEngine(f.shell, { hosted: 'https://augur.example.com' });
+    engine = new UsageEngine(f.shell);
     await engine.start();
     expect(engine.state.resets).toEqual([]);
     expect(logs).toHaveLength(1);
@@ -461,5 +461,19 @@ describe('the reset ledger in the usage engine', () => {
     expect(engine.state.resets).toHaveLength(1);
     await engine.refresh(true);
     expect(engine.state.busy).toBe(false);
+  });
+});
+
+describe('an empty relay address', () => {
+  it('leaves pairing unavailable and throws nothing', async () => {
+    const f = fakeShell(base());
+    const urls: string[] = [];
+    f.shell.host.http = async (req) => { urls.push(req.url); return { status: 404, headers: {}, body: '' }; };
+    engine = new UsageEngine(f.shell);
+    await expect(engine.start()).resolves.toBeUndefined();
+    await expect(engine.pair()).resolves.toBe('');
+    expect(await engine.pairUrl()).toBeNull();
+    expect(f.saved()?.sync?.channel ?? '').toBe('');
+    expect(urls.filter((url) => !url.trim())).toEqual([]);
   });
 });

@@ -33,7 +33,7 @@ afterEach(async () => { while (stops.length) await stops.pop()!(); });
 async function boot(approval?: 'all' | 'none', beforeUpdate?: (file: RouteFile) => void) {
   const root = mkdtempSync(join(tmpdir(), 'augur-route-add-'));
   const routesPath = join(root, 'routes.json');
-  const engine = new UsageEngine(fakeShell(), { hosted: 'https://augur.example.com' });
+  const engine = new UsageEngine(fakeShell());
   await engine.start();
   if (approval) {
     const next = structuredClone(engine.state.config);

@@ -3,7 +3,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { LayaBackend, ServerPool, ShadowBackend, createBackend, DEFAULT_SERVERS } from '@augur/decision';
 import type { DecisionBackend } from '@augur/decision';
-import { ACTIVITIES, HOSTED, UsageEngine, registerBalanceSave } from '@augur/core';
+import { ACTIVITIES, UsageEngine, registerBalanceSave } from '@augur/core';
 import { createKeyStore } from './keystore.js';
 import type { KeyStore } from './keystore.js';
 import { CogitatorShare, withSharePolicy } from './share.js';
@@ -105,7 +105,7 @@ export function createAliasSmoke(deps: {
 async function startEngine(server: IpcServer, log: (msg: string) => void, jobUsage: EngineShellOptions['jobUsage']): Promise<UsageEngine | null> {
   try {
     const views = new ViewHub();
-    const api = new UsageEngine(createEngineShell({ views, log, jobUsage }), { hosted: HOSTED });
+    const api = new UsageEngine(createEngineShell({ views, log, jobUsage }));
     await api.start();
     server.attachEngine({ api, views });
     log('usage engine started');
