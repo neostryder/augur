@@ -7,8 +7,12 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 ### Changed
 
 - [Visible] [Platform] Laya sync reads the host list from `LAYA_SYNC_HOST` and the remote folder from `LAYA_SYNC_HOME`. `deploy.py` accepts `--remote`.
-- [Visible] [Docs] The phone app docs call the server the hosted relay and say that you set its address in settings. The relay and phone app fields say the same, and their placeholders are example addresses.
+- [Visible] [Docs] The phone app docs say that you enter the relay address and the phone app address in settings. The relay and phone app fields say the same, and their placeholders are example addresses.
 - [Visible] [Docs] Job alert docs call the second webhook format the event payload and point at an intake URL ending in `/v1/events`.
+
+### Removed
+
+- [Visible] [Sync] **The built-in relay address is removed.** An install that relied on it has no relay until a relay address and a phone app address are entered in settings.
 
 ## [1.24.0] - 2026-12-09
 

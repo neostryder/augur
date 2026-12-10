@@ -486,7 +486,7 @@ pnpm --filter @augur/ui build
 pnpm --filter @augur/relay run deploy
 ```
 
-The desktop and web apps use the built-in relay address until you enter your own relay address and phone app address in settings. That address is `HOSTED` in `packages/core/src/sync.ts`. For the service to serve the web app itself, build the web app before `pnpm build:service`, which copies it into the service's `web` folder.
+Enter your relay address and your phone app address in settings. Augur has no built-in address. A relay of your own starts from `apps/relay/wrangler.example.toml`. For the service to serve the web app itself, build the web app before `pnpm build:service`, which copies it into the service's `web` folder.
 
 ### Keys from Bitwarden Secrets Manager
 
@@ -505,7 +505,7 @@ A key saved in settings takes priority over the same key in the project.
 
 ## Privacy
 
-Augur has no accounts, and the only server it uses is the optional relay behind the phone app. The web app the service can serve talks only to your own computer. The desktop app talks to each provider directly and keeps its settings and usage history on your computer. If you run the dispatch service, it also keeps a job history in a SQLite file in your profile: each job's route, model, state, timing, usage, folder and the length of its prompt and answer, and the prompt itself only if you turn that on. Job folders are deleted after 30 days by default, and the records stay until you delete the service's data folder. The relay the phone app uses passes each request, including the API key in it, to a fixed list of usage and status endpoints. Its code stores and logs none of it, though Cloudflare, which runs it, keeps its own request logs. Sync data on the relay is encrypted on your computer with a key only your paired phone has, so the relay holds ciphertext it cannot read, and it expires after 14 days. See SECURITY.md for what is stored where and how to report a problem.
+Augur has no accounts, and the only server it uses is the optional relay behind the phone app. The web app the service can serve talks only to your own computer. The desktop app talks to each provider directly and keeps its settings and usage history on your computer. If you run the dispatch service, it also keeps a job history in a SQLite file in your profile: each job's route, model, state, timing, usage, folder and the length of its prompt and answer, and the prompt itself only if you turn that on. Job folders are deleted after 30 days by default, and the records stay until you delete the service's data folder. The relay the phone app uses passes each request, including the API key in it, to a fixed list of usage and status endpoints. Its code stores and logs none of it, and when the relay is a Cloudflare Worker, Cloudflare keeps its own request logs. Sync data on the relay is encrypted on your computer with a key only your paired phone has, so the relay holds ciphertext it cannot read, and it expires after 14 days. See SECURITY.md for what is stored where and how to report a problem.
 
 ## License
 

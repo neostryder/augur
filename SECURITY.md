@@ -13,9 +13,9 @@ Please report security problems privately through GitHub's [private vulnerabilit
 - **Phone sync** is encrypted on your computer with a key that only your paired phone holds. Unless you turn off Send API keys to the phone, it also carries the API keys for providers the phone can read itself, so the phone can refresh them. The relay stores that ciphertext for up to 14 days and cannot read it. The phone's refresh button also leaves the time of the tap on the relay for an hour, so the desktop knows to read your providers again. Nothing else goes with it.
 - **Sync updates** are tied to their pairing, so the relay cannot move one pairing's data to another, and the phone ignores an update older than the last one it applied. A desktop whose clock moves backwards therefore sends updates the phone ignores until the clock passes the time of the last one. A pairing link opened in the phone's browser names its relay and asks before it is used, a scanned code asks before it replaces a working pairing, and only a relay on https or on your home network is accepted. Unpairing deletes the sync keys and the desktop's push notification key, so a push subscription the phone still holds stops working.
 
-## The hosted relay
+## The relay
 
-The hosted relay forwards requests from the web app to a fixed list of usage and status endpoints. Its code stores and logs none of them. When the relay is a Cloudflare Worker, Cloudflare keeps its own request logs. It passes your API key through to the provider in the request you make, the same as a direct call. The desktop and web apps use the built-in relay address until you enter your own in settings. To use a relay of your own, deploy a copy from `apps/relay` and enter its address there.
+The relay forwards requests from the web app to a fixed list of usage and status endpoints. Its code stores and logs none of them. When the relay is a Cloudflare Worker, Cloudflare keeps its own request logs. It passes your API key through to the provider in the request you make, the same as a direct call. You enter your relay address and your phone app address in settings. Augur has no built-in address. To run a relay, deploy a copy from `apps/relay` using `apps/relay/wrangler.example.toml` and enter its address in settings.
 
 ## The dispatch service
 
