@@ -11,6 +11,10 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 - [Visible] [Docs] The phone app docs say that you enter the relay address and the phone app address in settings. The relay and phone app fields say the same, and their placeholders are example addresses.
 - [Visible] [Alerts] Job alert settings call the alternate webhook format Event payload. Existing selections, webhook URLs, and key references still load and send the same JSON. Saving the format writes the value `event`.
 
+### Fixed
+
+- [Internal] [Security] The phone relay checks request fields and enforces byte limits while reading requests and responses.
+
 ### Removed
 
 - [Visible] [Sync] **The built-in relay address is removed.** An install that relied on it has no relay until a relay address and a phone app address are entered in settings.

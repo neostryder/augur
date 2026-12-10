@@ -15,7 +15,7 @@ Please report security problems privately through GitHub's [private vulnerabilit
 
 ## The relay
 
-The relay forwards requests from the web app to a fixed list of usage and status endpoints. Its code stores and logs none of them. When the relay is a Cloudflare Worker, Cloudflare keeps its own request logs. It passes your API key through to the provider in the request you make, the same as a direct call. You enter your relay address and your phone app address in settings. Augur has no built-in address. To run a relay, deploy a copy from `apps/relay` using `apps/relay/wrangler.example.toml` and enter its address in settings.
+The relay forwards requests from the web app to a fixed list of HTTPS usage and status endpoints on their default port. It does not follow redirects. It caps forwarded requests at 64 KiB, upstream responses at 2 MiB, and sync uploads at 512 KiB. Its code stores and logs none of them. When the relay is a Cloudflare Worker, Cloudflare keeps its own request logs. It passes your API key through to the provider in the request you make, the same as a direct call. You enter your relay address and your phone app address in settings. Augur has no built-in address. To run a relay, deploy a copy from `apps/relay` using `apps/relay/wrangler.example.toml` and enter its address in settings.
 
 ## The dispatch service
 
