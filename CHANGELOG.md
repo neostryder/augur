@@ -6,6 +6,7 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ### Changed
 
+- [Visible] [Docs] Augur is distributed under the Apache License, Version 2.0.
 - [Visible] [Platform] Laya sync reads the host list from `LAYA_SYNC_HOST` and the remote folder from `LAYA_SYNC_HOME`. `deploy.py` accepts `--remote`.
 - [Visible] [Docs] The phone app docs say that you enter the relay address and the phone app address in settings. The relay and phone app fields say the same, and their placeholders are example addresses.
 - [Visible] [Alerts] Job alert settings describe the Augur job alert and event payload formats. The job ledger guide explains how to configure a plain HTTPS webhook.

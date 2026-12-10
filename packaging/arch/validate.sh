@@ -1,7 +1,7 @@
 #!/bin/bash
 # Builds one of the PKGBUILDs in a clean Arch container and checks the package: namcap on the recipe and on the result, a test install, and a
-# run of the installed command. It expects the repository at /r and a non-root user named builder (the rpgm-validate/arch image has both).
-#   docker run --rm -v <repo>:/r:ro -v <folder of release files>:/src:ro rpgm-validate/arch:latest bash /r/packaging/arch/validate.sh <augur-terminal|augur-bin>
+# run of the installed command. It expects the repository at /r and a non-root user named builder (the augur-arch image has both).
+#   docker run --rm -v <repo>:/r:ro -v <folder of release files>:/src:ro augur-arch:latest bash /r/packaging/arch/validate.sh <augur-terminal|augur-bin>
 # Anything in /src is copied next to the PKGBUILD as a source, and its checksum is written into the copy, so a build can run before the release
 # exists. With no /src, makepkg downloads the sources from the release. A folder mounted at /out gets the finished recipe, checksums included, as
 # PKGBUILD-<name>, which is what the release carries so an Arch user needs no checkout.

@@ -2,7 +2,7 @@
   "name": "augur-workspace",
   "private": true,
   "description": "Local service and apps that track AI plan usage and route model jobs under your rules.",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/neostryder/augur.git"

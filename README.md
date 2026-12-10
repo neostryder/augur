@@ -6,18 +6,10 @@ One local service, `augurd`, holds those readings and the rules you set for mode
 
 Settings, the job ledger, the MCP server, and the service-served web app are documented in [docs/configuring.md](docs/configuring.md), [docs/job-ledger.md](docs/job-ledger.md), [docs/mcp.md](docs/mcp.md), and [docs/web.md](docs/web.md). Adding a provider or an adapter is covered in [docs/adapting.md](docs/adapting.md), and [CONTRIBUTING.md](CONTRIBUTING.md) has the build.
 
-<table align="center">
-  <tr>
-    <td align="center" valign="top" width="50%">
-      <img src="docs/images/dashboard.jpg" alt="The Augur panel with Claude, Codex, Grok, MiniMax, OpenRouter, fal and Jev cards" width="300"><br>
-      <sub>The panel shows your most-used limit at the top and a card for each provider below it.</sub>
-    </td>
-    <td align="center" valign="top" width="50%">
-      <img src="docs/images/settings.jpg" alt="Augur settings: providers, appearance, alerts, custom providers, phone sync and updates" width="300"><br>
-      <sub>In settings you choose what each card shows, how often it refreshes, and when Augur warns you.</sub>
-    </td>
-  </tr>
-</table>
+<p align="center">
+  <img src="docs/images/dashboard.jpg" alt="The Augur panel with Claude, Codex, Grok, MiniMax, OpenRouter, fal, and Jev cards" width="300"><br>
+  <sub>The panel shows your most-used limit at the top and a card for each provider below it.</sub>
+</p>
 
 The service also keeps a [job ledger](docs/job-ledger.md) of caller sessions, job summaries, remote node events, and alert events, and it answers history queries over those records. The desktop app, the service-served PWA, and the terminal each have a Jobs page that switches between session and global views, filters jobs, shows metadata details, and reports node health. In the window app and PWA, jobs start with a short name and appear under Needs attention, Running, or Closed. Wide windows use aligned rows and a side inspector. The tray and phones stack the rows and open the inspector at full width. You can set a name with `augur run --name`. Job alerts go to the desktop and a local JSONL outbox. An optional [HTTPS webhook](docs/job-ledger.md#webhook-setup) sends Augur job alert JSON to any receiver that accepts it.
 
@@ -509,4 +501,4 @@ Augur has no accounts, and the only server it uses is the optional relay behind 
 
 ## License
 
-MIT
+Augur is licensed under the [Apache License, Version 2.0](LICENSE).

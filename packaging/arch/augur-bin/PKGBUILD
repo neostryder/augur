@@ -1,4 +1,3 @@
-# Maintainer: neostryder <61663569+neostryder@users.noreply.github.com>
 
 pkgname=augur-bin
 pkgver=1.24.0
@@ -6,7 +5,7 @@ pkgrel=1
 pkgdesc="Tray app and background service for AI plan usage, alerts, model rules and jobs (the release's .deb, repackaged)"
 arch=('x86_64')
 url='https://github.com/neostryder/augur'
-license=('MIT')
+license=('Apache-2.0')
 depends=('gtk3' 'webkit2gtk-4.1' 'libayatana-appindicator' 'openssl')
 optdepends=('libnotify: desktop notices for alerts through notify-send'
             'systemd: containment of jobs in user scopes, and the service starting at login')
