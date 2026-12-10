@@ -226,7 +226,7 @@ The owner-only calls `ledger_settings`, `ledger_settings_set`, and `ledger_deliv
 
 ## Webhook setup
 
-In Settings under Alerts, enter an HTTPS URL for a receiver that accepts a JSON `POST` and select **Augur job alert** under **Webhook payload format**. The default body follows the public alert JSON contract below and includes the job ID, state, and timing. Leave **Webhook key reference** blank for a receiver that accepts requests without authentication. If the receiver requires a bearer token, store it under a `ledger-alerts.name` reference and enter that reference. The desktop and local JSONL outbox receive alerts independently of the webhook.
+In Settings under Job alerts, enter an HTTPS URL for a receiver that accepts a JSON `POST` and select **Augur job alert** under **Webhook payload format**. The default body follows the public alert JSON contract below and includes the job ID, state, and timing. Leave **Webhook key reference** blank for a receiver that accepts requests without authentication. If the receiver requires a bearer token, run `augur key set ledger-alerts.webhook` and enter the token at the hidden prompt. Then enter `ledger-alerts.webhook` in **Webhook key reference**. The desktop and local JSONL outbox receive alerts independently of the webhook.
 
 ## Public alert JSON contract, version 1
 

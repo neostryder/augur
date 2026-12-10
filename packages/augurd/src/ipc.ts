@@ -375,7 +375,8 @@ export class IpcServer {
 
   /** The role a token holds, or null. Both tokens are always compared, so the time taken does not say which one was close. */
   private roleOf(given: unknown): Role | null {
-    const a = Buffer.from(String(given ?? '')), same = (t: string | null): boolean => { const b = Buffer.from(t ?? ''); return t !== null && a.length === b.length && timingSafeEqual(a, b); };
+    if (typeof given !== 'string' || !given) return null;
+    const a = Buffer.from(given), same = (t: string | null): boolean => { const b = Buffer.from(t ?? ''); return t !== null && a.length === b.length && timingSafeEqual(a, b); };
     const owner = same(this.token), agent = same(this.agentToken);
     return owner ? 'owner' : agent ? 'agent' : null;
   }
@@ -462,7 +463,7 @@ export class IpcServer {
         });
       });
       server.once('error', e => { if (oldMask !== null) process.umask(oldMask); reject(e); });
-      // A socket file is created with no access for anyone but its owner. A Windows pipe is owner-only by default, and the token is checked on every request besides.
+      // A socket file is created with no access for anyone but its owner. Every request needs a token, including on Windows.
       if (process.platform !== 'win32') { try { mkdirSync(dirname(pipe), { recursive: true, mode: 0o700 }); } catch { /* the folder exists */ } }
       server.listen(pipe, () => {
         if (oldMask !== null) { process.umask(oldMask); try { chmodSync(pipe, 0o600); } catch { /* gone already */ } }

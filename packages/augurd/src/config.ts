@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { isIP } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import type { LearnSettings } from './decisions.js';
-import { ledgerWebhookFormat, type LedgerAlertSettings } from '@augur/dispatch-protocol';
+import { ledgerWebhookFormat, type LedgerAlertSettings, type LedgerWebhookFormat } from '@augur/dispatch-protocol';
 
 export interface DecisionSettings {
   /** Who answers the typed questions behind `augur pick --task`: Laya servers, Jev with the person's own key, or nobody. */
@@ -49,7 +49,7 @@ export interface WebSettings {
 }
 
 export interface ServiceConfig {
-  ledgerAlerts: LedgerAlertSettings;
+  ledgerAlerts: Omit<LedgerAlertSettings, 'webhookFormat'> & { webhookFormat: LedgerWebhookFormat };
   ledgerNodes?: Array<{ node: string; url: string; keyName?: string }>;
   /** Days a finished job's folder (logs and results) is kept. Job records stay. */
   retentionDays: number;

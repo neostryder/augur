@@ -1,7 +1,7 @@
 import { appendFile, open, readFile, rename, unlink } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
-import type { LedgerAlert, LedgerAlertSettings, LedgerDeliveryState } from '@augur/dispatch-protocol';
+import type { LedgerAlert, LedgerDeliveryState, LedgerWebhookFormat } from '@augur/dispatch-protocol';
 import type { AlertSink } from './job-ledger.js';
 import type { ViewHub } from './views.js';
 
@@ -115,7 +115,7 @@ export class DesktopAlertSink implements AlertSink {
 }
 
 export class WebhookAlertSink implements AlertSink {
-  constructor(private url: () => string, private keyName: () => string, private secret: (name: string) => Promise<string | null>, private format: () => LedgerAlertSettings['webhookFormat'] = () => 'augur', private fetcher: typeof fetch = fetch) {}
+  constructor(private url: () => string, private keyName: () => string, private secret: (name: string) => Promise<string | null>, private format: () => LedgerWebhookFormat = () => 'augur', private fetcher: typeof fetch = fetch) {}
   async emit(event: LedgerAlert): Promise<void> {
     const keyName = this.keyName(), key = keyName ? await this.secret(keyName) : null;
     if (keyName && !key) throw new Error('The webhook credential is unavailable.');

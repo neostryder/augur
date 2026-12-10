@@ -67,7 +67,7 @@ describe('the control endpoint', () => {
     await call('ledger_settings_set', { key: 'ledgerAlerts.webhookFormat', value: 'cresset' }, o);
     expect(svc.config.ledgerAlerts.webhookFormat).toBe('event');
     expect(svc.config.ledgerAlerts.failed).toBe(false); expect(svc.config.stallMinutes).toBe(5);
-    expect(await call('ledger_settings', undefined, o)).toMatchObject({ failed: false, stallMinutes: 5, webhookFormat: 'event' });
+    expect(await call('ledger_settings', undefined, o)).toMatchObject({ failed: false, stallMinutes: 5, webhookFormat: 'cresset' });
     expect(await call('ledger_delivery', undefined, o)).toEqual(expect.arrayContaining([expect.objectContaining({ sink: 'outbox' })]));
     await expect(call('ledger_settings_set', { key: 'requirePick', value: 'false' }, o)).rejects.toThrow('invalid');
     for (const method of ['ledger_settings', 'ledger_settings_set', 'ledger_delivery'] as const) await expect(call(method, undefined as never, { ...o, role: 'agent' })).rejects.toThrow("owner's");
@@ -131,6 +131,8 @@ describe('the control endpoint', () => {
     const { o, e } = await boot();
     expect(await call('ping', undefined, o)).toMatchObject({ pid: process.pid, version: 1, apiVersion: AUGUR_API_VERSION });
     await expect(call('ping', undefined, { ...o, token: 'x'.repeat(64) })).rejects.toMatchObject({ code: 'unauthorized' });
+    await expect(call('ping', undefined, { ...o, token: 123 as never })).rejects.toMatchObject({ code: 'unauthorized' });
+    expect(await call('ping', undefined, o)).toMatchObject({ pid: process.pid });
     expect(readToken(e.dir)).toHaveLength(64);
     await expect(call('ping', undefined, { ...o, dir: join(e.root, 'nowhere') })).rejects.toBeInstanceOf(ServiceError);
   });

@@ -181,7 +181,10 @@ export async function startService(opts: ServiceOptions = {}) {
       if (at.fingerprint) log(`The chat certificate fingerprint (SHA-256) is ${at.fingerprint}.`);
     } catch (e) { log(`Chat did not start: ${(e as Error).message}`); chatWeb = null; }
   }
-  server.ledgerSettings = () => ({ ...config.ledgerAlerts, stallMinutes: config.stallMinutes });
+  // Installed clients still use the original IPC value until their service and app are upgraded together.
+  server.ledgerSettings = () => ({
+    ...config.ledgerAlerts, webhookFormat: config.ledgerAlerts.webhookFormat === 'event' ? 'cresset' : 'augur', stallMinutes: config.stallMinutes,
+  });
   server.setLedgerSetting = (key, value) => {
     if (key !== 'stallMinutes' && (!key.startsWith('ledgerAlerts.') || !Object.hasOwn(config.ledgerAlerts, key.slice(13)))) throw new Error('The job alert setting is invalid.');
     const result = setConfigValue(dir, key, value);

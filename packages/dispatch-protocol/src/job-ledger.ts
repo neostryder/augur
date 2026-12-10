@@ -191,7 +191,7 @@ export interface LedgerAlertSettings {
   usualMultiple: number;
   minSamples: number;
   webhookUrl: string;
-  webhookFormat: 'augur' | 'event';
+  webhookFormat: 'augur' | 'cresset';
   webhookKeyName: string;
 }
 
@@ -201,7 +201,9 @@ export const LEDGER_WEBHOOK_FORMAT = {
   options: [['augur', 'Augur job alert'], ['event', 'Event payload']],
 } as const;
 
-export function ledgerWebhookFormat(value: unknown): LedgerAlertSettings['webhookFormat'] | null {
+export type LedgerWebhookFormat = 'augur' | 'event';
+
+export function ledgerWebhookFormat(value: unknown): LedgerWebhookFormat | null {
   if (value === 'event' || value === 'cresset') return 'event';
   return value === 'augur' ? value : null;
 }
