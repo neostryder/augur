@@ -15,7 +15,7 @@ describe('the ledger Jobs page', () => {
 
   it('renders the default session scope, filters, zero counts, and node health', () => {
     const m = model([job({ state: 'stalled' })]); m.ledger.counts.stalled = 1;
-    m.ledger.nodes = [{ node: 'eru', cursor: '1', lastSeenAt: 1000, unreachableSince: 2000, gap: { at: 3000, from: '0', to: '1', retentionDays: 7 } }];
+    m.ledger.nodes = [{ node: 'delta', cursor: '1', lastSeenAt: 1000, unreachableSince: 2000, gap: { at: 3000, from: '0', to: '1', retentionDays: 7 } }];
     const html = renderJobs(m);
     expect(html).toContain('aria-pressed="true" data-action="jobs-scope" data-value="session"');
     for (const filter of ['state', 'kind', 'node', 'origin', 'route', 'session', 'from', 'to', 'text']) expect(html).toContain('data-ledger-filter="' + filter + '"');

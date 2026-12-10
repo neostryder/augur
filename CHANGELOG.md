@@ -4,6 +4,11 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ## [Unreleased]
 
+### Changed
+
+- [Visible] [Platform] Laya's second-machine settings are named for their role. `LAYA_SYNC_HOST` and `LAYA_SYNC_HOME` replace `LAYA_BILBO` and `LAYA_BILBO_HOME`, and `python deploy.py --sync` replaces `--bilbo`. The old names still work, and the new variable wins when both are set.
+- [Internal] [Docs] Test fixtures and examples use neutral machine names, so nothing in the repository names a particular person's computers.
+
 ## [1.24.0] - 2026-12-09
 
 ### Added
@@ -429,7 +434,7 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 - [Visible] [Providers] **The opencode-sbx adapter takes an `effort` route option.** Set it in routes.json, for example `options: { effort: "high" }`, and OpenCode receives it as its reasoning variant. OpenCode's variants stop at `high`, so `xhigh` is sent as `high`. The option is for routes that run OpenCode inside a Docker Sandbox, such as DeepSeek, and a route without it runs as before.
 - [Visible] [Providers] **Augur can watch a Cogitator gateway.** Cogitator serves models from your own machines, and Augur now reads it every 30 seconds to see which machines are up and which one is handling each role, along with the models each machine has loaded. It needs the gateway's address, which is `http://127.0.0.1:8470` unless you change it, and a Cogitator key with the manage scope saved as the Manage key. If the gateway goes quiet, Augur keeps showing the last reading and marks it stale, and a missing or wrong key gets a message that says what is wrong with it.
-- [Visible] [UI] **A Cogitator card sits on the dashboard and the phone.** The card says how many of your machines are up and gives each role a chip, so `summarize Bilbo, degraded` means a backup machine is covering for one that cannot, `embed cold` means the model is installed but not loaded, and `transcribe down` means nothing can do the work right now. On the phone the card keeps it short and lists only the machines and any degraded roles.
+- [Visible] [UI] **A Cogitator card sits on the dashboard and the phone.** The card says how many of your machines are up and gives each role a chip, so `summarize Charlie, degraded` means a backup machine is covering for one that cannot, `embed cold` means the model is installed but not loaded, and `transcribe down` means nothing can do the work right now. On the phone the card keeps it short and lists only the machines and any degraded roles.
 - [Visible] [UI] **The Local page shows what each machine is doing.** Open on the Cogitator card leads there in the window app, where each machine has a memory bar and a line such as "40 of 64 GB free, 2 models loaded", and picking a machine lists its models, loaded ones first. Further down are the roles with the machine serving each one, then the recent jobs your gateway ran. The terminal app has the same page on a Local tab after Balance.
 - [Visible] [Providers] **API routes can talk to a local gateway.** On an `openai-api` or `anthropic-api` route, set `requestClass` to `cogitator` and background jobs go out at low priority, while a job you start at the terminal or mark urgent goes at normal priority. The routes also take `headersJson` for extra request headers, `maxInput` to cap how much text a route accepts, and `maxImageMb` and `maxAudioMb` to cap file sizes, and an `openai-api` route has a `mode` option for embeddings or transcription.
 - [Visible] [Providers] [Security] **An API route can use plain http inside your home network.** A `baseUrl` that starts with `http://` is accepted for this computer or another machine on your home network, and any other address still has to use https.
@@ -437,7 +442,7 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 - [Visible] [Providers] **Augur has new activities for work local models handle well.** You can now pick and run `embed`, `transcribe` and `translate` jobs. An embeddings route saves its vectors to `vectors.json` in the job folder, and a transcription route gives back the text of the audio you sent.
 - [Visible] [Providers] **You can mark a job as urgent.** Add `--urgent` to `augur run` or `urgent` to `augur_run`, and a route pointed at Cogitator asks for normal priority in place of the low priority background work gets.
 - [Visible] [Providers] **Picks follow what your local machines can do right now.** A model listed under the cogitator provider is skipped while its machine is down, while no machine can serve its role, or while the gateway cannot be reached. A model that is installed but not loaded counts for 0.7 of its usual score, one on a machine short of memory counts for 0.8, and a model with both problems gets both cuts. Hosted models pick as before, and the reason under each pick says when one of these applied.
-- [Visible] [UI] **A job shows which machine ran it.** When a gateway serves a job, the Jobs page, the terminal app's job view, and `augur jobs` show where it ran, for example "Served by: bilbo, link 2, a fallback".
+- [Visible] [UI] **A job shows which machine ran it.** When a gateway serves a job, the Jobs page, the terminal app's job view, and `augur jobs` show where it ran, for example "Served by: charlie, link 2, a fallback".
 - [Internal] [Providers] **Existing rules still pick the same way.** The new activities only add entries, and golden fixtures check that every existing `policy.json` picks as it did on 1.9.0.
 
 ### Changed

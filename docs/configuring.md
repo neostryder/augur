@@ -99,7 +99,7 @@ Failure alerts page once per reason on each node and route until a job on that r
 - `rows`: in a `syncHosts` object, whether the host receives row files. Defaults to true.
 - `server`: in a `syncHosts` object, optional. It names an existing `servers` entry for this host.
 
-When both `syncHost` and `syncHosts` are set, `syncHost` is included once, with rows. A host string that appears more than once is kept once. The `LAYA_BILBO` environment variable replaces the whole list with that single host, with rows.
+When both `syncHost` and `syncHosts` are set, `syncHost` is included once, with rows. A host string that appears more than once is kept once. The `LAYA_SYNC_HOST` environment variable (or the older name `LAYA_BILBO`) replaces the whole list with that single host, with rows.
 
 Each sync host joins the pool as the `servers` entry it matches. Laya tries these matches in order:
 

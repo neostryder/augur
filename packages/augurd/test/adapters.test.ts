@@ -698,7 +698,7 @@ describe('an API connector', () => {
       const r = e.sup.submit({ ...textReq('chat'), cwd: e.root });
       return 'rejected' in r ? r.rejected.reason : '';
     };
-    expect(refused('http://eru:8470/v1')).not.toContain('https://');
+    expect(refused('http://delta:8470/v1')).not.toContain('https://');
     expect(refused('http://192.168.1.20:8470/v1')).not.toContain('https://');
     expect(refused('http://cogitator.example.com/v1')).toContain('https://');
   });
@@ -743,11 +743,11 @@ describe('an API connector', () => {
   });
 
   it('records which machine and chain link the gateway says served the job', async () => {
-    const m = await mock(() => ({ json: { choices: [{ message: { content: 'ok' } }] }, headers: { 'x-cogitator-host': 'bilbo', 'x-cogitator-model': 'apple', 'x-cogitator-chain-position': '1', 'x-cogitator-degraded': 'true' } }));
+    const m = await mock(() => ({ json: { choices: [{ message: { content: 'ok' } }] }, headers: { 'x-cogitator-host': 'charlie', 'x-cogitator-model': 'apple', 'x-cogitator-chain-position': '1', 'x-cogitator-degraded': 'true' } }));
     const e = setup({ adapters: ['openai-api'] }, { ...process.env, AUGUR_TEST_API_KEY: 'k' });
     e.writeRoutes({ chat: { model: 'test/text', adapter: 'openai-api', options: { baseUrl: m.url, model: 'x', apiKeyEnv: 'AUGUR_TEST_API_KEY' } } });
     const id = submitOk(e.sup, { ...textReq('chat'), cwd: e.root });
-    expect(await terminal(e.sup, e.store, id)).toMatchObject({ state: 'completed', served: { host: 'bilbo', model: 'apple', chainPosition: 1, degraded: true } });
+    expect(await terminal(e.sup, e.store, id)).toMatchObject({ state: 'completed', served: { host: 'charlie', model: 'apple', chainPosition: 1, degraded: true } });
     const plain = await mock(() => ({ json: { choices: [{ message: { content: 'ok' } }] } }));
     e.writeRoutes({ chat: { model: 'test/text', adapter: 'openai-api', options: { baseUrl: plain.url, model: 'x', apiKeyEnv: 'AUGUR_TEST_API_KEY' } } });
     const other = submitOk(e.sup, { ...textReq('chat'), cwd: e.root });
@@ -803,13 +803,13 @@ describe('an API connector', () => {
       const m = await mock(() => ({ json: { text: 'hello there' } }));
       const e = env(); route(e, m.url, { mode: 'transcribe' });
       writeFileSync(join(e.root, 'clip.wav'), 'RIFF....WAVE');
-      const id = submitOk(e.sup, { ...textReq('chat', 'names: Eru'), activity: 'transcribe', cwd: e.root, attach: ['clip.wav'] });
+      const id = submitOk(e.sup, { ...textReq('chat', 'names: Delta'), activity: 'transcribe', cwd: e.root, attach: ['clip.wav'] });
       expect((await terminal(e.sup, e.store, id)).state).toBe('completed');
       expect(e.sup.result(id)?.answer).toBe('hello there');
       expect(m.seen[0]!.url).toBe('/audio/transcriptions');
       expect(m.seen[0]!.headers['content-type']).toMatch(/^multipart\/form-data/);
       expect(m.seen[0]!.raw).toContain('filename="clip.wav"');
-      expect(m.seen[0]!.raw).toContain('names: Eru');
+      expect(m.seen[0]!.raw).toContain('names: Delta');
     });
 
     it('sends the prompt, text files and images to the moderations endpoint and returns the flags with the raw scores', async () => {
