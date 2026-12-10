@@ -230,11 +230,14 @@ describe('job alert settings', () => {
       writeFileSync(join(dir, 'config.json'), JSON.stringify({ ledgerAlerts: { webhookFormat } }));
       expect(loadConfig(dir).ledgerAlerts.webhookFormat).toBe('augur');
     }
-    for (const value of ['unknown', '', 'EVENT']) expect(setConfigValue(dir, 'ledgerAlerts.webhookFormat', value).ok).toBe(false);
-    for (const value of ['cresset', 'augur']) {
-      expect(setConfigValue(dir, 'ledgerAlerts.webhookFormat', value)).toMatchObject({ ok: true, value });
-      expect(loadConfig(dir).ledgerAlerts.webhookFormat).toBe(value);
-      expect(configLines(dir).find(line => line.key === 'ledgerAlerts.webhookFormat')).toMatchObject({ value, default: 'augur', kind: 'choice', choices: ['augur', 'cresset'] });
+    for (const value of ['unknown', '', 'EVENT']) expect(setConfigValue(dir, 'ledgerAlerts.webhookFormat', value)).toEqual({ ok: false, error: 'ledgerAlerts.webhookFormat is one of augur, event.' });
+    for (const [input, value, stored] of [['cresset', 'event', 'cresset'], ['event', 'event', 'cresset'], ['augur', 'augur', 'augur']] as const) {
+      expect(setConfigValue(dir, 'ledgerAlerts.webhookFormat', input)).toMatchObject({ ok: true, value });
+      expect(loadConfig(dir).ledgerAlerts.webhookFormat).toBe(stored);
+      expect(JSON.parse(readFileSync(join(dir, 'config.json'), 'utf8'))).toMatchObject({ ledgerAlerts: { webhookFormat: stored } });
+      const line = configLines(dir).find(line => line.key === 'ledgerAlerts.webhookFormat');
+      expect(line).toMatchObject({ value, default: 'augur', kind: 'choice', choices: ['augur', 'event'] });
+      expect(JSON.stringify(line)).not.toMatch(/cresset/i);
     }
   });
 

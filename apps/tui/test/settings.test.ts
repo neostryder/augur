@@ -31,9 +31,12 @@ describe('settings page', () => {
     t.page.form.focus = 'job-alert-failed'; await t.app.key(ch(' '));
     expect(calls).toEqual([{ key: 'ledgerAlerts.failed', value: 'false' }]);
     expect(values.failed).toBe(false);
+    expect(t.draw(100, 200)).toContain('Augur job alert');
     t.page.form.focus = 'job-alert-webhookFormat'; await t.app.key(k('right'));
     expect(calls[1]).toEqual({ key: 'ledgerAlerts.webhookFormat', value: 'cresset' });
     expect(t.page.rows(t.app.ctx()!).find(row => 'id' in row && row.id === 'job-alert-webhookFormat')).toMatchObject({ value: 'cresset' });
+    const text = t.draw(100, 200);
+    expect(text).toContain('< Event payload >'); expect(text).not.toMatch(/cresset/i);
     expect(t.page.rows(t.app.ctx()!).find(row => 'id' in row && row.id === 'job-alert-failed')).toMatchObject({ on: false });
   });
   it('leaves phone pairing off until both addresses are entered', () => {

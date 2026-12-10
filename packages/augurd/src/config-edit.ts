@@ -2,6 +2,7 @@
 // loader would silently replace with its default is refused here instead, so a typo never looks like it worked.
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { LEDGER_WEBHOOK_FORMAT } from '@augur/dispatch-protocol';
 import { ALL_ADAPTERS } from './adapters/index.js';
 import { DEFAULT_CONFIG, loadConfig, plainHost, gatewayAddress, accessTeam, webhookAddress } from './config.js';
 import type { ServiceConfig } from './config.js';
@@ -69,7 +70,7 @@ export const CONFIG_KEYS: readonly ConfigKey[] = [
   { key: 'ledgerAlerts.usualMultiple', label: 'Usual time multiple', help: 'The route median is multiplied by this number, with a one-minute floor.', kind: 'number', min: 1, max: 1000 },
   { key: 'ledgerAlerts.minSamples', label: 'Duration samples', help: 'Minimum completed jobs on the same node, kind, and route before duration alerts start.', kind: 'number', min: 1, max: 10000 },
   { key: 'ledgerAlerts.webhookUrl', label: 'Alert webhook URL', help: 'Optional HTTPS endpoint. Credentials, query strings, and fragments are refused.', kind: 'text', check: value => webhookAddress(value) ? null : 'The webhook needs an HTTPS URL without credentials, a query, or a fragment.' },
-  { key: 'ledgerAlerts.webhookFormat', label: 'Webhook payload format', help: 'augur sends the public job alert contract by default. cresset sends the event payload to an intake URL ending in /v1/events.', kind: 'choice', choices: ['augur', 'cresset'] },
+  { key: 'ledgerAlerts.webhookFormat', label: LEDGER_WEBHOOK_FORMAT.label, help: LEDGER_WEBHOOK_FORMAT.help, kind: 'choice', choices: ['augur', 'event'] },
   { key: 'ledgerAlerts.webhookKeyName', label: 'Webhook key reference', help: 'Optional ledger-alerts.name secret-store reference used as a Bearer credential.', kind: 'text', check: value => !value || /^ledger-alerts\.[A-Za-z0-9_]+$/.test(value) ? null : 'The webhook key reference must have the form ledger-alerts.name.' },
 ];
 
@@ -81,6 +82,7 @@ function readRaw(dir: string): Record<string, unknown> {
 }
 
 function valueOf(config: ServiceConfig, key: string): string {
+  if (key === 'ledgerAlerts.webhookFormat') return config.ledgerAlerts.webhookFormat === 'cresset' ? 'event' : 'augur';
   if (key.startsWith('ledgerAlerts.')) return String(config.ledgerAlerts[key.slice(13) as keyof ServiceConfig['ledgerAlerts']]);
   switch (key) {
     case 'aliasRefreshHours': return String(config.aliasRefreshHours);
@@ -134,6 +136,7 @@ export function parseValue(k: ConfigKey, text: string): { ok: true; stored: unkn
     return { ok: true, stored: t === 'true', shown: t };
   }
   if (k.kind === 'choice') {
+    if (k.key === 'ledgerAlerts.webhookFormat' && (t === 'event' || t === 'cresset')) return { ok: true, stored: 'cresset', shown: 'event' };
     if (!(k.choices ?? []).includes(t)) return { ok: false, error: `${k.key} is one of ${(k.choices ?? []).join(', ')}.` };
     return { ok: true, stored: t, shown: t };
   }

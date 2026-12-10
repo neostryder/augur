@@ -525,6 +525,17 @@ describe('the other commands', () => {
     expect(bad.err).toContain('whole number');
   });
 
+  it('shows generic webhook formats in config output and validation', async () => {
+    const { run } = await boot();
+    const key = 'ledgerAlerts.webhookFormat';
+    expect(await run(['config', 'set', key, 'event'])).toMatchObject({ code: 0, out: expect.stringContaining(`${key} is now event.`) });
+    for (const args of [['config'], ['config', '--json']]) {
+      const { out } = await run(args);
+      expect(out).toContain(key); expect(out).toContain('event'); expect(out).not.toMatch(/cresset/i);
+    }
+    expect(await run(['config', 'set', key, 'unknown'])).toMatchObject({ code: 1, err: `${key} is one of augur, event.\n` });
+  });
+
   it('leaves the service running while a job is running when stop is asked to wait for idle', async () => {
     const { run } = await boot();
     const start = await run(['run', 'fake', '--prompt', 'SLEEP 30', '--json']);

@@ -194,6 +194,13 @@ export interface LedgerAlertSettings {
   webhookFormat: 'augur' | 'cresset';
   webhookKeyName: string;
 }
+
+export const LEDGER_WEBHOOK_FORMAT = {
+  label: 'Webhook payload format',
+  help: 'The Augur job alert includes state and timing. The event payload includes severity and a description.',
+  options: [['augur', 'Augur job alert'], ['cresset', 'Event payload']],
+} as const;
+
 export interface LedgerDeliveryState {
   sink: string;
   pending: number;
