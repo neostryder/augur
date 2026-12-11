@@ -47,6 +47,8 @@ On Anthropic-style routes, a prompt may hold one `<!-- augur:cache-break -->` li
 | Keys, when the key store is the file | `secrets.json` in the app's settings folder | `augur key set`, or by hand. [Where keys are kept](#where-keys-are-kept) has the details |
 | Routes | `dispatch/routes.json` in `~/.augur` | The Routes page, `augur provider add`, the `augur_route_add` tool for a new route, or by hand |
 | Service settings | Listed by `augur config` | The Service page |
+| Gateway listener | `web.gatewayPort` and `web.gatewayHost` in the service's `config.json` | `augur config set` or the config file. See [Gateway](gateway.md). |
+| Gateway signing secret and keys | `gateway.identitySecret` in the key store, and gateway key hashes in `gateway.db` in the service data folder | The Gateway section of the Service page or terminal Settings, or `augur gateway` |
 | Standing instructions for jobs, the charter | The `charter` folder in `~/.augur`, or the folder `runner.charterDir` names | By hand. [Standing instructions for every job](#standing-instructions-for-every-job) has the layout |
 | Series offers, refresh times and embedding notices | `alias-inbox.jsonl`, `alias-refresh.json` and `alias-flags.json` in `~/.augur` | `augur alias`. [Model series and roles](#model-series-and-roles) has the details |
 | Prose requests and their drafts | `prose-queue.jsonl` in `~/.augur` | `augur prose` and the MCP prose tools. [Prose requests](#prose-requests) has the format |

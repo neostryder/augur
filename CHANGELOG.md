@@ -4,6 +4,10 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ## [Unreleased]
 
+### Added
+
+- [Visible] [Platform] [Security] The gateway serves OpenAI-compatible API requests on a separate listener and applies per-person route, data, and message limits. The CLI, window app, and terminal app can mint, rotate, and revoke gateway keys. See [Gateway](docs/gateway.md).
+
 ### Changed
 
 - [Visible] [Docs] Augur is distributed under the Apache License, Version 2.0.

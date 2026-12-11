@@ -6,7 +6,7 @@
   "exports": { ".": "./src/index.ts", "./client": "./src/client.ts" },
   "scripts": {
     "typecheck": "tsc --noEmit -p .",
-    "test": "vitest run",
+    "test": "node --import tsx --test test/gateway.node.ts && vitest run",
     "start": "tsx src/main.ts",
     "build:jobhost": "node native/build-jobhost.mjs"
   },

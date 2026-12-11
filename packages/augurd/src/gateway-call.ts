@@ -1,16 +1,50 @@
 import { once } from 'node:events';
 import { missingKeyMessage, redactKeys, resolveAccessHeaders, resolveApiKey } from './adapters/api-key.ts';
+import { splitReasoning } from './chat/reasoning.ts';
 import { anthropicReply, anthropicRequest, anthropicStream, object } from './gateway-anthropic.ts';
 
 const args = process.argv.slice(2);
 const opt = (name: string): string | undefined => { const i = args.indexOf(name); return i < 0 ? undefined : args[i + 1]; };
 const secrets: string[] = [];
 async function send(event: Record<string, unknown>): Promise<void> {
-  const line = JSON.stringify(event, (_, value: unknown) => typeof value === 'string' ? redactKeys(value, secrets) : value);
+  const line = JSON.stringify(event, function (this: unknown, field, value: unknown) {
+    return typeof value === 'string' && (this !== event || field === 'message') ? redactKeys(value, secrets) : value;
+  });
   if (!process.stdout.write(line + '\n')) await once(process.stdout, 'drain');
 }
 
 interface Input { body?: Record<string, unknown>; multipart?: { contentType: string; bytes: string } }
+
+function reasoningFields(stream: boolean): (reply: Record<string, unknown>) => void {
+  const states = new Map<unknown, { split: ReturnType<typeof splitReasoning>; target: Record<string, unknown> }>();
+  return reply => {
+    if (!Array.isArray(reply.choices)) return;
+    for (const [index, item] of reply.choices.entries()) {
+      const choice = object(item), target = object(stream ? choice.delta : choice.message), key = choice.index ?? index;
+      if (typeof target.reasoning === 'string' && typeof target.reasoning_content !== 'string') target.reasoning_content = target.reasoning;
+      let state = states.get(key);
+      if (typeof target.content === 'string') {
+        if (!state) {
+          const created = { target, split: splitReasoning((kind, text) => {
+            const field = kind === 'think' ? 'reasoning_content' : 'content';
+            created.target[field] = String(created.target[field] ?? '') + text;
+          }) };
+          states.set(key, created);
+          state = created;
+        }
+        const content = target.content;
+        target.content = '';
+        state.target = target;
+        state.split.push(content);
+      }
+      if (state && (!stream || choice.finish_reason)) {
+        state.target = target;
+        state.split.flush();
+        states.delete(key);
+      }
+    }
+  };
+}
 
 async function reply(): Promise<void> {
   const url = opt('--url'), model = opt('--model'), path = opt('--endpoint'), anthropic = opt('--shape') === 'anthropic';
@@ -52,6 +86,7 @@ async function reply(): Promise<void> {
     throw new Error(`HTTP ${response.status}: the provider refused the request.`);
   }
   const contentType = response.headers.get('content-type') ?? 'application/octet-stream';
+  const fillReasoning = reasoningFields(streaming);
   if (streaming) {
     if (!/^text\/event-stream\b/i.test(contentType) || !response.body) throw new Error('The provider did not return a completion stream.');
     const translate = anthropicStream();
@@ -62,7 +97,7 @@ async function reply(): Promise<void> {
       if (data.trim() === '[DONE]') { ended = true; return; }
       const event = object(JSON.parse(data));
       if (event.type === 'error' || event.error) throw new Error('HTTP 502: the provider reported a stream error.');
-      for (const completion of anthropic ? translate(event) : [event]) await send({ t: 'chunk', body: completion });
+      for (const completion of anthropic ? translate(event) : [event]) { fillReasoning(completion); await send({ t: 'chunk', body: completion }); }
       if (event.type === 'message_stop') ended = true;
     }
     for await (const part of response.body.pipeThrough(new TextDecoderStream())) {
@@ -78,8 +113,11 @@ async function reply(): Promise<void> {
   } else if (/^application\/(?:[\w.+-]+\+)?json\b/i.test(contentType)) {
     const payload = object(await response.json());
     if (payload.error) throw new Error('HTTP 502: the provider reported an error.');
-    await send({ t: 'json', body: anthropic ? anthropicReply(payload) : payload });
+    const reply = anthropic ? anthropicReply(payload) : payload;
+    if (path === '/chat/completions') fillReasoning(reply);
+    await send({ t: 'json', body: reply });
   } else {
+    if (path !== '/audio/speech' && path !== '/audio/transcriptions') throw new Error('The provider did not return a JSON reply.');
     await send({ t: 'binary', contentType });
     if (response.body) for await (const part of response.body) await send({ t: 'bytes', data: Buffer.from(part).toString('base64') });
   }

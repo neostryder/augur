@@ -444,6 +444,8 @@ The web app is off by default. Turn it on with `augur config set web.enabled tru
 
 Augur Chat runs at the same address under `/chat/`. It talks to any OpenAI-style or Anthropic-style API route you have set up, and each chat goes only to models your rules clear for its data level. Saved chats are stored unencrypted in the service's data folder. [docs/chat.md](docs/chat.md) explains how to use it, including how to put it on a phone's home screen.
 
+The [gateway](docs/gateway.md) gives OpenAI-compatible server clients access to hosted and Cogitator routes under each person's Augur rules. It listens on a separate port and starts disabled. Each request uses a tier-scoped bearer key and a signed person identity.
+
 ## Custom providers
 
 A custom provider is a short JSON definition in settings: the requests to make, how to send the key, and paths into each response for meters and balances. Paths look like `$.data.used`, can pick an array item by a field (`$.models[name=text].remaining`), and a value starting with `=` is arithmetic over paths:

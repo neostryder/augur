@@ -7,7 +7,7 @@ export function gatewayIdentity(token: string, secret: string, now = Date.now())
   if (!secret || !/^[\w-]+\.[\w-]+\.[\w-]{43}$/.test(token)) return null;
   const [head, body, signature] = token.split('.') as [string, string, string];
   const expected = createHmac('sha256', secret).update(`${head}.${body}`).digest('base64url');
-  if (!timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) return null;
+  if (signature.length !== expected.length || !timingSafeEqual(Buffer.from(signature), Buffer.from(expected))) return null;
   try {
     const { alg } = JSON.parse(Buffer.from(head, 'base64url').toString()) as { alg?: unknown };
     const { sub, email, name, role, iss, iat, exp, nbf } = JSON.parse(Buffer.from(body, 'base64url').toString()) as Record<string, unknown>;

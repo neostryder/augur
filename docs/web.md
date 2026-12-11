@@ -4,6 +4,8 @@ The Augur service can serve the app the desktop panel shows to a browser on any 
 
 The service also serves [Augur Chat](chat.md) at `/chat/`, a chat page for every chat model you have set up, and the owner opens it with the same web token. To give other people or devices the chat without the rest of the web app, use [The chat listener](#the-chat-listener).
 
+The [gateway](gateway.md) gives server clients a separate API listener with tier-scoped keys and signed person identities.
+
 ## How it differs from the phone relay
 
 The phone app works through a [relay you deploy](../README.md#deploying-the-phone-app-and-relay). You enter the relay address and the HTTPS phone app address in Settings. Your computer encrypts each update and sends it to the relay. The phone can fetch the last update while the computer is offline.
@@ -38,6 +40,8 @@ Each setting can be changed with `augur config set <setting> <value>` or on the 
 | `web.tlsAuto` | `auto` | When to serve https with a self-signed certificate the service makes and keeps: `auto` on a network address only, `on` on every address, `off` never. Ignored when `web.tlsCert` and `web.tlsKey` are both set. See [Self-signed https with web.tlsAuto](#self-signed-https-with-webtlsauto). |
 | `web.chatPort` | `0` | Port for [the chat listener](#the-chat-listener). `0` turns it off, and any other value must be between 1024 and 65535 and different from `web.port`. `augur config` marks it as lowering checks. |
 | `web.chatHost` | `0.0.0.0` | Address the chat listener binds to. `augur config` marks it as lowering checks. |
+| `web.gatewayPort` | `0` | Port for the gateway. Use `0` to turn it off or a port from 1024 through 65535 that differs from the web and chat ports. |
+| `web.gatewayHost` | `127.0.0.1` | Address the gateway listener binds to. It uses the same certificate settings as the web app. |
 | `web.accessTeam` | none | Cloudflare Access team domain, such as `team.cloudflareaccess.com`. Access sign-in on the chat listener needs this and `web.accessAud`; see [Signing in with Cloudflare Access](#signing-in-with-cloudflare-access). |
 | `web.accessAud` | none | Audience tag of the Access application for the chat hostname. Access sign-in needs this and `web.accessTeam`. |
 
