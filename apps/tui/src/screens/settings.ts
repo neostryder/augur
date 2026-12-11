@@ -1,7 +1,7 @@
 // The settings page lays out the window app's settings as a form and uses the same wording. Every change saves the whole config through the
 // service, so the window app, the phone and Claude Code pick it up at once. Signing in to a provider needs a web page and stays with the window
 // app, while custom provider definitions open in the person's own editor and a phone pairs from a code drawn in the terminal.
-import { ALERT_KINDS, HOSTED, allPlugins, type AppConfig, type Outlet, type ProviderPlugin } from '@augur/core';
+import { ALERT_KINDS, allPlugins, canPairPhone, type AppConfig, type Outlet, type ProviderPlugin } from '@augur/core';
 import { box, center, drawQr, inset, qrEncode, spans, wrap, type Key, type Rect, type Screen } from '@augur/terminal';
 import {
   ALERT_TEXT, CLAUDE_TEXT, COMPUTER_TEXT, CUSTOM_EXAMPLE, CUSTOM_TEXT, KIND_LABELS, PHONE_TEXT, PROVIDER_TEXT, REFRESH_CHOICES,
@@ -10,7 +10,7 @@ import {
 import { editText, editorCommand, type EditorDeps } from '../editor.js';
 import { Form, type Row } from '../form.js';
 import type { Ctx, Hint, Overlay, Page } from '../page.js';
-import type { LedgerAlertSettings } from '@augur/dispatch-protocol';
+import { LEDGER_WEBHOOK_FORMAT, ledgerWebhookFormat, type LedgerAlertSettings } from '@augur/dispatch-protocol';
 
 /** Sets the service to start at login or stops it, the same way `augur service enable` and `disable` do. */
 export interface LoginControl {
@@ -199,7 +199,7 @@ export class SettingsPage implements Page {
         catch (error) { ctx.flash((error as Error).message, true); }
       };
       out.push({ kind: 'heading', text: 'Job alerts' });
-      out.push({ kind: 'choice', id: 'job-alert-webhookFormat', label: 'Webhook payload format', value: settings.webhookFormat ?? 'augur', options: [['augur', 'augur'], ['cresset', 'cresset']], set: value => save('ledgerAlerts.webhookFormat', value) });
+      out.push({ kind: 'choice', id: 'job-alert-webhookFormat', label: LEDGER_WEBHOOK_FORMAT.label, desc: LEDGER_WEBHOOK_FORMAT.help, value: ledgerWebhookFormat(settings.webhookFormat) ?? 'augur', options: LEDGER_WEBHOOK_FORMAT.options, set: value => save('ledgerAlerts.webhookFormat', value) });
       for (const [key, label] of [['stalled', 'Stalled jobs'], ['failed', 'Failed jobs'], ['overUsualTime', 'Jobs running longer than usual']] as const) out.push({ kind: 'toggle', id: 'job-alert-' + key, label, on: settings[key], set: on => save('ledgerAlerts.' + key, String(on)) });
       for (const [key, label] of [['stallMinutes', 'Stall threshold (minutes)'], ['usualMultiple', 'Usual time multiple'], ['minSamples', 'Minimum duration samples'], ['webhookUrl', 'Webhook HTTPS URL'], ['webhookKeyName', 'Webhook key reference']] as const) out.push({ kind: 'text', id: 'job-alert-' + key, label, value: String(settings[key]), save: value => save(key === 'stallMinutes' ? key : 'ledgerAlerts.' + key, value) });
     }
@@ -287,16 +287,20 @@ export class SettingsPage implements Page {
       c.sync = { ...c.sync, relay: c.sync?.relay ?? '', channel: c.sync?.channel ?? '', pwaUrl: c.sync?.pwaUrl ?? '', ...part };
     }, part.shareKeys === undefined ? SETTINGS_TEXT.saved : '');
     const out: Row[] = [{ kind: 'heading', text: PHONE_TEXT.heading }];
-    out.push({ kind: 'text', id: 'relay', label: PHONE_TEXT.relay, desc: PHONE_TEXT.relayHelp, value: sync?.relay || HOSTED, placeholder: HOSTED, save: (v) => setSync({ relay: v }) });
-    out.push({ kind: 'text', id: 'pwa', label: PHONE_TEXT.pwa, desc: PHONE_TEXT.pwaHelp, value: sync?.pwaUrl || HOSTED, placeholder: HOSTED, save: (v) => setSync({ pwaUrl: v }) });
+    const relay = sync?.relay ?? '';
+    const pwa = sync?.pwaUrl ?? '';
+    const canPair = canPairPhone(relay, pwa);
+    const addressHelp = relay.trim() && pwa.trim() ? PHONE_TEXT.invalidAddresses : PHONE_TEXT.needAddresses;
+    out.push({ kind: 'text', id: 'relay', label: PHONE_TEXT.relay, desc: PHONE_TEXT.relayHelp, value: relay, placeholder: 'https://relay.example.net', save: (v) => setSync({ relay: v }) });
+    out.push({ kind: 'text', id: 'pwa', label: PHONE_TEXT.pwa, desc: PHONE_TEXT.pwaHelp, value: pwa, placeholder: 'https://apps.example.net', save: (v) => setSync({ pwaUrl: v }) });
     if (paired) {
-      out.push({ kind: 'action', id: 'pair-show', label: PHONE_TEXT.paired, desc: PHONE_TEXT.pairedDesc, button: PHONE_TEXT.show,
+      out.push({ kind: 'action', id: 'pair-show', label: PHONE_TEXT.paired, desc: canPair ? PHONE_TEXT.pairedDesc : addressHelp, button: PHONE_TEXT.show, disabled: !canPair,
         run: async () => { const url = await this.act(ctx, 'pairUrl', []); if (typeof url === 'string') ctx.overlay(pairOverlay(url)); } });
       out.push({ kind: 'action', id: 'unpair', label: '', button: PHONE_TEXT.unpair, run: () => this.act(ctx, 'unpair', []).then(() => {}) });
       out.push({ kind: 'toggle', id: 'sharekeys', label: PHONE_TEXT.shareKeys, desc: PHONE_TEXT.shareKeysDesc, on: sync?.shareKeys === true, set: (on) => setSync({ shareKeys: on }) });
     } else {
-      out.push({ kind: 'action', id: 'pair', label: PHONE_TEXT.sync, desc: PHONE_TEXT.syncDesc, button: PHONE_TEXT.pair,
-        run: async () => { const url = await this.act(ctx, 'pair', []); if (typeof url === 'string') ctx.overlay(pairOverlay(url)); } });
+      out.push({ kind: 'action', id: 'pair', label: PHONE_TEXT.sync, desc: canPair ? PHONE_TEXT.syncDesc : addressHelp, button: PHONE_TEXT.pair, disabled: !canPair,
+        run: async () => { if (!canPair) return; const url = await this.act(ctx, 'pair', []); if (typeof url === 'string' && url) ctx.overlay(pairOverlay(url)); } });
     }
     return out;
   }

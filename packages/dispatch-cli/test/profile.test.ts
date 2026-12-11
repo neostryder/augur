@@ -131,7 +131,7 @@ describe('profile model rules', () => {
   afterEach(() => { while (engines.length) engines.pop()!.stop(); });
 
   async function engine(): Promise<UsageEngine> {
-    const e = new UsageEngine(fakeShell(), { hosted: 'https://augur.example.com' });
+    const e = new UsageEngine(fakeShell());
     engines.push(e);
     await e.start();
     const next = structuredClone(e.state.config);

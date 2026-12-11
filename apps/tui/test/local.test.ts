@@ -7,10 +7,10 @@ import { k, setup, state } from './fixtures.js';
 
 const model = (id: string, st: string, idle: number | null = 12, mb = 6144) => ({ id, state: st, memory_mb: mb, idle_secs: idle, yielded: [] });
 const fleet = readFleet({
-  self: { name: 'Delta', ledger: { budget_mb: 65536, used_mb: 24576, free_mb: 40960, models: [model('judge-8b', 'ready'), model('embed-small', 'installed', null, 0)] },
-    roles: [{ name: 'judge', chain: ['judge-8b'], refuses_degrade: false }, { name: 'summarize', chain: ['summarize-8b@Alpha', 'apple@Charlie'], refuses_degrade: false }, { name: 'transcribe', chain: ['whisper@Alpha'], refuses_degrade: true }] },
-  peers: [{ name: 'Charlie', up: true, error: null, checked_secs_ago: 4, models: [{ id: 'apple' }], ledger: { budget_mb: 24576, used_mb: 12288, free_mb: 12288, models: [model('apple', 'ready', 30, 0)] } },
-    { name: 'Alpha', up: false, error: 'connection refused', checked_secs_ago: 9, models: [], ledger: null }] });
+  self: { name: 'Alpha', ledger: { budget_mb: 65536, used_mb: 24576, free_mb: 40960, models: [model('judge-8b', 'ready'), model('embed-small', 'installed', null, 0)] },
+    roles: [{ name: 'judge', chain: ['judge-8b'], refuses_degrade: false }, { name: 'summarize', chain: ['summarize-8b@Charlie', 'apple@Bravo'], refuses_degrade: false }, { name: 'transcribe', chain: ['whisper@Charlie'], refuses_degrade: true }] },
+  peers: [{ name: 'Bravo', up: true, error: null, checked_secs_ago: 4, models: [{ id: 'apple' }], ledger: { budget_mb: 24576, used_mb: 12288, free_mb: 12288, models: [model('apple', 'ready', 30, 0)] } },
+    { name: 'Charlie', up: false, error: 'connection refused', checked_secs_ago: 9, models: [], ledger: null }] });
 
 function open(withFleet: boolean, enabled = true) {
   const s = state();
@@ -32,10 +32,10 @@ describe('local compute page', () => {
   it('shows the machines, their models, and each role chain', () => {
     const text = open(true).draw(110, 60);
     expect(text).toContain('2 of 3 machines up');
-    expect(text).toContain('Delta (this gateway)');
+    expect(text).toContain('Alpha (this gateway)');
     expect(text).toContain('judge-8b');
-    expect(text).toContain('[Charlie]');
-    expect(text).toContain('Alpha (down)');
+    expect(text).toContain('[Bravo]');
+    expect(text).toContain('Charlie (down)');
     expect(text).toContain('This role never falls back.');
   });
 

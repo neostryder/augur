@@ -34,7 +34,7 @@ export const cogitator: ProviderPlugin = {
     return fleetCatalog(result.notes!.fleet as ReturnType<typeof readFleet>).map(entry => ({ id: entry.id, name: entry.id }));
   },
   fields: [{ key: 'manageKey', label: 'Manage key', kind: 'secret', required: true, help: 'A Cogitator key with the manage scope. It reads the machines and roles; the routes use a separate infer key.' },
-    { key: 'baseUrl', label: 'Gateway address', kind: 'text', placeholder: DEFAULT_BASE, help: `Leave empty for ${DEFAULT_BASE}. Another machine on the home network goes here, such as http://delta:8470.` }],
+    { key: 'baseUrl', label: 'Gateway address', kind: 'text', placeholder: DEFAULT_BASE, help: `Leave empty for ${DEFAULT_BASE}. Another machine on the home network goes here, such as http://alpha:8470.` }],
   async fetch(host, settings) {
     const key = await host.secret('cogitator.manageKey');
     if (!key) throw new Error('No manage key yet. Add one in settings.');

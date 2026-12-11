@@ -18,6 +18,7 @@ const ALLOWED: Record<string, { methods: string[]; path: RegExp }> = {
 };
 
 const MAX_BODY = 64 * 1024;
+const MAX_UPSTREAM_BODY = 2 * 1024 * 1024;
 const DROP_RESPONSE_HEADERS = new Set(['set-cookie', 'content-encoding', 'content-length', 'transfer-encoding']);
 
 interface Env {
@@ -75,6 +76,29 @@ async function ask(request: Request, env: Env, channel: string, ch: Record<strin
   return reply(405, { error: 'Method not allowed' }, ch);
 }
 
+async function boundedText(message: Request | Response, limit: number): Promise<string | null> {
+  const reader = message.body?.getReader();
+  if (!reader) return '';
+  const decoder = new TextDecoder();
+  let size = 0, text = '';
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) return text + decoder.decode();
+      size += chunk.value.byteLength;
+      if (size > limit) {
+        await reader.cancel();
+        return null;
+      }
+      text += decoder.decode(chunk.value, { stream: true });
+    }
+  } finally { reader.releaseLock(); }
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
 async function sync(request: Request, env: Env, channel: string, ch: Record<string, string>, sub?: string): Promise<Response> {
   if (!env.SYNC) return reply(501, { error: 'Sync is not set up on this relay' }, ch);
   if (!/^[0-9a-f]{64}$/.test(channel)) return reply(400, { error: 'Bad channel' }, ch);
@@ -88,8 +112,8 @@ async function sync(request: Request, env: Env, channel: string, ch: Record<stri
     if (await limited(env.SYNC_LIMIT, request)) return reply(429, { error: 'Too many requests' }, ch);
     const secret = request.headers.get('x-sync-secret') ?? '';
     if (!secret || (await sha256Hex(secret)) !== channel) return reply(403, { error: 'Wrong write secret' }, ch);
-    const body = await request.text();
-    if (body.length > SYNC_MAX) return reply(413, { error: 'Snapshot too large' }, ch);
+    const body = await boundedText(request, SYNC_MAX);
+    if (body === null) return reply(413, { error: 'Snapshot too large' }, ch);
     // The free KV tier allows 1,000 writes a day, so one channel may be replaced at most every SYNC_MIN_GAP_S.
     const prior = await env.SYNC.getWithMetadata<{ at?: number }>(channel, { type: 'stream' });
     await prior.value?.cancel();
@@ -130,33 +154,42 @@ export default {
     if (!ch['access-control-allow-origin']) return reply(403, { error: 'Origin not allowed' }, ch);
 
     if (await limited(env.FETCH_LIMIT, request)) return reply(429, { error: 'Too many requests' }, ch);
-    const raw = await request.text();
-    if (raw.length > MAX_BODY) return reply(413, { error: 'Request too large' }, ch);
-    let req: { url?: string; method?: string; headers?: Record<string, string>; body?: string };
+    const raw = await boundedText(request, MAX_BODY);
+    if (raw === null) return reply(413, { error: 'Request too large' }, ch);
+    let req: unknown;
     try { req = JSON.parse(raw); } catch { return reply(400, { error: 'Body must be JSON' }, ch); }
+    if (!isObject(req) || typeof req.url !== 'string' || (req.method !== undefined && typeof req.method !== 'string') ||
+      (req.body !== undefined && typeof req.body !== 'string') || (req.headers !== undefined && !isObject(req.headers))) {
+      return reply(400, { error: 'Invalid relay request' }, ch);
+    }
 
     let target: URL;
-    try { target = new URL(String(req.url)); } catch { return reply(400, { error: 'Bad url' }, ch); }
-    const rule = ALLOWED[target.hostname];
+    try { target = new URL(req.url); } catch { return reply(400, { error: 'Bad url' }, ch); }
+    const rule = Object.hasOwn(ALLOWED, target.hostname) ? ALLOWED[target.hostname] : undefined;
     const method = (req.method ?? 'GET').toUpperCase();
-    if (target.protocol !== 'https:' || !rule || !rule.path.test(target.pathname)) return reply(403, { error: 'Address not allowed' }, ch);
+    if (target.protocol !== 'https:' || target.port || target.username || target.password || !rule || !rule.path.test(target.pathname)) return reply(403, { error: 'Address not allowed' }, ch);
     if (!rule.methods.includes(method)) return reply(405, { error: 'Method not allowed' }, ch);
     if (target.hostname === 'api.typesafe.ai' && !sameJson(req.body, JEV_PROBE)) return reply(403, { error: 'Request not allowed' }, ch);
 
     const headers = new Headers();
-    for (const [k, v] of Object.entries(req.headers ?? {})) {
-      if (!/^(host|cookie|origin|referer|cf-|x-forwarded)/i.test(k)) headers.set(k, String(v));
-    }
+    try {
+      for (const [k, v] of Object.entries(req.headers ?? {})) {
+        if (typeof v !== 'string') return reply(400, { error: 'Invalid relay request headers' }, ch);
+        if (!/^(host|cookie|origin|referer|cf-|x-forwarded)/i.test(k)) headers.set(k, v);
+      }
+    } catch { return reply(400, { error: 'Invalid relay request headers' }, ch); }
     headers.set('user-agent', 'augur-relay/1');
 
     const init: RequestInit = { method, headers, redirect: 'manual', signal: AbortSignal.timeout(15000) };
     if (method === 'POST' && req.body !== undefined) init.body = req.body;
-    let upstream: Response;
-    try { upstream = await fetch(target.toString(), init); } catch { return reply(502, { error: 'Upstream did not answer' }, ch); }
-
-    const out: Record<string, string> = {};
-    upstream.headers.forEach((v, k) => { if (!DROP_RESPONSE_HEADERS.has(k)) out[k] = v; });
-    return reply(200, { status: upstream.status, headers: out, body: await upstream.text() }, ch);
+    try {
+      const upstream = await fetch(target.toString(), init);
+      const body = await boundedText(upstream, MAX_UPSTREAM_BODY);
+      if (body === null) return reply(502, { error: 'Upstream response too large' }, ch);
+      const out: Record<string, string> = {};
+      upstream.headers.forEach((v, k) => { if (!DROP_RESPONSE_HEADERS.has(k)) out[k] = v; });
+      return reply(200, { status: upstream.status, headers: out, body }, ch);
+    } catch { return reply(502, { error: 'Upstream did not answer' }, ch); }
   },
 };
 

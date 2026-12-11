@@ -6,6 +6,22 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ### Changed
 
+- [Visible] [Docs] Augur is distributed under the Apache License, Version 2.0.
+- [Visible] [Platform] Laya sync reads the host list from `LAYA_SYNC_HOST` and the remote folder from `LAYA_SYNC_HOME`. `deploy.py` accepts `--remote`.
+- [Visible] [Docs] The phone app docs say that you enter the relay address and the phone app address in settings. The relay and phone app fields say the same, and their placeholders are example addresses.
+- [Visible] [Alerts] Job alert settings call the alternate webhook format Event payload. Existing selections, webhook URLs, and key references still load and send the same JSON. Saving the format writes the value `event`. A configured event webhook takes priority over desktop notifications, which serve as the fallback.
+
+### Fixed
+
+- [Visible] [Alerts] After the desktop accepts a job alert, the event webhook makes at most one more attempt with a "Late delivery: " title prefix. The local outbox still retries failed writes.
+- [Internal] [Security] Vitest and its mocking package use version 5.1.2 to address two advisories.
+- [Internal] [Security] The phone relay checks request fields and enforces byte limits while reading requests and responses.
+- [Internal] [Security] The local service accepts only nonempty strings as IPC tokens.
+- [Visible] [Sync] Phone settings explain invalid addresses. Pairing checks the addresses before replacing saved keys, and the phone uses the paired relay unless a relay address was saved separately.
+
+### Removed
+
+- [Visible] [Sync] **The built-in relay and phone app addresses are removed.** Saved addresses and pairing keys stay in place. If either address was supplied by the old default, enter it in Settings under Phone. If you switch to a new phone app address, open that address on the phone and pair there.
 - [Visible] [Platform] Laya's second-machine settings are named for their role. `LAYA_SYNC_HOST` and `LAYA_SYNC_HOME` replace `LAYA_BILBO` and `LAYA_BILBO_HOME`, and `python deploy.py --sync` replaces `--bilbo`. The old names still work, and the new variable wins when both are set.
 - [Internal] [Docs] Test fixtures and examples use neutral machine names, so nothing in the repository names a particular person's computers.
 
@@ -183,7 +199,7 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 - [Visible] [Alerts] `augur nodes` reports node polling and reachability, and `augur alerts` lists persisted job alert events with time filters. Usage alerts can still be dismissed.
 - [Visible] [Platform] MCP ledger queries support session scope, filters, paging, and change cursors. MCP also has read-only tools for counts, nodes, and alerts, and its job details contain metadata only.
 - [Visible] [Platform] Replays and backlog releases carry job stamps. CLI and MCP session stamps fall back to the host session id.
-- [Visible] [Alerts] Job webhooks can send the Cresset event format, selected with the Webhook payload format setting in the app and the terminal.
+- [Visible] [Alerts] Job webhooks can send the event payload, selected with the Webhook payload format setting in the app and the terminal.
 - [Visible] [UI] The Jobs pages in the desktop app, the service-served PWA, and the terminal show ledger metadata, session scopes, filters, paging, and node health.
 - [Visible] [Alerts] Job alerts have editable rules, desktop notifications that link to the job, a rotating JSONL outbox, optional HTTPS webhooks, and durable delivery receipts.
 - [Visible] [Platform] **Laya can copy adapters to more than one machine.** `syncHosts` in `~/.augur/laya.json` lists more `user@host` targets alongside `syncHost`. A string entry receives the adapters, the registry, and the training row files, and an entry `{"host": "user@host", "rows": false}` receives the adapters and the registry only. `python packages/laya/src/sync.py push` copies to each host in order and reports each host separately, and a host that does not answer does not stop the others or leave a half-written registry. `status` prints the same per-host report, `pull` reads rows from the first host that receives them, and `--host` limits any of the three commands to one host. `push` and `pull` exit 1 after trying every host when any host failed. `push` now prints one JSON object, `{"hosts": [...]}`, even for a single host. Each sync host also joins the Laya pool as a failover server.
@@ -434,6 +450,7 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 - [Visible] [Providers] **The opencode-sbx adapter takes an `effort` route option.** Set it in routes.json, for example `options: { effort: "high" }`, and OpenCode receives it as its reasoning variant. OpenCode's variants stop at `high`, so `xhigh` is sent as `high`. The option is for routes that run OpenCode inside a Docker Sandbox, such as DeepSeek, and a route without it runs as before.
 - [Visible] [Providers] **Augur can watch a Cogitator gateway.** Cogitator serves models from your own machines, and Augur now reads it every 30 seconds to see which machines are up and which one is handling each role, along with the models each machine has loaded. It needs the gateway's address, which is `http://127.0.0.1:8470` unless you change it, and a Cogitator key with the manage scope saved as the Manage key. If the gateway goes quiet, Augur keeps showing the last reading and marks it stale, and a missing or wrong key gets a message that says what is wrong with it.
+- [Visible] [UI] **A Cogitator card sits on the dashboard and the phone.** The card says how many of your machines are up and gives each role a chip, so `summarize Bravo, degraded` means a backup machine is covering for one that cannot, `embed cold` means the model is installed but not loaded, and `transcribe down` means nothing can do the work right now. On the phone the card keeps it short and lists only the machines and any degraded roles.
 - [Visible] [UI] **A Cogitator card sits on the dashboard and the phone.** The card says how many of your machines are up and gives each role a chip, so `summarize Charlie, degraded` means a backup machine is covering for one that cannot, `embed cold` means the model is installed but not loaded, and `transcribe down` means nothing can do the work right now. On the phone the card keeps it short and lists only the machines and any degraded roles.
 - [Visible] [UI] **The Local page shows what each machine is doing.** Open on the Cogitator card leads there in the window app, where each machine has a memory bar and a line such as "40 of 64 GB free, 2 models loaded", and picking a machine lists its models, loaded ones first. Further down are the roles with the machine serving each one, then the recent jobs your gateway ran. The terminal app has the same page on a Local tab after Balance.
 - [Visible] [Providers] **API routes can talk to a local gateway.** On an `openai-api` or `anthropic-api` route, set `requestClass` to `cogitator` and background jobs go out at low priority, while a job you start at the terminal or mark urgent goes at normal priority. The routes also take `headersJson` for extra request headers, `maxInput` to cap how much text a route accepts, and `maxImageMb` and `maxAudioMb` to cap file sizes, and an `openai-api` route has a `mode` option for embeddings or transcription.
@@ -442,6 +459,7 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 - [Visible] [Providers] **Augur has new activities for work local models handle well.** You can now pick and run `embed`, `transcribe` and `translate` jobs. An embeddings route saves its vectors to `vectors.json` in the job folder, and a transcription route gives back the text of the audio you sent.
 - [Visible] [Providers] **You can mark a job as urgent.** Add `--urgent` to `augur run` or `urgent` to `augur_run`, and a route pointed at Cogitator asks for normal priority in place of the low priority background work gets.
 - [Visible] [Providers] **Picks follow what your local machines can do right now.** A model listed under the cogitator provider is skipped while its machine is down, while no machine can serve its role, or while the gateway cannot be reached. A model that is installed but not loaded counts for 0.7 of its usual score, one on a machine short of memory counts for 0.8, and a model with both problems gets both cuts. Hosted models pick as before, and the reason under each pick says when one of these applied.
+- [Visible] [UI] **A job shows which machine ran it.** When a gateway serves a job, the Jobs page, the terminal app's job view, and `augur jobs` show where it ran, for example "Served by: bravo, link 2, a fallback".
 - [Visible] [UI] **A job shows which machine ran it.** When a gateway serves a job, the Jobs page, the terminal app's job view, and `augur jobs` show where it ran, for example "Served by: charlie, link 2, a fallback".
 - [Internal] [Providers] **Existing rules still pick the same way.** The new activities only add entries, and golden fixtures check that every existing `policy.json` picks as it did on 1.9.0.
 
@@ -786,7 +804,7 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 - [Visible] [UI] **Personal layout.** Cards can be reordered, collapsed, recolored and trimmed to the meters you want, with light, dark and system themes.
 - [Visible] [Alerts] **Notifications before a limit bites.** Alerts fire when a limit passes a percentage you choose, when usage is burning faster than a ratio you set for session and weekly windows, and when a balance drops below an amount.
 - [Visible] [Alerts] **Stale figures are marked.** A provider that fails to refresh keeps its last numbers with a Stale badge and the time they are from, and one notification says so.
-- [Visible] [Sync] **Phone app with end-to-end encrypted sync.** The web app at augur.rpgm.tools installs to a phone's home screen, tracks key-based providers directly, and shows the desktop's Claude, ChatGPT and Grok numbers after pairing by QR code.
+- [Visible] [Sync] **Phone app with end-to-end encrypted sync.** The hosted relay's web app installs to a phone's home screen, tracks key-based providers directly, and shows the desktop's Claude, ChatGPT and Grok numbers after pairing by QR code.
 - [Visible] [Providers] **Refresh interval per provider.** Each provider can be read less often than the rest, from every 15 minutes to once a week. Jev defaults to weekly because its balance sits behind a Cloudflare check, and the refresh button still reads everything at once.
 - [Visible] [Platform] **Automatic updates.** The desktop app checks for a signed release every six hours and installs it while the panel is closed; this can be turned off in settings.
 - [Visible] [Platform] **Data file for scripts.** After each refresh the desktop app can write the latest numbers and a one-line summary to a JSON file in your home folder.

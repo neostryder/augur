@@ -156,7 +156,7 @@ describe('models', () => {
     const calls: Calls[] = [];
     const d = deps({ routes: [{ ...ROUTES[0], name: 'judge', model: 'cogitator/judge' }] }, calls, JSON.stringify({ providers: { cogitator: { models: { 'cogitator/judge': { id: 'judge', status: 'confirmed', activities: {} }, 'cogitator/describe': { id: 'describe', status: 'unreviewed' } } } } }));
     const fetchedAt = '2026-10-29T12:00:00Z';
-    d.usageText = () => JSON.stringify({ providers: { cogitator: { fetchedAt, stale: true, notes: { fleet: readFleet({ self: { name: 'delta', ledger: { models: [{ id: 'laya', uses: ['live tagging'], strengths: 'Live strength.', limits: 'Live limit.' }] }, roles: [{ name: 'judge', chain: ['laya'], uses: ['live judgment'] }, { name: 'describe', chain: ['laya'] }] } }) } } } });
+    d.usageText = () => JSON.stringify({ providers: { cogitator: { fetchedAt, stale: true, notes: { fleet: readFleet({ self: { name: 'alpha', ledger: { models: [{ id: 'laya', uses: ['live tagging'], strengths: 'Live strength.', limits: 'Live limit.' }] }, roles: [{ name: 'judge', chain: ['laya'], uses: ['live judgment'] }, { name: 'describe', chain: ['laya'] }] } }) } } } });
     const result = await createTools(d).models();
     expect(result.text).toContain('live tagging'); expect(result.text).toContain('live judgment');
     expect(result.text).toContain('chain: laya'); expect(result.text).toContain('(stale)');
@@ -386,10 +386,10 @@ describe('ledger tools', () => {
     expect((await tools.jobs({})).data).toEqual({ jobs: [], next: 'page-2' });
     expect(calls.at(-1)).toEqual({ method: 'ledger_list', params: { session: 'host', limit: 20 } });
     await tools.jobs({ all: true }); expect(calls.at(-1)?.params).toEqual({ limit: 20 });
-    await tools.jobs({ session: 's', origin: 'cli', node: 'delta', kind: ['download'], state: ['running'], running: true, root: 'root', route: 'r', from: '2026-01-01', until: '2026-02-01', text: 'notes', page: 'next', limit: 3 });
-    expect(calls.at(-1)?.params).toEqual({ session: 's', origin: 'cli', node: 'delta', kind: ['download'], state: ['running', 'stalled'], localState: 'running', root: 'root', route: 'r', from: Date.parse('2026-01-01'), to: Date.parse('2026-02-01'), text: 'notes', page: 'next', limit: 3 });
-    expect((await tools.jobCounts({ all: true, node: 'delta' })).data).toEqual({ counts: { running: 2 } });
-    expect(calls.at(-1)).toEqual({ method: 'ledger_counts', params: { node: 'delta' } });
+    await tools.jobs({ session: 's', origin: 'cli', node: 'alpha', kind: ['download'], state: ['running'], running: true, root: 'root', route: 'r', from: '2026-01-01', until: '2026-02-01', text: 'notes', page: 'next', limit: 3 });
+    expect(calls.at(-1)?.params).toEqual({ session: 's', origin: 'cli', node: 'alpha', kind: ['download'], state: ['running', 'stalled'], localState: 'running', root: 'root', route: 'r', from: Date.parse('2026-01-01'), to: Date.parse('2026-02-01'), text: 'notes', page: 'next', limit: 3 });
+    expect((await tools.jobCounts({ all: true, node: 'alpha' })).data).toEqual({ counts: { running: 2 } });
+    expect(calls.at(-1)).toEqual({ method: 'ledger_counts', params: { node: 'alpha' } });
   });
   it('filters replayed changes and advances the global cursor through unrelated changes', async () => {
     const calls: Calls[] = [], job = ledgerJob();
@@ -400,7 +400,7 @@ describe('ledger tools', () => {
     expect((await tools.jobs({ since: '6', page: 'x' })).isError).toBe(true);
   });
   it('reads nodes, alert times, and local history without exposing event detail', async () => {
-    const node = { node: 'delta', cursor: '8', lastSeenAt: 1000, unreachableSince: 2000, gap: { at: 3000, from: '1', to: '8', retentionDays: 7 } };
+    const node = { node: 'alpha', cursor: '8', lastSeenAt: 1000, unreachableSince: 2000, gap: { at: 3000, from: '1', to: '8', retentionDays: 7 } };
     const recent = { at: Date.parse('2026-11-07'), type: 'job.failed', jobId: 'node:abc', summary: 'Read notes' };
     const tools = createTools(deps({ ledger_nodes: [node], ledger_alerts: [{ ...recent, at: 0 }, recent], ledger_get: { job: ledgerJob({ kind: 'augur-job' }), parent: null, children: [], retries: [] }, events: [{ at: 0, kind: 'queued', detail: 'private-sentinel' }] }));
     expect((await tools.nodes()).data).toEqual({ nodes: [node] });

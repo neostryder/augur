@@ -2,20 +2,16 @@
 
 Augur shows how much of your AI plans and credits you have used, in one place: a tray icon on Windows, a menu-bar icon on macOS, a full-screen app for the terminal, and a web app you can add to a phone's home screen. It reads the same numbers each provider's own usage page shows, refreshes each one on its own schedule, and warns you when a limit is running out faster than its window resets.
 
-<table align="center">
-  <tr>
-    <td align="center" valign="top" width="50%">
-      <img src="docs/images/dashboard.jpg" alt="The Augur panel with Claude, Codex, Grok, MiniMax, OpenRouter, fal and Jev cards" width="300"><br>
-      <sub>The panel shows your most-used limit at the top and a card for each provider below it.</sub>
-    </td>
-    <td align="center" valign="top" width="50%">
-      <img src="docs/images/settings.jpg" alt="Augur settings: providers, appearance, alerts, custom providers, phone sync and updates" width="300"><br>
-      <sub>In settings you choose what each card shows, how often it refreshes, and when Augur warns you.</sub>
-    </td>
-  </tr>
-</table>
+One local service, `augurd`, holds those readings and the rules you set for model jobs. The tray and menu-bar app is a Rust shell, built with Tauri, around a TypeScript web UI. The terminal app is another view of that service, and the phone page can pair with it. `augur-mcp` exposes the same job commands to MCP clients. Installers for Windows, macOS, and Linux, and the first-run setup, are under [Install](#install). From a checkout, `pnpm install` then `pnpm --filter @augur/desktop tauri dev` starts the desktop app.
 
-The service also keeps a [job ledger](docs/job-ledger.md) of caller sessions, job summaries, remote node events, and alert events, and it answers history queries over those records. The desktop app, the service-served PWA, and the terminal each have a Jobs page that switches between session and global views, filters jobs, shows metadata details, and reports node health. In the window app and PWA, jobs start with a short name and appear under Needs attention, Running, or Closed. Wide windows use aligned rows and a side inspector. The tray and phones stack the rows and open the inspector at full width. You can set a name with `augur run --name`. Job alerts go to the desktop, a JSONL outbox, and an optional webhook.
+Settings, the job ledger, the MCP server, and the service-served web app are documented in [docs/configuring.md](docs/configuring.md), [docs/job-ledger.md](docs/job-ledger.md), [docs/mcp.md](docs/mcp.md), and [docs/web.md](docs/web.md). Adding a provider or an adapter is covered in [docs/adapting.md](docs/adapting.md), and [CONTRIBUTING.md](CONTRIBUTING.md) has the build.
+
+<p align="center">
+  <img src="docs/images/dashboard.jpg" alt="The Augur panel with Claude, Codex, Grok, MiniMax, OpenRouter, fal, and Jev cards" width="300"><br>
+  <sub>The panel shows your most-used limit at the top and a card for each provider below it.</sub>
+</p>
+
+The service also keeps a [job ledger](docs/job-ledger.md) of caller sessions, job summaries, remote node events, and alert events, and it answers history queries over those records. The desktop app, the service-served PWA, and the terminal each have a Jobs page that switches between session and global views, filters jobs, shows metadata details, and reports node health. In the window app and PWA, jobs start with a short name and appear under Needs attention, Running, or Closed. Wide windows use aligned rows and a side inspector. The tray and phones stack the rows and open the inspector at full width. You can set a name with `augur run --name`. Job alerts go to a local JSONL outbox and can reach the desktop or an optional [HTTPS webhook](docs/job-ledger.md#webhook-setup).
 
 ## What it tracks
 
@@ -30,7 +26,7 @@ The service also keeps a [job ledger](docs/job-ledger.md) of caller sessions, jo
 | Jev (TypeSafe) | Credit balance, spend and requests over the last 7 days, response time | An API key, plus a one-time sign-in to the TypeSafe console for the balance |
 | Cogitator | Each of your machines, up or down, with its free memory and the models it holds; each role and the machine serving it | The gateway's address and a Cogitator key with the manage scope |
 
-Claude, Codex, and Grok only report plan limits to a signed-in account, so Augur reads the login those apps keep on this computer and renews it the way the app does. For Codex, Augur can also hold a sign-in of its own (see [Signing in to Codex](#signing-in-to-codex)). An API key for Anthropic, OpenAI or xAI shows API billing, not plan limits, so it cannot stand in for the sign-in. The phone app shows them once you pair it with your desktop (see below).
+Claude, Codex, and Grok only report plan limits to a signed-in account, so Augur reads the login those apps keep on this computer and renews it the way the app does. For Codex, Augur can also hold a sign-in of its own (see [Signing in to Codex](#signing-in-to-claude-and-codex)). An API key for Anthropic, OpenAI or xAI shows API billing, not plan limits, so it cannot stand in for the sign-in. The phone app shows them once you pair it with your desktop (see below).
 
 You can add any other provider whose usage endpoint returns JSON, without writing code. See [Custom providers](#custom-providers). To run models on an API that uses the OpenAI or Anthropic format, choose Add provider on the Routes page or run `augur provider add`. Either one takes a base URL, a model and a key and sets up the route. [Adding a provider](docs/configuring.md#adding-a-provider) has the steps.
 
@@ -356,7 +352,7 @@ python packages\laya\deploy.py
 pwsh -NoProfile -File packages\laya\windows\install-task.ps1
 ```
 
-The last line registers a logon task named Augur Laya that serves the model at `http://127.0.0.1:8010`. Then choose Laya on the Service page. The server takes the model out of video memory while a game runs, while other programs keep the card busy, and after 10 minutes with no request. It loads the model again when the next request arrives, or by itself once a busy card is free. The server clears busy after `LAYA_FREE_S` seconds (default 10) with GPU use more than ten percentage points below `LAYA_BUSY_PCT` (default 80), video memory in use by other processes more than two points below that limit, and no watched game running. GET `/load` shows both readings in its busy reason during recovery. A Laya that another tool starts from the same `serve_lora.py` on port 8010 behaves the same way, and Augur uses it with no extra setting. To use several machines, list each one, this computer included, as `{"name": "...", "url": "http://...:8010"}` under `decision.servers` in the service's `config.json`, which is in `%LOCALAPPDATA%\Augur\dispatch` on Windows. Augur tries them in order and skips one that is busy or down. Another tool, such as Cogitator, can also serve Laya at `http://127.0.0.1:8010`, and Augur uses it there with no change to the Laya setting. To let other Laya servers take requests while this one is busy, set LAYA_FAILOVER_URLS in server.env beside run-laya.ps1 to a comma-separated list of their base URLs, such as `http://192.168.2.154:8010,http://192.168.2.60:8010`. A /v1/systemone request that arrives while a game runs or other programs use the card then goes to the first listed server whose /load reports ready and not busy, and if none can answer, the caller gets the usual 503 with Retry-After. LAYA_FAILOVER_PROBE_S (default 2) sets the timeout in seconds for that /load check, and LAYA_FAILOVER_TIMEOUT_S (default 120) sets the timeout for the forwarded request. LAYA_MAX_BODY (default 8388608 bytes) sets the largest request body Laya holds while it waits to hand a busy request to another server, and a larger body gets a 413. Without nvidia-ml-py, Laya cannot read the card: the game check and idle unload still work, the GPU-use and video-memory readings are missing, and GET /load shows the error in `sample_error`.
+The last line registers a logon task named Augur Laya that serves the model at `http://127.0.0.1:8010`. Then choose Laya on the Service page. The server takes the model out of video memory while a game runs, while other programs keep the card busy, and after 10 minutes with no request. It loads the model again when the next request arrives, or by itself once a busy card is free. The server clears busy after `LAYA_FREE_S` seconds (default 10) with GPU use more than ten percentage points below `LAYA_BUSY_PCT` (default 80), video memory in use by other processes more than two points below that limit, and no watched game running. GET `/load` shows both readings in its busy reason during recovery. A Laya that another tool starts from the same `serve_lora.py` on port 8010 behaves the same way, and Augur uses it with no extra setting. To use several machines, list each one, this computer included, as `{"name": "...", "url": "http://...:8010"}` under `decision.servers` in the service's `config.json`, which is in `%LOCALAPPDATA%\Augur\dispatch` on Windows. Augur tries them in order and skips one that is busy or down. Another tool, such as Cogitator, can also serve Laya at `http://127.0.0.1:8010`, and Augur uses it there with no change to the Laya setting. To let other Laya servers take requests while this one is busy, set LAYA_FAILOVER_URLS in server.env beside run-laya.ps1 to a comma-separated list of their base URLs, such as `http://198.51.100.10:8010,http://198.51.100.20:8010`. A /v1/systemone request that arrives while a game runs or other programs use the card then goes to the first listed server whose /load reports ready and not busy, and if none can answer, the caller gets the usual 503 with Retry-After. LAYA_FAILOVER_PROBE_S (default 2) sets the timeout in seconds for that /load check, and LAYA_FAILOVER_TIMEOUT_S (default 120) sets the timeout for the forwarded request. LAYA_MAX_BODY (default 8388608 bytes) sets the largest request body Laya holds while it waits to hand a busy request to another server, and a larger body gets a 413. Without nvidia-ml-py, Laya cannot read the card: the game check and idle unload still work, the GPU-use and video-memory readings are missing, and GET /load shows the error in `sample_error`.
 
 To keep Laya on a second or third machine, add it to `~/.augur/laya.json`. `syncHost` names one `user@host` that receives the adapters, the registry, and the training row files. `syncHosts` lists more machines: a string entry receives rows as well, and an object `{"host": "user@host", "rows": false}` receives the adapters and the registry only. Each sync host also joins the Laya pool, so scripts can fail over to it once it answers. Run `python packages/laya/src/sync.py push` to copy to every host in order, `status` to print each host's report without changing anything, and `pull` to read training rows from the first host that receives rows. Add `--host` to limit any of them to one host. Adapters are copied first and checked by SHA-256, and the registry is renamed into place only after the checksums match. A host that does not answer never ends up with a half-written registry, and the copy to the other hosts continues. [docs/configuring.md](docs/configuring.md#laya-machines) lists every field.
 ### Grading and the Jev gateway
@@ -402,9 +398,15 @@ Once a day by default, the service looks for a newer model matching each series 
 
 ## Phone app
 
-The web app works in any modern mobile browser. Open [augur.rpgm.tools](https://augur.rpgm.tools) on the phone and add it to your home screen: on iPhone, tap Share in Safari (on newer iPhones it is in the menu at the bottom) and then Add to Home Screen; on Android, use the install prompt. On its own it can track the providers that use API keys: the keys are encrypted on the phone and requests go through a relay that forwards them without storing anything.
+The relay is a server that stores encrypted updates for your phone and forwards the phone app's requests to supported providers. Augur ships without a relay address. Set up a relay using the [deployment steps below](#deploying-the-phone-app-and-relay). The bundled setup serves the phone app and the relay from the same HTTPS address.
 
-To use it with your desktop, choose Pair a phone in the desktop app's settings. Then open Augur on the phone. A phone with nothing saved opens on a Pair with your desktop screen, where Scan pairing code scans the code and Set up without a desktop skips pairing; a paired or set-up phone has the same button in settings. On an iPhone, scan from inside the home-screen app rather than with the Camera app: the camera opens links in Safari, which keeps its storage apart from the home-screen app. A pairing link that opens in the phone's browser first asks you to confirm the relay it names, and a code scanned in the app asks only when it would replace a pairing that already works. A relay has to use https, or sit on your home network. The phone then shows everything the desktop tracks, set up the way you have it there, and receives the desktop's API keys, so there is nothing to type. It refreshes key-based providers itself. Claude, Codex, Grok and Jev's balance come from the desktop, which sends new numbers every 10 minutes. Tapping refresh on the phone asks the desktop to read them again, and the new numbers arrive within about two minutes while the desktop app is running. Turn on alerts in the phone's own settings if you want them there too. Augur asks the browser to keep its saved data, so a phone that runs short on space should not clear the pairing, although the browser can turn the request down. If the home-screen app on an iPhone still opens on setup, remove it from the home screen, add it again from Safari, and scan the code inside the new app.
+1. In the desktop or terminal app, open Settings and find **Phone**. Enter the **Relay address** and the HTTPS **Phone app address**, and choose **Pair a phone**.
+2. On your phone, open the phone app address in your browser. To install it, choose **Add to Home Screen** in Safari's Share menu on an iPhone, or use your Android browser's install prompt.
+3. Open Augur on your phone and choose **Scan pairing code**. On an iPhone, scan from the home-screen app if you installed it. Safari and the installed app keep separate settings.
+
+When you open a pairing link in the browser, Augur asks you to confirm the relay it names. A code scanned in the app asks for confirmation if it replaces an existing pairing. You can also choose **Set up without a desktop** and enter keys on the phone for providers the relay supports.
+
+A paired phone shows the readings and settings from your computer. **Send API keys to the phone** starts off. If you turn it on, the desktop includes eligible provider keys in its encrypted updates so the phone can refresh those providers itself. Turn on alerts in the phone's settings if you want notifications there.
 
 ```mermaid
 flowchart TB
@@ -413,7 +415,7 @@ flowchart TB
     ui["apps/ui<br/>served by augur web"]
   end
   subgraph cf["Cloudflare, apps/relay"]
-    pwa["Web app at augur.rpgm.tools"]
+    pwa["Web app on your relay"]
     kv[("Encrypted snapshots<br/>kept 14 days")]
     fwd["Forwarder<br/>allowlisted usage and status endpoints"]
   end
@@ -430,9 +432,9 @@ flowchart TB
   ui --- desk
 ```
 
-Your phone never reaches Claude, Codex, Grok, or the Jev balance on its own, because the desktop code in `packages/core/src/sync.ts` encrypts a snapshot with a key only the two paired devices hold and uploads it about every 10 minutes to the Worker in `apps/relay/src/index.ts`, which keeps that ciphertext for 14 days. A tap on the phone's refresh button just leaves a request that the desktop checks for once a minute, so new numbers take about two minutes to show up and never arrive while the desktop app is closed.
+Readings that require a desktop sign-in come from your computer. The service uploads an encrypted update about every 10 minutes, and the relay keeps it for up to 14 days. If you tap refresh on your phone while the service is running, the service checks for the request within about a minute and the phone waits for the new reading.
 
-The desktop encrypts each update, keys included, with a key only it and your phone hold, and the relay stores only that ciphertext. Each update is tied to its pairing, and the phone applies one only when it is newer than the last update it applied, so the relay cannot hand it another pairing's data or an older copy. A desktop whose clock moves backwards sends updates the phone ignores until the clock passes the time of the last one. To keep your API keys on the desktop, turn off Send API keys to the phone in the desktop's settings.
+Each update is tied to its pairing, and the phone applies it only if it is newer than the last one. If the computer's clock moves backward, the phone waits until an update is newer than the one it already has.
 
 ## Web app on your own computer
 
@@ -465,7 +467,7 @@ A custom provider is a short JSON definition in settings: the requests to make, 
 
 The [API migration guide](docs/api-migrations.md) describes how clients can read the API version and apply migration files.
 
-To build it you need Node 24 or newer and pnpm, plus stable Rust with the Tauri prerequisites for your platform.
+To build it, you need Node 24 or newer, pnpm, and stable Rust with the Tauri prerequisites for your platform. On Windows, you also need Go to build the native job host before running the workspace tests.
 
 ```bash
 pnpm install
@@ -473,16 +475,20 @@ pnpm --filter @augur/core test
 pnpm --filter @augur/desktop tauri dev
 ```
 
-`pnpm --filter @augur/desktop tauri build` builds the installer for the current platform.
+`pnpm --filter @augur/desktop tauri build` builds the installer for the current platform. On Windows, run `pnpm --filter @augur/augurd build:jobhost` before `pnpm test`.
 
-The web app is `apps/ui`, and the relay is a Cloudflare Worker in `apps/relay` that also serves the web app's files. To run your own copy, copy `apps/relay/wrangler.example.toml` to `apps/relay/wrangler.toml`, set your domain and a KV namespace id of your own, then build the web app and deploy:
+### Deploying the phone app and relay
+
+The web app is in `apps/ui`. The Cloudflare Worker in `apps/relay` serves the web app and carries its requests. After installing the workspace dependencies, copy `apps/relay/wrangler.example.toml` to `apps/relay/wrangler.toml`. In that copy, set the custom domain under `routes`, add the phone app's HTTPS origin to `ALLOWED_ORIGINS`, and set the KV namespace ID on the `SYNC` binding. The namespace stores encrypted updates.
+
+You can create a namespace with `pnpm --filter @augur/relay exec wrangler kv namespace create augur-sync`. Then build the web app and deploy the Worker.
 
 ```bash
 pnpm --filter @augur/ui build
 pnpm --filter @augur/relay run deploy
 ```
 
-The desktop and web apps use `https://augur.rpgm.tools` until you enter another relay address in settings. For the service to serve the web app itself, build the web app before `pnpm build:service`, which copies it into the service's `web` folder.
+Use the deployed Worker address for both fields in [Phone settings](#phone-app) when the Worker serves both. To serve the web app directly from your computer instead, build the web app before `pnpm build:service`. The service build copies it into the `web` folder.
 
 ### Keys from Bitwarden Secrets Manager
 
@@ -501,8 +507,8 @@ A key saved in settings takes priority over the same key in the project.
 
 ## Privacy
 
-Augur has no accounts, and the only server it uses is the optional relay behind the phone app. The web app the service can serve talks only to your own computer. The desktop app talks to each provider directly and keeps its settings and usage history on your computer. If you run the dispatch service, it also keeps a job history in a SQLite file in your profile: each job's route, model, state, timing, usage, folder and the length of its prompt and answer, and the prompt itself only if you turn that on. Job folders are deleted after 30 days by default, and the records stay until you delete the service's data folder. The relay the phone app uses passes each request, including the API key in it, to a fixed list of usage and status endpoints. Its code stores and logs none of it, though Cloudflare, which runs it, keeps its own request logs. Sync data on the relay is encrypted on your computer with a key only your paired phone has, so the relay holds ciphertext it cannot read, and it expires after 14 days. See SECURITY.md for what is stored where and how to report a problem.
+Augur works without an Augur account. If you share Augur Chat, the service can manage local users. The browser connects directly to your computer when you use the service-served web app. The desktop app talks to each provider directly and keeps its settings and usage history on your computer. If you run the dispatch service, it also keeps a job history in a SQLite file in your profile: each job's route, model, state, timing, usage, folder and the length of its prompt and answer, and the prompt itself only if you turn that on. Job folders are deleted after 30 days by default, and the records stay until you delete the service's data folder. The relay the phone app uses passes each request, including the API key in it, to a fixed list of usage and status endpoints. Its code stores and logs none of it, and when the relay is a Cloudflare Worker, Cloudflare keeps its own request logs. Your computer and your paired phone hold the encryption key for sync updates. The relay stores the encrypted updates for up to 14 days. [Security](SECURITY.md) describes what Augur stores and how to report a problem.
 
 ## License
 
-MIT
+Augur is licensed under the [Apache License, Version 2.0](LICENSE).

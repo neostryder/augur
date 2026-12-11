@@ -3,7 +3,7 @@ import { esc } from '../util';
 
 export const PAIR_TEXT = {
   title: 'Pair with your desktop',
-  intro: "Pairing makes this phone show everything your desktop tracks and gives it the desktop's API keys, so there is nothing to type. To get the code, open Pair a phone in the desktop app's settings.",
+  intro: "Pairing shows your computer's readings and settings on this phone. Your computer shares API keys only if you turn on key sharing. You can find the code under Pair a phone in the desktop app's settings.",
   scan: 'Scan pairing code',
   iosAdd: 'Before you scan, add Augur to your home screen. Tap Share in Safari (on newer iPhones it is in the menu at the bottom), then tap Add to Home Screen. Open Augur from the home screen and scan there, because the home-screen app keeps its own storage and never sees a pairing made in Safari.',
   iosScan: 'Scan the code here rather than with the Camera app, which would pair the Safari copy of Augur.',

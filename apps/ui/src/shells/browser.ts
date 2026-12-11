@@ -2,7 +2,7 @@
 // encrypted with a non-extractable AES key that never leaves IndexedDB. Provider calls go
 // through a stateless relay when one is configured, because most usage APIs do not allow
 // cross-origin browser requests.
-import { parseResetLog, unb64url } from '@augur/core';
+import { keyMayGoTo, parseResetLog, unb64url } from '@augur/core';
 import type { AlertFeed, AppConfig, HttpRequest, HttpResponse, ModelCatalog, PushStatus, PushSubscriptionInfo, Shell, Snapshot } from '@augur/core';
 
 const LS = { config: 'augur.config', snapshot: 'augur.snapshot', history: 'augur.history', alerts: 'augur.alerts', relay: 'augur.relay', models: 'augur.models', feed: 'augur.feed' };
@@ -63,15 +63,16 @@ async function unseal(box: { iv: Uint8Array<ArrayBuffer>; data: ArrayBuffer }): 
 }
 
 // The web app is served by the relay Worker itself, so the page's own address is the relay unless one was entered.
-export function relayUrl(): string { return localStorage.getItem(LS.relay) ?? (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) ? '' : location.origin); }
+export function relayUrl(fallback = ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname) ? '' : location.origin): string { return localStorage.getItem(LS.relay) ?? fallback; }
 export function setRelayUrl(url: string): void { localStorage.setItem(LS.relay, url.trim()); }
 
 async function http(req: HttpRequest): Promise<HttpResponse> {
   const relay = relayUrl();
   const timeout = AbortSignal.timeout(req.timeoutMs ?? 15000);
   if (relay) {
+    if (!keyMayGoTo(relay) || /[?#]/.test(relay)) throw new Error('Enter a valid relay address in settings.');
     const r = await fetch(relay.replace(/\/$/, '') + '/fetch', {
-      method: 'POST', signal: timeout, headers: { 'content-type': 'application/json' },
+      method: 'POST', signal: timeout, redirect: 'error', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ url: req.url, method: req.method ?? 'GET', headers: req.headers ?? {}, body: req.body }),
     });
     if (!r.ok) throw new Error(`Relay answered ${r.status}`);

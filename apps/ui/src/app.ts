@@ -26,9 +26,8 @@ import { ledgerTerminal, routeSecretName } from '@augur/dispatch-protocol';
 import type { JobRecord, LedgerAlertSettings, LedgerDeliveryState, Methods, UsageSnapshot } from '@augur/dispatch-protocol';
 import { renderTrayIcon, trayPulseDelay, trayPulsePhase, trayTooltip } from './trayicon';
 import qrcode from 'qrcode-generator';
-import { HOSTED } from './hosted';
 import { attachPullToRefresh } from './pull-refresh';
-import { isApprovalLevel, acceptPairing, applySharedConfig, askDesktop, mergeSynced, parsePairing, isNewerSnapshot, pullPhoneState, pullRules, pullSnapshot, pushPhoneState, pushRules, type PhoneState, FeedKeeper, type Raise, tooltip } from '@augur/core';
+import { isApprovalLevel, acceptPairing, applySharedConfig, askDesktop, mergeSynced, pageOrigin, parsePairing, isNewerSnapshot, pullPhoneState, pullRules, pullSnapshot, pushPhoneState, pushRules, type PhoneState, FeedKeeper, type Raise, tooltip } from '@augur/core';
 import { acceptPairingFromUrl, pairingQuestion, replacesPairing } from './pairing';
 import { connectEngine } from './engine-link';
 import type { EngineApi, EngineKey, EngineState, UpdateState, AlertFeed } from '@augur/core';
@@ -147,10 +146,12 @@ export class App {
     this.config.sync = v;
   }
   private relay(): string {
-    return this.shell.kind === 'pwa' ? relayUrl() : this.sync?.relay || HOSTED;
+    return this.shell.kind === 'pwa' ? relayUrl() : (this.sync?.relay?.trim() ?? '');
   }
   private pwaUrl(): string {
-    return this.sync?.pwaUrl || HOSTED;
+    const saved = this.sync?.pwaUrl?.trim() ?? '';
+    if (saved) return saved;
+    return this.shell.kind === 'pwa' ? location.origin : '';
   }
 
   constructor(private shell: Shell, private root: HTMLElement, private tip: HTMLElement) {}
@@ -214,7 +215,7 @@ export class App {
         this.shell.loadSnapshot(), this.shell.loadHistory() as Promise<HistoryRow[]>, this.shell.loadAlertState(),
       ]);
       this.catalog = (await this.shell.loadModelCatalog?.().catch(() => null)) ?? {};
-      this.keeper = new FeedKeeper(this.shell, () => this.config, () => new URL(this.pwaUrl()).origin);
+      this.keeper = new FeedKeeper(this.shell, () => this.config, () => pageOrigin(this.pwaUrl()));
       await this.keeper.load();
       if (this.sync?.channel) {
         this.phoneState = (await pullPhoneState(this.shell.host, this.sync, true).catch(() => null)) ?? this.phoneState;
@@ -443,7 +444,7 @@ export class App {
   /** Pairing replaces the setup screen: the phone takes its providers, settings and keys from the desktop. */
   private async pairWith(link: { relay: string; channel: string }, refreshNow = true): Promise<void> {
     this.sync = { relay: link.relay, channel: link.channel, pwaUrl: location.origin + location.pathname };
-    if (!relayUrl()) setRelayUrl(link.relay);
+    if (!relayUrl('')) setRelayUrl(link.relay);
     this.justPaired = true;
     this.scanError = '';
     if (this.firstRun) { this.firstRun = false; this.view = 'dashboard'; }

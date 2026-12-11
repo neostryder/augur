@@ -1,7 +1,7 @@
 """Copy the Laya server and trainer scripts to the machines that run them.
 
     python deploy.py                 this PC:   %LOCALAPPDATA%/Augur/laya/lora and run-laya.ps1
-    python deploy.py --sync          the second machine: ~/laya-serve/lora over ssh
+    python deploy.py --remote        another machine: ~/laya-serve/lora over ssh
 
 Both hosts run the same files from a `lora` folder inside their Laya home, so the scripts find the
 adapters, data and logs one level up without any setting.
@@ -18,7 +18,7 @@ FILES = ["browser_guard.py", "calib.py", "env.py", "lora.py", "ctxutil.py", "loa
 sys.path.insert(0, os.path.join(HERE, "src"))
 from pool import load_config  # noqa: E402
 
-SYNC_HOST = os.environ.get("LAYA_SYNC_HOST") or os.environ.get("LAYA_BILBO") or load_config().get("syncHost") or ""
+SYNC_HOST = os.environ.get("LAYA_SYNC_HOST") or load_config().get("syncHost") or ""
 
 
 def local_home() -> str:
@@ -26,7 +26,7 @@ def local_home() -> str:
 
 
 def main() -> None:
-    if "--sync" in sys.argv or "--charlie" in sys.argv:
+    if "--remote" in sys.argv:
         if not SYNC_HOST:
             sys.exit("No second machine is set. Put syncHost (user@host) in ~/.augur/laya.json, or set LAYA_SYNC_HOST.")
         for f in FILES:

@@ -90,7 +90,7 @@ describe('the QR encoder', () => {
     expect(alignmentPositions(40)).toEqual([6, 30, 58, 86, 114, 142, 170]);
   });
 
-  const link = 'https://augur.rpgm.tools/#pair?r=https%3A%2F%2Faugur-relay.rpgm.tools&c=4f6c2a9e0b1d47e8a3c5&k=Jq3v9K2xT8mWn5RzLp0YhB7cDf4GsA1eUo6iXtVwNbQ';
+  const link = 'https://apps.example.net/#pair?r=https%3A%2F%2Fsync.relay.example.net&c=4f6c2a9e0b1d47e8a3c5&k=Jq3v9K2xT8mWn5RzLp0YhB7cDf4GsA1eUo6iXtVwNbQ';
   const cases: Array<[string, QrLevel]> = [['Augur', 'M'], ['HELLO WORLD', 'Q'], [link, 'L'], [link, 'H'], ['日本語 and emoji \u{1f44d}', 'M'], ['x'.repeat(1200), 'M']];
   for (const [text, level] of cases) {
     it(`encodes ${text.length} characters at level ${level} so a reader gets the text back`, () => {

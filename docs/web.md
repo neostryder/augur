@@ -6,7 +6,7 @@ The service also serves [Augur Chat](chat.md) at `/chat/`, a chat page for every
 
 ## How it differs from the phone relay
 
-The phone app at augur.rpgm.tools works through a relay. Your computer encrypts each update and pushes it to the relay, and the phone fetches it from there, so the phone works from anywhere and your computer only needs to come online now and then.
+The phone app works through a [relay you deploy](../README.md#deploying-the-phone-app-and-relay). You enter the relay address and the HTTPS phone app address in Settings. Your computer encrypts each update and sends it to the relay. The phone can fetch the last update while the computer is offline.
 
 The web app has no server in between. The browser connects to your computer itself, the way it would to any service you host at home. Your computer has to be on with the service running, and the browser has to be able to reach it: on the same network, over a VPN, or through a tunnel you set up. Nothing about the web app goes through the relay or any other outside server. Who can reach that address depends on your network, and keeping it closed to strangers is up to you.
 

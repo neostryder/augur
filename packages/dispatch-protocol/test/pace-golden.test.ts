@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_PACE_RULES, resolveBalance, upgradeBalance } from '../src/index.js';
 
-// A live policy file with no balance key.
+// An empty policy has no balance key, so the captured balance is missing.
 const liveBalance = undefined;
 
 const fixtures: unknown[] = [
