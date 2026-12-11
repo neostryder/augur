@@ -8,6 +8,7 @@
 import { readFileSync } from 'node:fs';
 import { missingKeyMessage, redactKeys, resolveAccessHeaders, resolveApiKey } from '../adapters/api-key.ts';
 import { replyTokenCeiling } from './settings.ts';
+import { splitReasoning } from './reasoning.ts';
 
 const args = process.argv.slice(2);
 const opt = (name: string): string | undefined => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
@@ -121,29 +122,7 @@ const served: Record<string, string> = {};
 res.headers.forEach((v, k) => { if (k.startsWith('x-cogitator-')) served[k.slice('x-cogitator-'.length)] = redact(v); });
 if (Object.keys(served).length) out({ t: 'served', served });
 
-// Some local models write their reasoning inline between <think> tags. It is routed to the reasoning stream, tags split across chunks included.
-let inThink = false, carry = '';
-function emit(text: string): void {
-  let s = carry + text;
-  carry = '';
-  while (s) {
-    const tag = inThink ? '</think>' : '<think>', at = s.indexOf(tag);
-    if (at >= 0) {
-      const before = s.slice(0, at);
-      if (before) out({ t: inThink ? 'think' : 'delta', text: redact(before) });
-      inThink = !inThink;
-      s = s.slice(at + tag.length);
-      continue;
-    }
-    // Hold back a tail that could be the start of the tag.
-    let hold = 0;
-    for (let n = Math.min(tag.length - 1, s.length); n > 0; n--) if (tag.startsWith(s.slice(-n))) { hold = n; break; }
-    const send = s.slice(0, s.length - hold);
-    if (send) out({ t: inThink ? 'think' : 'delta', text: redact(send) });
-    carry = s.slice(s.length - hold);
-    s = '';
-  }
-}
+const reasoningText = splitReasoning((t, text) => out({ t, text: redact(text) }));
 
 const num = (v: unknown): number => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const obj = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null ? v as Record<string, unknown> : {});
@@ -155,7 +134,7 @@ function handle(data: Record<string, unknown>): void {
     if (type === 'message_start') { const u = obj(obj(data.message).usage); inTokens = num(u.input_tokens) + num(u.cache_read_input_tokens) + num(u.cache_creation_input_tokens); outTokens = num(u.output_tokens); sawUsage = true; }
     else if (type === 'content_block_delta') {
       const d = obj(data.delta);
-      if (d.type === 'text_delta' && typeof d.text === 'string') emit(d.text);
+      if (d.type === 'text_delta' && typeof d.text === 'string') reasoningText.push(d.text);
       else if (d.type === 'thinking_delta' && typeof d.thinking === 'string') out({ t: 'think', text: redact(d.thinking) });
     } else if (type === 'message_delta') { const u = obj(data.usage); if (u.output_tokens !== undefined) { outTokens = num(u.output_tokens); sawUsage = true; } }
     else if (type === 'error') fail(String(obj(data.error).message ?? 'the API reported an error'), 2);
@@ -167,7 +146,7 @@ function handle(data: Record<string, unknown>): void {
   const delta = obj(obj((Array.isArray(data.choices) ? data.choices : [])[0]).delta);
   const reasoning = delta.reasoning_content ?? delta.reasoning;
   if (typeof reasoning === 'string' && reasoning) out({ t: 'think', text: redact(reasoning) });
-  if (typeof delta.content === 'string' && delta.content) emit(delta.content);
+  if (typeof delta.content === 'string' && delta.content) reasoningText.push(delta.content);
 }
 
 const reader = (res.body as ReadableStream<Uint8Array>).getReader(), dec = new TextDecoder();
@@ -188,6 +167,6 @@ try {
   }
 } catch (e) { if ((e as Error).name === 'AbortError') fail('the reply was stopped or timed out', 70); fail(`the stream broke: ${(e as Error).message}`, 71); }
 clearTimeout(timer);
-if (carry) out({ t: inThink ? 'think' : 'delta', text: redact(carry) });
+reasoningText.flush();
 if (sawUsage) out({ t: 'usage', usage: { inputTokens: inTokens, outputTokens: outTokens, ...(cost !== undefined ? { costUsd: cost } : {}) } });
 out({ t: 'done' });

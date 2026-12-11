@@ -23,7 +23,7 @@ export function anthropicRequest(body: ObjectValue): ObjectValue {
     if (m.role === 'system' || m.role === 'developer') { system.push(...content); continue; }
     const role = m.role === 'assistant' ? 'assistant' : 'user';
     if (m.role === 'tool') {
-      const result = { type: 'tool_result', tool_use_id: m.tool_call_id, content };
+      const result = { type: 'tool_result', tool_use_id: m.tool_call_id, content: [...content] };
       content.splice(0, content.length, result);
     } else for (const value of list(m.tool_calls)) {
       const call = object(value), fn = object(call.function);

@@ -1,0 +1,7 @@
+{
+  "web": {
+    "gatewayHost": "127.0.0.1",
+    "gatewayPort": 0,
+    "tlsAuto": "auto"
+  }
+}
