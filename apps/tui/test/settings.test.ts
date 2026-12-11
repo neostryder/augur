@@ -22,6 +22,7 @@ describe('settings page', () => {
     const calls: unknown[] = [];
     vi.spyOn(t.link, 'call').mockImplementation((async (method: string, params: { key: string; value: string }) => {
       if (method === 'ledger_settings') return { ...values };
+      if (method === 'gateway_admin') return { keys: [], links: [], host: 'localhost', port: 0 };
       calls.push(params);
       if (params.key === 'ledgerAlerts.webhookFormat') values.webhookFormat = params.value === 'event' ? 'cresset' : params.value;
       else values.failed = params.value === 'true';
@@ -57,6 +58,22 @@ describe('settings page', () => {
     });
   });
 
+  it('lists gateway keys and linked people and sends owner actions', async () => {
+    const t = settings(), ctx = t.app.ctx()!;
+    const key = { id: 'key-id', tier: 'internal', createdAt: 0 };
+    const status = { keys: [key], links: [{ id: 'person', name: 'Example Person', externalId: 'external-person' }], host: 'localhost', port: 7431 };
+    const call = vi.spyOn(t.link, 'call').mockResolvedValue(status as never);
+    await t.page.refresh(ctx);
+    const rows = t.page.rows(ctx);
+    const buttons = rows.find(row => 'id' in row && row.id === 'gateway-key:key-id');
+    const user = rows.find(row => 'id' in row && row.id === 'gateway-user:person');
+    expect(buttons).toMatchObject({ kind: 'buttons', label: 'internal' });
+    expect(user).toMatchObject({ kind: 'action', label: 'Example Person', desc: 'external-person' });
+    if (buttons?.kind === 'buttons') await buttons.buttons.find(item => item.button === 'Revoke')?.run();
+    if (user?.kind === 'action') await user.run();
+    expect(call).toHaveBeenCalledWith('gateway_admin', { action: 'revoke', id: 'key-id' });
+    expect(call).toHaveBeenCalledWith('gateway_admin', { action: 'unlink', id: 'person' });
+  });
   it('lists the providers with their switches, then each section', () => {
     const { draw } = settings();
     const text = draw(100, 200);
