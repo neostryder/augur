@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { once } from 'node:events';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { DATA_TIERS, type DataTier } from '@augur/core';
-import { CHAT_FILE_MAX_MB, costFor, type ChatUser, type JobRequest, type RateCard, type RouteConfig } from '@augur/dispatch-protocol';
+import { CHAT_FILE_MAX_MB, costFor, findModel, type ChatModelInfo, type ChatUser, type JobRequest, type RateCard, type RouteConfig } from '@augur/dispatch-protocol';
 import { anthropicApi, apiModel, openaiApi } from './adapters/api.js';
 import { optStr } from './adapters/util.js';
 import { ChatService, processCaller, routeClearance, shownError, type Caller, type ChatDeps } from './chat/service.js';
@@ -40,6 +40,20 @@ export interface GatewayDeps extends Pick<ChatDeps, 'routes' | 'adapters' | 'pol
   identitySecret(): Promise<string | null>;
   rates(): RateCard;
   jsonLimit: number;
+}
+
+export function gatewayAdminModels(d: Pick<GatewayDeps, 'routes' | 'adapters' | 'policy' | 'usage'>): ChatModelInfo[] {
+  const policy = d.policy();
+  return Object.entries(d.routes() ?? {}).flatMap(([route, r]) => {
+    const mode = optStr(r.options, 'mode');
+    if (r.share || r.adapter !== 'openai-api' || !d.adapters.has(r.adapter) || !mode || mode === 'chat') return [];
+    const endpoints = Object.keys(activities).filter(path => ENDPOINT_MODES[path] === mode);
+    if (!endpoints.length) return [];
+    const reasons = endpoints.map(path => routeClearance(d, route, r, 'public', activities[path]!, true));
+    const why = openaiApi.validate(r) ?? (reasons.includes(null) ? null : reasons[0]);
+    return [{ route, model: r.model, label: optStr(r.options, 'label') ?? r.model, shape: 'openai', local: false, vision: false,
+      tierMax: (policy && findModel(policy, r.model)?.model.dataTier) ?? null, usable: !why, ...(why ? { why } : {}), settings: [] }];
+  });
 }
 
 export function gatewayError(status: number, message: string, code: string) {

@@ -133,7 +133,6 @@ export interface ChatUser {
   id: string;
   name: string;
   email: string | null;
-  gatewayUserId?: string;
   models: string[];
   tierCap: DataTier;
   dailyMessages: number | null;

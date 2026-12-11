@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { LayaBackend, ServerPool, ShadowBackend, createBackend, DEFAULT_SERVERS } from '@augur/decision';
 import type { DecisionBackend } from '@augur/decision';
 import { ACTIVITIES, UsageEngine, registerBalanceSave } from '@augur/core';
-import { createKeyStore, GATEWAY_IDENTITY_SECRET } from './keystore.js';
+import { createKeyStore, GATEWAY_IDENTITY_SECRET, setGatewayIdentitySecret } from './keystore.js';
 import type { KeyStore } from './keystore.js';
 import { CogitatorShare, withSharePolicy } from './share.js';
 import { appDirs } from './paths.js';
@@ -27,9 +27,9 @@ import { routeFile } from './home-files.js';
 import { IpcServer, ensureToken, webToken } from './ipc.js';
 import { webCertNames } from './web-cert.js';
 import { MAX_BODY, WebServer, webDir } from './web.js';
-import { Gateway } from './gateway.js';
+import { Gateway, gatewayAdminModels } from './gateway.js';
 import { GatewayStore } from './gateway-store.js';
-import { ChatService } from './chat/service.js';
+import { ChatService, type Caller } from './chat/service.js';
 import { UserStore } from './chat/users.js';
 import { writeDailyReport, writeLabels } from './balance-files.js';
 import { augurHome, dataDir, pipeName } from './paths.js';
@@ -42,7 +42,7 @@ import { SessionTitles, desktopSessionsRoot } from './session-titles.js';
 import { ViewHub } from './views.js';
 import { loadLocalSignIn } from './local-signin.js';
 import type { PolicyFile } from '@augur/core';
-import type { JobRequest, RouteConfig } from '@augur/dispatch-protocol';
+import type { GatewayKeyCreated, JobRequest, RouteConfig } from '@augur/dispatch-protocol';
 import type { SubmitResult } from './supervisor.js';
 
 const TEXT_SMOKE_ACTIVITIES = new Set(['write_code', 'review_code', 'research', 'reason_critique', 'draft_prose', 'summarize_extract', 'long_context', 'bulk_tagging', 'typed_decisions', 'moderate', 'translate', 'reverse_engineering']);
@@ -71,7 +71,7 @@ export function buildDecision(config: ReturnType<typeof loadConfig>, dir: string
   return { primary, local };
 }
 
-export interface ServiceOptions { dir?: string; home?: string; pipe?: string; routesPath?: string; engine?: boolean; scheduleAliasRefresh?: boolean; shareKeys?: KeyStore; gatewayKeys?: KeyStore }
+export interface ServiceOptions { dir?: string; home?: string; pipe?: string; routesPath?: string; engine?: boolean; scheduleAliasRefresh?: boolean; shareKeys?: KeyStore; gatewayKeys?: KeyStore; gatewayCaller?: Caller }
 
 export function createAliasSmoke(deps: {
   home: string; routes: () => Record<string, RouteConfig> | null; policy: () => PolicyFile | null;
@@ -152,15 +152,37 @@ export async function startService(opts: ServiceOptions = {}) {
   const runAliasRefresh = singleFlight(async (label?: string) => refreshAliasFiles(home, providerListings, label, new Date(), smokeAlias, (provider, modelId) => provider === 'openrouter' ? openRouterEndpoints(modelId) : Promise.resolve(null)));
   const server = new IpcServer(supervisor, store, token, routesNow, rates, registry, agentToken, runAliasRefresh, input => share.command(input));
   const gatewayPath = join(dir, 'gateway.db');
+  let users: UserStore | null = null;
   let gatewayStore = config.web.gatewayPort || existsSync(gatewayPath) ? new GatewayStore(gatewayPath) : null;
   const gatewayKeys = opts.gatewayKeys ?? ledgerKeys;
+  const withUsers = <T>(fn: (store: UserStore) => T): T => {
+    if (users) return fn(users);
+    const store = new UserStore(join(dir, 'chat-users.db'));
+    try { return fn(store); } finally { store.close(); }
+  };
+  server.gatewayAdmin = async input => {
+    if (!input || typeof input !== 'object') throw new Error('The gateway command is invalid.');
+    let created: GatewayKeyCreated | undefined;
+    if (input.action === 'secret') await setGatewayIdentitySecret(gatewayKeys, input.value);
+    else if (input.action === 'unlink' && typeof input.id === 'string') withUsers(store => store.unlinkGatewayUser(input.id));
+    else if (input.action !== 'list') {
+      const keys = gatewayStore ??= new GatewayStore(gatewayPath);
+      if (input.action === 'add') created = keys.add(input.tier);
+      else if (input.action === 'rotate' && typeof input.id === 'string') created = keys.rotate(input.id);
+      else if (input.action === 'revoke' && typeof input.id === 'string') { if (!keys.revoke(input.id)) throw new Error('No such gateway key.'); }
+      else throw new Error('The gateway command is invalid.');
+    }
+    if (!gatewayStore && existsSync(gatewayPath)) gatewayStore = new GatewayStore(gatewayPath);
+    const links = existsSync(join(dir, 'chat-users.db')) ? withUsers(store => store.listUsers().flatMap(user => user.gatewayUserId ? [{ id: user.id, name: user.name, externalId: user.gatewayUserId }] : [])) : [];
+    return { keys: gatewayStore?.list() ?? [], links, host: config.web.gatewayHost ?? '127.0.0.1', port: config.web.gatewayPort ?? 0, ...(created ? { created } : {}) };
+  };
   // The engine is ready before the endpoint opens, so no caller ever finds the service half started.
   const override = process.env.AUGURD_ENGINE === '0' ? false : process.env.AUGURD_ENGINE === '1' ? true : undefined;
   engine = (opts.engine ?? override ?? config.engine) ? await startEngine(server, log, async since => [...usageLedger(store.list({ since, limit: 2147483647 }), routesNow(), policyNow(), rates(), dir), ...gatewayStore?.usage(since) ?? []]) : null;
   try { await server.start(opts.pipe ?? pipeName(dir)); }
   catch (e) { engine?.stop(); await engine?.flush(); gatewayStore?.close(); store.close(); throw e; }
   // The web app listens only when the owner turned it on. A port that is taken is logged and leaves the rest of the service running.
-  let web: WebServer | null = null, chatWeb: WebServer | null = null, chat: ChatService | null = null, users: UserStore | null = null;
+  let web: WebServer | null = null, chatWeb: WebServer | null = null, chat: ChatService | null = null;
   let gatewayWeb: WebServer | null = null, gateway: Gateway | null = null;
   const adapters = new Set(enabledAdapters(config.adapters, local.adapters).keys());
   if (config.web.enabled || config.web.chatPort > 0 || config.web.gatewayPort) {
@@ -172,7 +194,7 @@ export async function startService(opts: ServiceOptions = {}) {
   const gatewaySettings = { ...config.web, host: config.web.gatewayHost ?? '127.0.0.1', port: config.web.gatewayPort ?? 0 };
   const certNames = [...new Set([...webCertNames(config.web), ...(config.web.chatPort > 0 ? webCertNames(chatSettings) : []), ...(gatewaySettings.port ? webCertNames(gatewaySettings) : [])])];
   if (config.web.enabled) {
-    web = new WebServer({ certNames, settings: config.web, chat: chat!, users: users!, engine: () => server.engineLink(), token: () => webToken(dir), staticDir: webDir(), log, dir, dispatch: (method, params, peer) => server.dispatch(method, params, peer), ledgerCursor: () => store.ledger.globalCursor() });
+    web = new WebServer({ certNames, settings: config.web, chat: chat!, users: users!, gatewayModels: () => gatewayAdminModels({ adapters, routes: routesNow, policy: () => policy.read(), usage: () => usage.read() }), engine: () => server.engineLink(), token: () => webToken(dir), staticDir: webDir(), log, dir, dispatch: (method, params, peer) => server.dispatch(method, params, peer), ledgerCursor: () => store.ledger.globalCursor() });
     try {
       const at = await web.start();
       log(`web app listening on ${at.tls ? 'https' : 'http'}://${at.host}:${at.port}`);
@@ -190,7 +212,7 @@ export async function startService(opts: ServiceOptions = {}) {
     } catch (e) { log(`Chat did not start: ${(e as Error).message}`); chatWeb = null; }
   }
   if (gatewaySettings.port && gatewayStore && users && chat) {
-    gateway = new Gateway({ users, store: gatewayStore, messages: chat.saved, routes: routesNow, adapters, policy: () => policy.read(), usage: () => usage.read(),
+    gateway = new Gateway({ users, store: gatewayStore, messages: chat.saved, routes: routesNow, adapters, policy: () => policy.read(), usage: () => usage.read(), caller: opts.gatewayCaller,
       identitySecret: () => process.env.AUGUR_GATEWAY_IDENTITY_SECRET?.trim() ? Promise.resolve(process.env.AUGUR_GATEWAY_IDENTITY_SECRET.trim()) : gatewayKeys.get(GATEWAY_IDENTITY_SECRET), rates, log, jsonLimit: MAX_BODY });
     gatewayWeb = new WebServer({ scope: 'gateway', gateway, settings: gatewaySettings, certNames, dir, log, engine: () => null, token: () => '', staticDir: null });
     try {

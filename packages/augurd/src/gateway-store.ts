@@ -1,9 +1,8 @@
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { DatabaseSync } from 'node:sqlite';
 import { DATA_TIERS, type DataTier, type JobUsage } from '@augur/core';
+import type { GatewayKey, GatewayKeyCreated } from '@augur/dispatch-protocol';
 
-export interface GatewayKey { id: string; tier: DataTier; createdAt: number }
-export interface GatewayKeyCreated { key: GatewayKey; token: string }
 export interface GatewayRecord {
   at: number;
   person: string | null;

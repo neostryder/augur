@@ -20,7 +20,7 @@ import { subagentHook } from './claude-hook.js';
 import { KEY_HELP, keyCmd } from './key.js';
 import { SERVICE_STOP_TEXT, stopMcpServers } from './keep-jobs.js';
 import { LOGIN_HELP, loginCmd } from './signin.js';
-import { WEB_HELP, webCmd } from './web.js';
+import { GATEWAY_HELP, WEB_HELP, gatewayCmd, webCmd } from './web.js';
 import { PROFILE_HELP, profileCmd } from './profile.js';
 import { PROVIDER_HELP, providerCmd } from './provider.js';
 import { SHARE_HELP, shareCmd } from './share.js';
@@ -131,6 +131,7 @@ augur update [--force]                install the newest version, for a copy the
 ${KEY_HELP}
 ${LOGIN_HELP}
 ${WEB_HELP}
+${GATEWAY_HELP}
 ${PROFILE_HELP}
 ${PROVIDER_HELP}
 ${SHARE_HELP}
@@ -419,6 +420,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
       }
       case 'key': return await keyCmd(rest, { ...(opt('env') ? { env: opt('env') as string } : {}), stdin: p.flags.has('stdin') }, io, say);
       case 'login': case 'logout': return await loginCmd(rest, { stdin: p.flags.has('stdin') }, io, say, { call: (m, a) => engineCall(m, a, io, opts), sleep, now: () => Date.now() }, cmd === 'logout');
+      case 'gateway': return await gatewayCmd(rest, p.flags, opts.dir, io, say);
       case 'web': {
         const settings = loadConfig(opts.dir).web;
         return webCmd(rest, say, { settings, dir: opts.dir, flags: p.flags, token: () => ensureToken(opts.dir, 'web-token'), rotate: () => rotateWebToken(opts.dir), addresses: () => webAddresses(settings), fingerprint: () => { if (settings.tlsCert && settings.tlsKey) { try { return new X509Certificate(readFileSync(settings.tlsCert)).fingerprint256; } catch { return null; } } return webCertFingerprint(opts.dir); } }, io.err);

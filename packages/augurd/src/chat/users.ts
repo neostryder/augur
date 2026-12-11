@@ -1,7 +1,7 @@
 import { DatabaseSync } from 'node:sqlite';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { DATA_TIERS } from '@augur/core';
-import type { ChatDevice, ChatDeviceCreated, ChatUser, ChatUserCreate, ChatUserCreated, ChatUserPatch } from '@augur/dispatch-protocol';
+import type { ChatDevice, ChatDeviceCreated, ChatUser, ChatUserCreate, ChatUserCreated, ChatUserPatch, GatewayUser } from '@augur/dispatch-protocol';
 
 interface UserRow {
   id: string; name: string; email: string | null; models: string; tier_cap: ChatUser['tierCap']; daily_messages: number | null;
@@ -22,7 +22,7 @@ export class UserStore {
 
   /** A null path keeps credentials in memory. */
   constructor(path: string | null, private now: () => number = Date.now) {
-    this.db = new DatabaseSync(path ?? ':memory:');
+    this.db = new DatabaseSync(path ?? ':memory:', { timeout: 5000 });
     this.db.exec(`
       PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;
       CREATE TABLE IF NOT EXISTS users (
@@ -43,7 +43,7 @@ export class UserStore {
 
   private device(r: DeviceRow): ChatDevice { return { id: r.id, user: r.user_id, label: r.label, createdAt: r.created_at, lastSeen: r.last_seen, revoked: r.revoked === 1 }; }
 
-  private user(r: UserRow): ChatUser {
+  private user(r: UserRow): GatewayUser {
     const devices = (this.db.prepare('SELECT * FROM devices WHERE user_id = ? ORDER BY created_at, id').all(r.id) as unknown as DeviceRow[]).map(d => this.device(d));
     const link = this.db.prepare('SELECT external_id FROM gateway_links WHERE user_id = ?').get(r.id) as { external_id: string } | undefined;
     return { id: r.id, name: r.name, email: r.email, models: JSON.parse(r.models) as string[], tierCap: r.tier_cap, dailyMessages: r.daily_messages, disabled: r.disabled === 1, createdAt: r.created_at, devices, ...(link ? { gatewayUserId: link.external_id } : {}) };
@@ -77,13 +77,13 @@ export class UserStore {
     return { user: this.getUser(id)!, token: secret };
   }
 
-  listUsers(): ChatUser[] { return (this.db.prepare('SELECT * FROM users ORDER BY id').all() as unknown as UserRow[]).map(r => this.user(r)); }
+  listUsers(): GatewayUser[] { return (this.db.prepare('SELECT * FROM users ORDER BY id').all() as unknown as UserRow[]).map(r => this.user(r)); }
 
-  getUser(id: string): ChatUser | null { slug(id); const r = this.db.prepare('SELECT * FROM users WHERE id = ?').get(id) as UserRow | undefined; return r ? this.user(r) : null; }
+  getUser(id: string): GatewayUser | null { slug(id); const r = this.db.prepare('SELECT * FROM users WHERE id = ?').get(id) as UserRow | undefined; return r ? this.user(r) : null; }
 
   findByEmail(email: string): ChatUser | null { const r = this.db.prepare('SELECT * FROM users WHERE email = ?').get(email.toLowerCase()) as UserRow | undefined; return r ? this.user(r) : null; }
 
-  linkGatewayUser(externalId: string, email: string): ChatUser | null {
+  linkGatewayUser(externalId: string, email: string): GatewayUser | null {
     const find = () => this.db.prepare('SELECT users.* FROM users JOIN gateway_links ON users.id = gateway_links.user_id WHERE external_id = ?').get(externalId) as UserRow | undefined;
     let row = find();
     if (!row) {
@@ -98,7 +98,7 @@ export class UserStore {
     return this.db.prepare('DELETE FROM gateway_links WHERE user_id = ?').run(id).changes > 0;
   }
 
-  updateUser(id: string, input: ChatUserPatch): ChatUser {
+  updateUser(id: string, input: ChatUserPatch): GatewayUser {
     const user = this.getUser(id);
     if (!user) throw new Error('No such user.');
     const p = this.patch(input), next = { ...user, ...p };
