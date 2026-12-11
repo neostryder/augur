@@ -35,7 +35,7 @@ const MODES = ['chat', 'embeddings', 'transcribe', 'speak', 'moderation', 'image
 const IMAGE_MODELS = new Map([['openai-api/image-fast', 'gpt-image-2.6-flare'], ['openai-api/image-quality', 'gpt-image-2.6-sunburst']]);
 const KINDS: Record<string, AttachmentKind[]> = { chat: ['text', 'image'], embeddings: ['text'], transcribe: ['audio'], speak: [], moderation: ['text', 'image'], images: ['image'] };
 
-function apiModel(route: RouteConfig): string | undefined {
+export function apiModel(route: RouteConfig): string | undefined {
   return optStr(route.options, 'model') ?? (optStr(route.options, 'mode') === 'images' ? IMAGE_MODELS.get(route.model) : undefined);
 }
 

@@ -65,6 +65,9 @@ export class ChatStore {
       CREATE TABLE IF NOT EXISTS usage_daily (
         user TEXT NOT NULL, day INTEGER NOT NULL, count INTEGER NOT NULL, PRIMARY KEY (user, day)
       );
+      CREATE TABLE IF NOT EXISTS gateway_messages (
+        user TEXT NOT NULL, day INTEGER NOT NULL, digest TEXT NOT NULL, PRIMARY KEY (user, day, digest)
+      );
     `);
     if (!(this.db.prepare('PRAGMA table_info(chats)').all() as Array<{ name: string }>).some(c => c.name === 'user')) this.db.exec("ALTER TABLE chats ADD COLUMN user TEXT NOT NULL DEFAULT ''");
     this.db.exec('CREATE INDEX IF NOT EXISTS chats_user ON chats(user);');
@@ -130,6 +133,23 @@ export class ChatStore {
 
   incrementDailyUsage(user: string, day: number): void {
     this.db.prepare('INSERT INTO usage_daily (user, day, count) VALUES (?, ?, 1) ON CONFLICT (user, day) DO UPDATE SET count = count + 1').run(user, day);
+  }
+
+  takeGatewayMessage(user: string, day: number, digest: string | null, limit: number | null): boolean {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const seen = digest !== null && !!this.db.prepare('SELECT 1 FROM gateway_messages WHERE user = ? AND day = ? AND digest = ?').get(user, day, digest);
+      const allowed = seen || limit === null || this.dailyUsage(user, day) < limit;
+      if (allowed && !seen) {
+        if (digest) {
+          this.db.prepare('DELETE FROM gateway_messages WHERE day < ?').run(day);
+          this.db.prepare('INSERT INTO gateway_messages VALUES (?, ?, ?)').run(user, day, digest);
+        }
+        this.incrementDailyUsage(user, day);
+      }
+      this.db.exec('COMMIT');
+      return allowed;
+    } catch (error) { if (this.db.isTransaction) this.db.exec('ROLLBACK'); throw error; }
   }
 
   orphan(user: string): void { this.db.prepare('UPDATE chats SET user = ? WHERE user = ?').run(`deleted:${randomUUID()}`, user); }

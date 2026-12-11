@@ -34,14 +34,17 @@ export interface CallHandle { events: AsyncIterable<Record<string, unknown>>; st
 export type Caller = (args: string[], stdin: string, env: Record<string, string>) => CallHandle;
 
 /** A provider's error body can carry account details, so anyone but the owner, who set the route up, sees the status and nothing after it. */
-function shownError(principal: Principal, message: string): string {
+export function shownError(principal: Principal, message: string): string {
   const status = /^HTTP (\d{3})/.exec(message);
   return principal.kind === 'owner' || !status ? message : `HTTP ${status[1]}: the provider refused the request. Ask the owner to check the route.`;
 }
 
 /** Starts call.ts as a child process. Standard error is kept so a crash with no error line can still say why. */
-export const spawnCaller: Caller = (args, stdin, env) => {
-  const child = spawn(process.execPath, [CALL_SCRIPT, ...args], { env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+export const processCaller = (script: string): Caller => (args, stdin, env) => {
+  const child = spawn(process.execPath, [script, ...args], { env, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+  let error: Error | undefined;
+  child.on('error', e => { error = e; });
+  const closed = new Promise<number | null>(done => child.once('close', done));
   let err = '';
   child.stderr.setEncoding('utf8');
   child.stderr.on('data', (d: string) => { err = (err + d).slice(-2000); });
@@ -59,11 +62,12 @@ export const spawnCaller: Caller = (args, stdin, env) => {
         try { const v = JSON.parse(line) as Record<string, unknown>; if (v.t === 'error') sawError = true; yield v; } catch { /* not a protocol line */ }
       }
     }
-    const code: number | null = child.exitCode ?? await new Promise(done => child.once('close', c => done(c)));
-    if (code !== 0 && !sawError) yield { t: 'error', message: err.trim().split('\n').pop() || `the reply process exited with code ${code}` };
+    const code = await closed;
+    if (code !== 0 && !sawError) yield { t: 'error', message: error?.message || err.trim().split('\n').pop() || `the reply process exited with code ${code}` };
   }
   return { events: lines(), stop: () => { try { child.kill(); } catch { /* already gone */ } } };
 };
+export const spawnCaller = processCaller(CALL_SCRIPT);
 
 export interface ChatDeps {
   users: UserStore;
@@ -80,6 +84,13 @@ export interface ChatDeps {
 const chatMode = (r: RouteConfig): boolean => (optStr(r.options, 'mode') ?? 'chat') === 'chat';
 const isChatRoute = (r: RouteConfig): boolean => !r.share && (r.adapter === 'openai-api' || r.adapter === 'anthropic-api') && chatMode(r);
 const shapeOf = (r: RouteConfig): 'openai' | 'anthropic' => (r.adapter === 'anthropic-api' ? 'anthropic' : 'openai');
+
+export function routeClearance(d: Pick<ChatDeps, 'policy' | 'usage'>, name: string, r: RouteConfig, tier: DataTier, activity: JobRequest['activity'] = 'research', automated = false): string | null {
+  const adapter = r.adapter === 'anthropic-api' ? anthropicApi : openaiApi;
+  const request: JobRequest = { route: name, activity, dataTier: tier, tools: 'read', output: 'text_only', cwd: homedir(), prompt: { text: '' }, named: true, caller: { kind: 'cli', interactive: !automated, ...(automated ? { intent: 'automated' } : {}) } as JobRequest['caller'] };
+  const decision = evaluate(request, { policy: d.policy(), usage: d.usage(), route: r, capabilities: adapter.capabilities });
+  return decision.allow ? null : decision.rejection.reason;
+}
 
 function isLocalUrl(url: string): boolean {
   try {
@@ -180,15 +191,15 @@ export class ChatService {
 
   // ---- models ----
 
-  private keyArgs(name: string, r: RouteConfig): { args: string[]; env: Record<string, string> } {
+  static keyArgs(name: string, r: RouteConfig): { args: string[]; env: Record<string, string> } {
     const o = r.options, access = accessArgs(r);
     const storeArgs = ['--key-file', keyFilePath(), ...(keyFileOnly() ? ['--key-file-only'] : [])];
     if (optStr(o, 'keySource') === 'store') return { args: ['--key-name', routeSecretName(name), ...storeArgs, ...access], env: {} };
-    const envName = optStr(o, 'apiKeyEnv') as string;
+    const envName = optStr(o, 'apiKeyEnv') ?? '';
     return { args: ['--key-env', envName, ...(access.length ? [...storeArgs, ...access] : [])], env: process.env[envName] ? { [envName]: process.env[envName] as string } : {} };
   }
 
-  private headers(r: RouteConfig): string[] {
+  static headers(r: RouteConfig): string[] {
     const h = JSON.parse(optStr(r.options, 'headersJson') ?? '{}') as Record<string, string>;
     return [...(optStr(r.options, 'requestClass') === 'cogitator' ? ['--headers-json', JSON.stringify({ ...h, 'x-cogitator-class': 'interactive' })] : Object.keys(h).length ? ['--headers-json', JSON.stringify(h)] : [])];
   }
@@ -200,8 +211,8 @@ export class ChatService {
     if (hit && this.now() - hit.at < DOC_TTL_MS) return hit.value as Record<string, unknown> | null;
     let value: Record<string, unknown> | null = null;
     try {
-      const k = this.keyArgs(name, r);
-      const handle = (this.caller)(['--mode', 'capabilities', '--shape', 'openai', '--url', optStr(r.options, 'baseUrl') as string, ...k.args, ...this.headers(r), '--timeout-s', '10'], '{}',
+      const k = ChatService.keyArgs(name, r);
+      const handle = (this.caller)(['--mode', 'capabilities', '--shape', 'openai', '--url', optStr(r.options, 'baseUrl') as string, ...k.args, ...ChatService.headers(r), '--timeout-s', '10'], '{}',
         buildEnv(['DBUS_SESSION_BUS_ADDRESS', 'XDG_RUNTIME_DIR'], k.env));
       for await (const ev of handle.events) if (ev.t !== 'error' && typeof ev === 'object' && 'schema' in ev) value = ev;
     } catch { value = null; }
@@ -242,10 +253,7 @@ export class ChatService {
 
   /** Null when the rules let this route take a chat at `tier`, otherwise the reason it cannot. */
   private clearance(name: string, r: RouteConfig, tier: DataTier): string | null {
-    const adapter = r.adapter === 'anthropic-api' ? anthropicApi : openaiApi;
-    const request: JobRequest = { route: name, activity: 'research', dataTier: tier, tools: 'read', output: 'text_only', cwd: homedir(), prompt: { text: '' }, named: true, caller: { kind: 'cli', interactive: true } as JobRequest['caller'] };
-    const decision = evaluate(request, { policy: this.d.policy(), usage: this.d.usage(), route: r, capabilities: adapter.capabilities });
-    return decision.allow ? null : decision.rejection.reason;
+    return routeClearance(this.d, name, r, tier);
   }
 
   // ---- chats ----
@@ -401,8 +409,8 @@ export class ChatService {
       }) }));
       const body: Record<string, unknown> = {};
       const { system } = applySettings(info.settings, cleanSettings(info.settings, chat.settings), body);
-      const k = this.keyArgs(routeName, route);
-      handle = this.caller(['--shape', shapeOf(route), '--url', optStr(route.options, 'baseUrl') as string, '--model', optStr(route.options, 'model') as string, ...k.args, ...this.headers(route),
+      const k = ChatService.keyArgs(routeName, route);
+      handle = this.caller(['--shape', shapeOf(route), '--url', optStr(route.options, 'baseUrl') as string, '--model', optStr(route.options, 'model') as string, ...k.args, ...ChatService.headers(route),
         '--timeout-s', String(typeof route.options?.timeoutS === 'number' ? route.options.timeoutS : 600)],
       JSON.stringify({ system, messages: wire.filter(m => m.text || m.files.length), body, maxTokens: typeof route.options?.maxTokens === 'number' ? route.options.maxTokens : undefined }), buildEnv(['DBUS_SESSION_BUS_ADDRESS', 'XDG_RUNTIME_DIR'], k.env));
 
