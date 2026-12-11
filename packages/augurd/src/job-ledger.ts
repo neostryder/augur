@@ -4,7 +4,7 @@ import { JOB_STATES, LEDGER_STATES, ORIGIN_KINDS, failureLine, ledgerId, ledgerJ
 import type { JobRecord, LedgerAlert, LedgerAlertSettings, LedgerChain, LedgerChannel, LedgerChange, LedgerGap, LedgerJob, LedgerMetadata, LedgerNode, LedgerPage, LedgerQuery, LedgerSession, LedgerState, LedgerWatchPage, NodeJobPage, SmokeResult } from '@augur/dispatch-protocol';
 import { jobRow } from './jobs-live.js';
 
-export interface AlertSink { emit(event: LedgerAlert): void | Promise<void> }
+export interface AlertSink { emit(event: LedgerAlert, late?: boolean): void | Promise<void> }
 /** How long after a job ends that its failure still raises an alert. */
 export const FAILURE_ALERT_WINDOW_MS = 3600000;
 export const LEDGER_LAST_JOB_CHANGE_SQL = "select body from ledger_changes indexed by ledger_changes_job where channel='jobs' and job_id=? order by seq desc limit 1";

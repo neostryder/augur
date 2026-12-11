@@ -3,7 +3,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { LayaBackend, ServerPool, ShadowBackend, createBackend, DEFAULT_SERVERS } from '@augur/decision';
 import type { DecisionBackend } from '@augur/decision';
-import { ACTIVITIES, HOSTED, UsageEngine, registerBalanceSave } from '@augur/core';
+import { ACTIVITIES, UsageEngine, registerBalanceSave } from '@augur/core';
 import { createKeyStore } from './keystore.js';
 import type { KeyStore } from './keystore.js';
 import { CogitatorShare, withSharePolicy } from './share.js';
@@ -105,7 +105,7 @@ export function createAliasSmoke(deps: {
 async function startEngine(server: IpcServer, log: (msg: string) => void, jobUsage: EngineShellOptions['jobUsage']): Promise<UsageEngine | null> {
   try {
     const views = new ViewHub();
-    const api = new UsageEngine(createEngineShell({ views, log, jobUsage }), { hosted: HOSTED });
+    const api = new UsageEngine(createEngineShell({ views, log, jobUsage }));
     await api.start();
     server.attachEngine({ api, views });
     log('usage engine started');
@@ -181,7 +181,10 @@ export async function startService(opts: ServiceOptions = {}) {
       if (at.fingerprint) log(`The chat certificate fingerprint (SHA-256) is ${at.fingerprint}.`);
     } catch (e) { log(`Chat did not start: ${(e as Error).message}`); chatWeb = null; }
   }
-  server.ledgerSettings = () => ({ ...config.ledgerAlerts, stallMinutes: config.stallMinutes });
+  // Installed clients still use the original IPC value until their service and app are upgraded together.
+  server.ledgerSettings = () => ({
+    ...config.ledgerAlerts, webhookFormat: config.ledgerAlerts.webhookFormat === 'event' ? 'cresset' : 'augur', stallMinutes: config.stallMinutes,
+  });
   server.setLedgerSetting = (key, value) => {
     if (key !== 'stallMinutes' && (!key.startsWith('ledgerAlerts.') || !Object.hasOwn(config.ledgerAlerts, key.slice(13)))) throw new Error('The job alert setting is invalid.');
     const result = setConfigValue(dir, key, value);
@@ -190,7 +193,8 @@ export async function startService(opts: ServiceOptions = {}) {
     config.ledgerAlerts = next.ledgerAlerts; config.stallMinutes = next.stallMinutes;
   };
   const delivery = new LedgerDelivery(store.db, [
-    { name: 'desktop', sink: new DesktopAlertSink(() => server.engineLink()?.views ?? null) },
+    { name: 'desktop', sink: new DesktopAlertSink(() => server.engineLink()?.views ?? null),
+      preferredSink: () => config.ledgerAlerts.webhookUrl && config.ledgerAlerts.webhookFormat === 'event' ? 'webhook' : null },
     { name: 'outbox', sink: new OutboxAlertSink(home) },
     { name: 'webhook', enabled: () => !!config.ledgerAlerts.webhookUrl, sink: new WebhookAlertSink(() => config.ledgerAlerts.webhookUrl, () => config.ledgerAlerts.webhookKeyName, name => ledgerKeys.get(name), () => config.ledgerAlerts.webhookFormat) },
   ]);

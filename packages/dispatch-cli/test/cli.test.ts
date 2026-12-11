@@ -242,7 +242,7 @@ describe('replay and prompt storage', () => {
 describe('augur models', () => {
   it('prints live uses, role chains, and offers as text and JSON without editing rules', async () => {
     const { e, pipe } = await boot();
-    const fleet = readFleet({ self: { name: 'delta', ledger: { models: [{ id: 'laya', uses: ['live tagging'] }] }, roles: [{ name: 'judge', chain: ['laya'] }] } });
+    const fleet = readFleet({ self: { name: 'alpha', ledger: { models: [{ id: 'laya', uses: ['live tagging'] }] }, roles: [{ name: 'judge', chain: ['laya'] }] } });
     const policyPath = join(e.home, 'policy.json'), before = readFileSync(policyPath, 'utf8');
     writeFileSync(join(e.home, 'usage.json'), JSON.stringify({ providers: { cogitator: { fetchedAt: '2026-10-29T12:00:00Z', stale: true, notes: { fleet } } } }));
     let out = '';
@@ -525,6 +525,17 @@ describe('the other commands', () => {
     expect(bad.err).toContain('whole number');
   });
 
+  it('shows generic webhook formats in config output and validation', async () => {
+    const { run } = await boot();
+    const key = 'ledgerAlerts.webhookFormat';
+    expect(await run(['config', 'set', key, 'event'])).toMatchObject({ code: 0, out: expect.stringContaining(`${key} is now event.`) });
+    for (const args of [['config'], ['config', '--json']]) {
+      const { out } = await run(args);
+      expect(out).toContain(key); expect(out).toContain('event'); expect(out).not.toMatch(/cresset/i);
+    }
+    expect(await run(['config', 'set', key, 'unknown'])).toMatchObject({ code: 1, err: `${key} is one of augur, event.\n` });
+  });
+
   it('leaves the service running while a job is running when stop is asked to wait for idle', async () => {
     const { run } = await boot();
     const start = await run(['run', 'fake', '--prompt', 'SLEEP 30', '--json']);
@@ -801,8 +812,8 @@ describe('ledger commands', () => {
       e.store.transition(id, id === 'one' ? 'completed' : 'failed', { endedAt: at + 1000 }, at + 1000);
       e.store.ledger.setLocalMetadata(id, { stamp: { sessionId: session, sessionTitle: 'Review', origin: 'cli' }, attribution: { session: 'stamped', origin: 'stamped', process: 'unknown', host: 'unknown' }, summary: `Read notes ${id}`, summarySource: 'caller', name: '', nameSource: 'none', model: 'test/raw', compacted: false });
     }
-    const remote = { id: 'delta:remote', node: 'delta', localId: 'remote', kind: 'download', state: 'running', stamp: { sessionId: 's1', origin: 'service' }, attribution: { session: 'stamped', origin: 'stamped', process: 'unknown', host: 'unknown' }, summary: 'Download files', summarySource: 'caller', route: null, model: 'asset', activity: 'download', createdAt: now - 3600000, startedAt: now - 3600000, endedAt: null, durationMs: null, updatedAt: now - 3600000, lastActivityAt: now - 3600000, parentId: null, retryOf: null, retriedAs: null, usage: null, exitReason: null, compacted: false };
-    e.store.ledger.ingest('delta', { version: 1, node: 'delta', events: [{ seq: '1', at: now, job: remote }], next: '1', more: false });
+    const remote = { id: 'alpha:remote', node: 'alpha', localId: 'remote', kind: 'download', state: 'running', stamp: { sessionId: 's1', origin: 'service' }, attribution: { session: 'stamped', origin: 'stamped', process: 'unknown', host: 'unknown' }, summary: 'Download files', summarySource: 'caller', route: null, model: 'asset', activity: 'download', createdAt: now - 3600000, startedAt: now - 3600000, endedAt: null, durationMs: null, updatedAt: now - 3600000, lastActivityAt: now - 3600000, parentId: null, retryOf: null, retriedAs: null, usage: null, exitReason: null, compacted: false };
+    e.store.ledger.ingest('alpha', { version: 1, node: 'alpha', events: [{ seq: '1', at: now, job: remote }], next: '1', more: false });
     return { e, run, node };
   }
 
@@ -866,7 +877,7 @@ describe('ledger commands', () => {
     expect(bare.history.every((h: object) => !('detail' in h))).toBe(true);
     expect((await run(['job', 'missing'])).code).toBe(1);
     for (const command of ['wait', 'result', 'cancel', 'logs']) {
-      const r = await run([command, 'delta:remote']);
+      const r = await run([command, 'alpha:remote']);
       expect(r.code).toBe(1); expect(r.err).toContain('not a local execution job');
     }
     expect((await run(['result', `${node}:one`])).code).toBe(4);
@@ -880,13 +891,13 @@ describe('ledger commands', () => {
     e.store.transition('three', 'failed', { endedAt: at + 1000 }, at + 1000);
     e.store.db.prepare('update jobs set reason=? where id=?').run('copying the working directory failed', 'three');
     e.store.ledger.setLocalMetadata('three', { stamp: { sessionId: 's2', sessionTitle: 'Review', origin: 'cli' }, attribution: { session: 'stamped', origin: 'stamped', process: 'unknown', host: 'unknown' }, summary: 'Read notes three', summarySource: 'caller', name: '', nameSource: 'none', model: 'test/raw', compacted: false });
-    e.store.ledger.unreachable('delta'); e.store.ledger.checkAlerts();
+    e.store.ledger.unreachable('alpha'); e.store.ledger.checkAlerts();
     expect((await run(['nodes'])).out).toContain('unreachable since');
-    expect(JSON.parse((await run(['nodes', '--json'])).out)[0]).toMatchObject({ node: 'delta', cursor: '1' });
+    expect(JSON.parse((await run(['nodes', '--json'])).out)[0]).toMatchObject({ node: 'alpha', cursor: '1' });
     const gap = { at: Date.now(), from: '1', to: '10', retentionDays: 7 };
-    e.store.ledger.recoverGap('delta', gap);
+    e.store.ledger.recoverGap('alpha', gap);
     expect((await run(['nodes'])).out).toContain('History gap since ');
-    expect(JSON.parse((await run(['nodes', '--json'])).out)[0]).toMatchObject({ node: 'delta', cursor: '10', gap, unreachableSince: null });
+    expect(JSON.parse((await run(['nodes', '--json'])).out)[0]).toMatchObject({ node: 'alpha', cursor: '10', gap, unreachableSince: null });
     expect((await run(['jobs', '--refresh'])).code).toBe(0);
     const alerts = JSON.parse((await run(['alerts', '--since', '6h', '--json'])).out);
     expect(alerts).toEqual([expect.objectContaining({ type: 'job.failed', summary: 'Read notes three' })]);

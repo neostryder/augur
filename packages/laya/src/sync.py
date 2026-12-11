@@ -19,8 +19,7 @@ of it, and two files that each have lines the other lacks are reported as a conf
 
 The registry is replaced with a rename, so a server that re-reads it on its next request never sees half a file.
 Hosts come from `LAYA_SYNC_HOST`, or from `syncHost` and `syncHosts` in `~/.augur/laya.json`. `LAYA_SYNC_HOST`, when set,
-is the only host, and it receives rows. `LAYA_SYNC_HOME` is the remote folder (default `laya-serve`). The older names
-`LAYA_BILBO` and `LAYA_BILBO_HOME` still work.
+is the only host, and it receives rows. `LAYA_SYNC_HOME` is the remote folder (default `laya-serve`).
 """
 
 import hashlib
@@ -40,7 +39,7 @@ def home() -> str:
 
 
 def remote_root() -> str:
-    return os.environ.get("LAYA_SYNC_HOME") or os.environ.get("LAYA_BILBO_HOME") or "laya-serve"
+    return os.environ.get("LAYA_SYNC_HOME", "laya-serve")
 
 
 def ssh(host: str, command: str) -> str:

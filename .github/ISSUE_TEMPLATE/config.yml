@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Security report
+    url: https://github.com/neostryder/augur/security/advisories/new
+    about: A security problem goes here, in private.

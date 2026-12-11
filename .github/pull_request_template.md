@@ -8,6 +8,7 @@
 
 ## Checks
 
-- [ ] `pnpm -r typecheck`
-- [ ] `pnpm -r test`
+- [ ] `pnpm typecheck`
+- [ ] `pnpm test` (on Windows, `pnpm --filter @augur/augurd build:jobhost` first)
+- [ ] `cargo fmt --check` and `cargo check` in `apps/desktop/src-tauri`
 - [ ] A changed shipped default comes with a matching change to `classic-balance.json` and a changelog note

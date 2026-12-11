@@ -217,12 +217,16 @@ Job alerts live in the Alerts area of Settings, and the terminal Settings screen
 | `ledgerAlerts.usualMultiple` | `3` | Whole multiplier from 1 through 1000 |
 | `ledgerAlerts.minSamples` | `8` | Whole sample count from 1 through 10000 |
 | `ledgerAlerts.webhookUrl` | Empty | Optional HTTPS URL without credentials, query, or fragment |
-| `ledgerAlerts.webhookFormat` | `augur` | `augur` or `cresset`; unknown values load as `augur` |
+| `ledgerAlerts.webhookFormat` | `augur` | `augur` sends an **Augur job alert**, and `event` sends an **Event payload**. Existing selections load automatically. |
 | `ledgerAlerts.webhookKeyName` | Empty | Optional `ledger-alerts.name` secret-store reference |
 
 The switches control whether new events are created, and turning one off leaves an already pending event in place. Remote stall state comes from the node itself. A node that is missing or unreachable does not produce a failed-job alert. A duration alert compares jobs with the same node, kind, and route, and it fires only when elapsed time exceeds both the configured multiple of the median and one minute.
 
 The owner-only calls `ledger_settings`, `ledger_settings_set`, and `ledger_delivery` read the settings, save one setting, and report sink health. A call to `ledger_settings_set` looks like `{ "key": "ledgerAlerts.failed", "value": "false" }`. The authenticated web app reaches these calls through `/api/dispatch`, and an agent token cannot call them. They change no other service setting, and execution calls on the HTTP endpoint keep their restrictions on automated callers.
+
+## Webhook setup
+
+In Settings under Job alerts, enter an HTTPS URL for a receiver that accepts a JSON `POST` and select **Augur job alert** under **Webhook payload format**. The default body follows the public alert JSON contract below and includes the job ID, state, and timing. Leave **Webhook key reference** blank for a receiver that accepts requests without authentication. If the receiver requires a bearer token, run `augur key set ledger-alerts.webhook` and enter the token at the hidden prompt. Then enter `ledger-alerts.webhook` in **Webhook key reference**. The desktop and local JSONL outbox also receive alerts when you use the default format.
 
 ## Public alert JSON contract, version 1
 
@@ -260,16 +264,16 @@ A job over its usual time:
 {"version":1,"id":"delta:26:job.over-usual-time","type":"job.over-usual-time","at":1794049200000,"jobId":"delta:26","node":"delta","state":"running","route":"local","sessionId":"review-42","summary":"Index archive metadata","elapsedMs":190000,"usualMs":60000,"samples":12}
 ```
 
-## Cresset webhook format
+## Event webhook format
 
-To send job alerts to Cresset, set `ledgerAlerts.webhookFormat` to `cresset` and `ledgerAlerts.webhookUrl` to your Cresset intake URL ending in `/v1/events`. Store the source's bearer token under a `ledger-alerts.name` reference, then set `ledgerAlerts.webhookKeyName` to that reference. The app and the terminal app offer the format under Alerts. The JSONL outbox keeps the public Augur contract whichever webhook format is set.
+For an HTTPS receiver that accepts the schema below, select **Event payload** under **Webhook payload format** and enter its URL. The format includes a severity and a description of the alert. With this format and a webhook URL set, Augur tries the webhook before notifying the desktop. If the first attempt fails, Augur tries the desktop and retries the webhook until delivery succeeds or the desktop accepts the alert. After desktop acceptance, the webhook can make one more attempt, with `Late delivery: ` prefixed to its title and the same idempotency key. Augur records that attempt before sending, so a failure or restart cannot schedule it again. The JSONL outbox uses Augur job alert JSON in both formats and retries failed appends independently.
 
-| Cresset field | Job alert mapping |
+| Event field | Job alert mapping |
 | --- | --- |
 | `host` | `node`, at most 255 characters |
 | `component` | `augur.job:<route>` when the route is non-empty, otherwise `augur.job`; at most 120 characters |
 | `class`, `severity` | `job.failed`: `failed`, 2; `job.stalled`: `stalled`, 3; `job.over-usual-time`: `over_usual_time`, 4; `job.coding-tripwire`: `coding_tripwire`, 3 |
-| `title` | `summary`, at most 120 characters. An empty summary becomes a fixed sentence naming the alert type. |
+| `title` | `summary`, with `Late delivery: ` prefixed after desktop acceptance. An empty summary becomes a fixed sentence naming the alert type. The title is at most 120 characters including the prefix. |
 | `description` | Structured text giving the alert type, node, route, state, elapsed time, usual time when available, and sample count; at most 1000 characters |
 | `assessment`, `owner` | `unknown`, `Augur` |
 | `next_step` | `Open the job in the Augur job ledger (<jobId>).`, at most 500 characters |
@@ -304,12 +308,12 @@ The stalled example above becomes:
 
 ## Delivery and recovery
 
-Each alert gets one SQLite delivery receipt per sink, keyed by alert id. After a restart, the service rebuilds missing queue entries from the durable alert log. A sink holds at most 1000 pending entries, and events beyond that stay in the log until the queue has room. Each delivery pass tries up to 20 events per enabled sink. Sinks run independently of each other, and jobs never wait for delivery. After a failed attempt, the retry waits 1, 2, and then 4 seconds, and the delay keeps doubling up to a cap of five minutes. Delivery state records only fixed failure messages, with no transport response text or credentials.
+Each alert gets one SQLite delivery receipt per sink, keyed by alert id. After a restart, the service rebuilds missing queue entries from the durable alert log. A sink holds at most 1000 pending entries, and events beyond that stay in the log until the queue has room. Each delivery pass tries up to 20 events per enabled sink. An event webhook and its desktop fallback take turns for the same alert, and jobs never wait for delivery. After a failed attempt, the retry waits 1, 2, and then 4 seconds, and the delay keeps doubling up to a cap of five minutes. Delivery state records only fixed failure messages, with no transport response text or credentials.
 
 The desktop sink delivers only while a desktop app is connected, and delivery stays pending while the app is disconnected. It sends through the existing notification request path and passes the qualified job id, so clicking the banner opens that job in Jobs through the app's native job notification callback. The service marks a notification delivered once the native notification API accepts it. It cannot confirm that the operating system displayed a banner or that anyone read it. The native app keeps at most 64 active banner callbacks, and further notifications wait for a free slot. Provider usage notifications still use their existing path.
 
 The outbox is `~/.augur/alerts-outbox.jsonl`, or the same file under `AUGUR_HOME` when that overrides the default. The service flushes each append before recording its receipt. When an append would push the file past 5 MiB, the service rotates first: the current file becomes `.1`, older files move to `.2` and `.3`, and the previous `.3` is removed. With the active file and three archives, the outbox retains at most 20 MiB. Readers should follow rotation and keep the ids they have consumed. On startup the service scans the retained files for ids, so a crash between an append and its SQLite receipt does not write that line twice. A torn final line stays in the rotated file, and the next valid object starts a fresh file.
 
-The optional webhook sends a `POST` with `Content-Type: application/json` and `Idempotency-Key: <alert id>`. With a key reference configured, the service reads the secret from the existing secret store and adds `Authorization: Bearer <secret>`. Config stores only the reference. Keys live in the dedicated `ledger-alerts` namespace, which keeps a provider credential from being reused here. The request refuses redirects and times out after ten seconds. Any non-2xx response or transport error leaves delivery pending, and no response body is written to the ledger or the service log.
+The optional webhook sends a `POST` with `Content-Type: application/json` and `Idempotency-Key: <alert id>`. With a key reference configured, the service reads the secret from the existing secret store and adds `Authorization: Bearer <secret>`. Config stores only the reference. Keys live in the dedicated `ledger-alerts` namespace, which keeps a provider credential from being reused here. The request refuses redirects and times out after ten seconds. A non-2xx response or transport error leaves ordinary delivery pending and ends a late delivery attempt. The service records no response body in the ledger or the service log.
 
-An attempt can repeat if the service crashes after a remote receiver or the operating system accepts delivery but before SQLite records the receipt. Webhook receivers must honor the idempotency key or, for the `augur` format, deduplicate on the JSON id. Desktop notifications have the same gap because desktop operating systems offer no transaction shared with the service database. Once a delivery is recorded, it is not repeated after restart. Delivery receipts and alert events stay in SQLite independently of outbox rotation.
+An ordinary attempt can repeat if the service crashes after a remote receiver or the operating system accepts delivery but before SQLite records the receipt. Webhook receivers must honor the idempotency key or, for the `augur` format, deduplicate on the JSON id. A crash after the service records a late attempt can consume that attempt before the request is sent. Delivery receipts and alert events stay in SQLite independently of outbox rotation.

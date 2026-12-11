@@ -6,7 +6,7 @@
     "name": "neostryder"
   },
   "repository": "https://github.com/neostryder/augur",
-  "license": "MIT",
+  "license": "Apache-2.0",
   "keywords": ["augur", "usage", "model routing"],
   "types": "./types/index.d.ts",
   "userConfig": {

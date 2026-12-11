@@ -3,9 +3,9 @@ name = "augur"
 version = "1.24.0"
 description = "AI plan usage and credit balances in your tray"
 authors = ["neostryder"]
-license = "MIT"
+license = "Apache-2.0"
 repository = "https://github.com/neostryder/augur"
-homepage = "https://augur.rpgm.tools"
+homepage = "https://github.com/neostryder/augur"
 edition = "2024"
 
 [lib]

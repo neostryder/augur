@@ -29,9 +29,9 @@ function failedAgo(localId: string, ago: number): LedgerJob {
   return job(localId, { state: 'failed', createdAt: end - 11, startedAt: end - 10, endedAt: end, durationMs: 10, updatedAt: end, lastActivityAt: end });
 }
 function job(localId = '1', over: Partial<LedgerJob> = {}): LedgerJob {
-  return { id: `delta:${localId}`, node: 'delta', localId, kind: 'llm-request', state: 'running', stamp: { sessionId: 'session-1', sessionTitle: 'Review', origin: 'cli' }, attribution: { session: 'stamped', origin: 'stamped', process: 'unknown', host: 'unknown' }, summary: 'Review notes', summarySource: 'caller', route: 'local', model: 'summarize', activity: 'summarize', createdAt: 1, startedAt: 2, endedAt: null, durationMs: null, updatedAt: 2, lastActivityAt: 2, parentId: null, retryOf: null, retriedAs: null, usage: null, exitReason: null, compacted: false, ...over };
+  return { id: `alpha:${localId}`, node: 'alpha', localId, kind: 'llm-request', state: 'running', stamp: { sessionId: 'session-1', sessionTitle: 'Review', origin: 'cli' }, attribution: { session: 'stamped', origin: 'stamped', process: 'unknown', host: 'unknown' }, summary: 'Review notes', summarySource: 'caller', route: 'local', model: 'summarize', activity: 'summarize', createdAt: 1, startedAt: 2, endedAt: null, durationMs: null, updatedAt: 2, lastActivityAt: 2, parentId: null, retryOf: null, retriedAs: null, usage: null, exitReason: null, compacted: false, ...over };
 }
-const page = (jobs: LedgerJob[], since = 0, more = false): NodeJobPage => ({ version: 1, node: 'delta', events: jobs.map((job, i) => ({ seq: String(since + i + 1), at: 10, job })), next: String(since + jobs.length), more });
+const page = (jobs: LedgerJob[], since = 0, more = false): NodeJobPage => ({ version: 1, node: 'alpha', events: jobs.map((job, i) => ({ seq: String(since + i + 1), at: 10, job })), next: String(since + jobs.length), more });
 const meta = (): LedgerMetadata => ({ stamp: {}, attribution: { session: 'unknown', origin: 'unknown', process: 'unknown', host: 'unknown' }, summary: '', summarySource: 'none', name: '', nameSource: 'none', model: null, compacted: false });
 function insert(store: Store, id = 'local') {
   store.insert({ id, route: 'route', adapter: 'exec', activity: 'research', dataTier: 'public', tools: 'none', output: 'text_only', cwd: '/work', createdAt: 1, rootJobId: id, parentJobId: null, depth: 0, caller: { kind: 'cli' }, named: false, expectFile: null, timeoutS: null, harnessVersion: null, workspace: null });
@@ -42,9 +42,9 @@ describe('the durable ledger', () => {
     const { store } = fixture();
     store.db.exec(`with recursive rows(i) as (values(1) union all select i+1 from rows where i<10000)
       insert into ledger_changes(at,job_id,body,channel)
-      select i,'delta:' || i,'{}',channel from rows cross join (select 'jobs' as channel union all select 'sessions')`);
+      select i,'alpha:' || i,'{}',channel from rows cross join (select 'jobs' as channel union all select 'sessions')`);
     for (const sql of [LEDGER_LAST_JOB_CHANGE_SQL, LEDGER_DELETE_JOB_CHANGES_SQL]) {
-      const plan = store.db.prepare(`explain query plan ${sql}`).all('delta:1') as Array<{ detail: string }>;
+      const plan = store.db.prepare(`explain query plan ${sql}`).all('alpha:1') as Array<{ detail: string }>;
       const detail = plan.map(row => row.detail).join('\n');
       expect(detail).toContain('ledger_changes_job');
       expect(detail).not.toContain('ledger_changes_channel');
@@ -53,18 +53,18 @@ describe('the durable ledger', () => {
 
   it('orders session discovery, activity and title changes with jobs while keeping the default channel', () => {
     const { ledger } = fixture();
-    ledger.ingest('delta', page([job()]));
+    ledger.ingest('alpha', page([job()]));
     const first = ledger.changes('0', 100, 'sessions');
     expect(first.changes).toMatchObject([{ channel: 'sessions', session: { sessionId: 'session-1', title: 'Review', firstSeenAt: 1, lastActiveAt: 2 } }]);
     const jobs = ledger.changes();
-    expect(jobs.changes).toMatchObject([{ channel: 'jobs', job: { id: 'delta:1' } }]);
+    expect(jobs.changes).toMatchObject([{ channel: 'jobs', job: { id: 'alpha:1' } }]);
     expect(BigInt(first.changes[0]!.cursor)).toBeLessThan(BigInt(jobs.changes[0]!.cursor));
     expect(first.cursor).toBe(jobs.cursor); expect(first.cursor).toBe(ledger.globalCursor());
-    ledger.ingest('delta', page([job()], 1));
+    ledger.ingest('alpha', page([job()], 1));
     expect(ledger.changes(first.cursor, 100, 'sessions').changes).toEqual([]);
-    ledger.ingest('delta', page([job('1', { stamp: { sessionId: 'session-1', sessionTitle: 'Renamed' }, lastActivityAt: 5 })], 2));
+    ledger.ingest('alpha', page([job('1', { stamp: { sessionId: 'session-1', sessionTitle: 'Renamed' }, lastActivityAt: 5 })], 2));
     expect(ledger.changes(first.cursor, 100, 'sessions').changes).toMatchObject([{ session: { title: 'Renamed', firstSeenAt: 1, lastActiveAt: 5 } }]);
-    ledger.ingest('delta', page([job('2', { createdAt: 0, stamp: { sessionId: 'session-1', sessionTitle: 'Old title' } })], 3));
+    ledger.ingest('alpha', page([job('2', { createdAt: 0, stamp: { sessionId: 'session-1', sessionTitle: 'Old title' } })], 3));
     expect(ledger.sessions()).toEqual([{ sessionId: 'session-1', title: 'Renamed', firstSeenAt: 0, lastActiveAt: 5 }]);
     expect(() => ledger.changes('0', 100, 'unknown' as never)).toThrow('channel');
     expect(JSON.stringify(ledger.changes('0', 100, 'sessions'))).not.toMatch(/prompt|answer|host|route|model|path/);
@@ -85,14 +85,14 @@ describe('the durable ledger', () => {
 
   it('migrates old job changes and backfills durable session rows across a restart', () => {
     const { dir, store, ledger } = fixture();
-    ledger.ingest('delta', page([job()])); insert(store);
+    ledger.ingest('alpha', page([job()])); insert(store);
     ledger.setLocalMetadata('local', { ...meta(), stamp: { sessionId: 'local-session', sessionTitle: 'Local' } });
     store.db.exec("update jobs set ledger=json_remove(ledger,'$.name','$.nameSource'); update ledger_remote set body=json_remove(body,'$.name','$.nameSource'); update ledger_changes set body=json_remove(body,'$.name','$.nameSource') where channel='jobs'");
     store.db.exec("delete from ledger_changes where channel='sessions'; delete from ledger_sessions; drop index ledger_changes_channel; alter table ledger_changes drop column channel");
     store.close();
     const reopened = new Store(dir); cleanup.push(() => reopened.close());
     expect(reopened.get('local')?.ledger).toMatchObject({ name: '', nameSource: 'none' });
-    expect(reopened.ledger.get('delta:1')?.job).toMatchObject({ name: '', nameSource: 'none' });
+    expect(reopened.ledger.get('alpha:1')?.job).toMatchObject({ name: '', nameSource: 'none' });
     expect(reopened.ledger.changes().changes[0]?.job).toMatchObject({ name: '', nameSource: 'none' });
     expect(reopened.ledger.sessions().map(row => row.sessionId)).toEqual(['local-session', 'session-1']);
     expect(reopened.ledger.changes().changes.every(change => change.channel === 'jobs')).toBe(true);
@@ -103,27 +103,27 @@ describe('the durable ledger', () => {
   });
 
   it('retains a looked-up title across a restart without replaying an older stamped title', () => {
-    const { dir, store, ledger } = fixture(); ledger.ingest('delta', page([job()]));
+    const { dir, store, ledger } = fixture(); ledger.ingest('alpha', page([job()]));
     ledger.setSessionTitleLookup(() => 'Current title');
     expect(ledger.sessions()[0]!.title).toBe('Current title');
     const cursor = ledger.globalCursor(); store.close();
     const reopened = new Store(dir); cleanup.push(() => reopened.close());
     expect(reopened.ledger.sessions()[0]!.title).toBe('Current title');
     expect(reopened.ledger.globalCursor()).toBe(cursor);
-    reopened.ledger.ingest('delta', page([job('1', { state: 'stalled' })], 1));
+    reopened.ledger.ingest('alpha', page([job('1', { state: 'stalled' })], 1));
     expect(reopened.ledger.sessions()[0]!.title).toBe('Current title');
   });
 
   it('pages each channel on the global sequence and keeps full precision cursors', () => {
     const { store, ledger } = fixture();
-    ledger.ingest('delta', page([job(), job('2', { stamp: { sessionId: 'other' } })]));
+    ledger.ingest('alpha', page([job(), job('2', { stamp: { sessionId: 'other' } })]));
     const first = ledger.changes('0', 1, 'sessions'); expect(first.more).toBe(true);
     const rest = ledger.changes(first.cursor, 1, 'sessions'); expect(rest.more).toBe(false);
     expect([...first.changes, ...rest.changes].map(change => change.session.sessionId)).toEqual(['session-1', 'other']);
     expect(rest.cursor).toBe(ledger.globalCursor());
     store.db.exec("update sqlite_sequence set seq=9007199254740993 where name='ledger_changes'");
     expect(ledger.globalCursor()).toBe('9007199254740993');
-    ledger.ingest('delta', page([job('3', { stamp: {} })], 2));
+    ledger.ingest('alpha', page([job('3', { stamp: {} })], 2));
     expect(ledger.changes('9007199254740993').changes[0]!.cursor).toBe('9007199254740994');
   });
 
@@ -176,23 +176,23 @@ describe('the durable ledger', () => {
 
   it('migrates and persists node gaps and stale job overlays across a restart', () => {
     const { dir, store, ledger } = fixture();
-    ledger.ingest('delta', page([job()]));
+    ledger.ingest('alpha', page([job()]));
     store.db.exec('alter table ledger_nodes drop column gap');
     const migrated = new JobLedger(store.db, { get: id => store.get(id), all: () => store.list({ limit: 1000 }) });
     expect(migrated.nodes()[0]!.gap).toBeNull();
     const gap = { at: 1000, from: '1', to: '10', retentionDays: 7 };
-    migrated.recoverGap('delta', gap); migrated.close(); store.close();
+    migrated.recoverGap('alpha', gap); migrated.close(); store.close();
     const reopened = new Store(dir); cleanup.push(() => reopened.close());
     expect(reopened.ledger.nodes()[0]).toMatchObject({ cursor: '10', gap, unreachableSince: null });
-    reopened.ledger.ingest('delta', page([], 10));
-    expect(reopened.ledger.get('delta:1')?.job.state).toBe('node-lost');
+    reopened.ledger.ingest('alpha', page([], 10));
+    expect(reopened.ledger.get('alpha:1')?.job.state).toBe('node-lost');
     expect(reopened.ledger.nodes()[0]!.gap).toEqual(gap);
   });
   it('migrates node poll times and retains the successful time during an outage', () => {
     const { store, ledger } = fixture();
-    ledger.ingest('delta', page([job()]));
+    ledger.ingest('alpha', page([job()]));
     const lastSeen = ledger.nodes()[0]!.lastSeenAt;
-    ledger.unreachable('delta');
+    ledger.unreachable('alpha');
     expect(ledger.nodes()[0]!.lastPollAt).toBeGreaterThanOrEqual(lastSeen!);
     expect(ledger.nodes()[0]!.lastSeenAt).toBe(lastSeen);
     store.db.exec('alter table ledger_nodes drop column last_poll_at');
@@ -217,34 +217,34 @@ describe('the durable ledger', () => {
   });
   it('replays a node batch idempotently, rejects gaps and terminal regression, and rolls a failed batch back', () => {
     const { ledger } = fixture(), batch = page([job()]);
-    ledger.ingest('delta', batch); const before = ledger.changes(); ledger.ingest('delta', batch);
+    ledger.ingest('alpha', batch); const before = ledger.changes(); ledger.ingest('alpha', batch);
     expect(ledger.changes()).toEqual(before); expect(ledger.list().jobs).toHaveLength(1);
-    expect(() => ledger.ingest('delta', page([job('2')], 2))).toThrow(/gap/);
-    ledger.ingest('delta', page([job('1', { state: 'done', endedAt: 12, durationMs: 10 })], 1));
-    expect(() => ledger.ingest('delta', page([job('2'), job()], 2))).toThrow(/transition/);
-    expect(ledger.cursor('delta')).toBe('2'); expect(ledger.get('delta:2')).toBeNull();
-    expect(ledger.get('delta:1')?.job.state).toBe('done');
-    ledger.ingest('delta', batch);
-    expect(ledger.cursor('delta')).toBe('2');
-    expect(() => ledger.ingest('delta', page([], 3))).toThrow(/gap/);
+    expect(() => ledger.ingest('alpha', page([job('2')], 2))).toThrow(/gap/);
+    ledger.ingest('alpha', page([job('1', { state: 'done', endedAt: 12, durationMs: 10 })], 1));
+    expect(() => ledger.ingest('alpha', page([job('2'), job()], 2))).toThrow(/transition/);
+    expect(ledger.cursor('alpha')).toBe('2'); expect(ledger.get('alpha:2')).toBeNull();
+    expect(ledger.get('alpha:1')?.job.state).toBe('done');
+    ledger.ingest('alpha', batch);
+    expect(ledger.cursor('alpha')).toBe('2');
+    expect(() => ledger.ingest('alpha', page([], 3))).toThrow(/gap/);
   });
   it('marks active jobs node-lost while keeping terminal jobs and the cursor, and recovers without an event', () => {
     const { ledger } = fixture();
-    ledger.ingest('delta', page([job(), job('2', { state: 'done', endedAt: 3, durationMs: 1 })]));
-    ledger.unreachable('delta'); const first = ledger.nodes()[0]!.unreachableSince;
-    ledger.unreachable('delta');
+    ledger.ingest('alpha', page([job(), job('2', { state: 'done', endedAt: 3, durationMs: 1 })]));
+    ledger.unreachable('alpha'); const first = ledger.nodes()[0]!.unreachableSince;
+    ledger.unreachable('alpha');
     expect(ledger.nodes()[0]).toMatchObject({ cursor: '2', unreachableSince: first });
-    expect(ledger.get('delta:1')?.job.state).toBe('node-lost'); expect(ledger.get('delta:2')?.job.state).toBe('done');
-    ledger.ingest('delta', page([], 2));
-    expect(ledger.get('delta:1')?.job.state).toBe('running'); expect(ledger.nodes()[0]!.unreachableSince).toBeNull();
+    expect(ledger.get('alpha:1')?.job.state).toBe('node-lost'); expect(ledger.get('alpha:2')?.job.state).toBe('done');
+    ledger.ingest('alpha', page([], 2));
+    expect(ledger.get('alpha:1')?.job.state).toBe('running'); expect(ledger.nodes()[0]!.unreachableSince).toBeNull();
     expect(ledger.changes().changes.map(c => c.job.state)).toContain('node-lost');
   });
   it('retains identities, cursors, and dirty local changes across a reopen', () => {
     const { dir, store, ledger } = fixture();
-    ledger.ingest('delta', page([job()])); insert(store);
+    ledger.ingest('alpha', page([job()])); insert(store);
     const node = ledger.node; store.close();
     const reopened = new Store(dir); cleanup.push(() => reopened.close());
-    expect(reopened.ledger.node).toBe(node); expect(reopened.ledger.cursor('delta')).toBe('1');
+    expect(reopened.ledger.node).toBe(node); expect(reopened.ledger.cursor('alpha')).toBe('1');
     expect(reopened.ledger.list().jobs).toHaveLength(2);
     expect(reopened.ledger.changes().changes.some(c => c.job.localId === 'local')).toBe(true);
   });
@@ -252,28 +252,28 @@ describe('the durable ledger', () => {
     const { store } = fixture();
     let now = 100 * 86400000;
     const ledger = new JobLedger(store.db, { get: id => store.get(id), all: () => store.list() }, () => now);
-    ledger.ingest('delta', page([job('1', { state: 'done', endedAt: 12, durationMs: 10, stamp: { sessionId: 's', sessionTitle: 'Title', pid: 10 } }), job('2')]));
+    ledger.ingest('alpha', page([job('1', { state: 'done', endedAt: 12, durationMs: 10, stamp: { sessionId: 's', sessionTitle: 'Title', pid: 10 } }), job('2')]));
     expect(() => ledger.compact(90, () => { throw new Error('interrupted'); })).toThrow('interrupted');
-    expect(ledger.get('delta:1')?.job.compacted).toBe(false);
+    expect(ledger.get('alpha:1')?.job.compacted).toBe(false);
     expect(ledger.compact(90)).toBe(1);
-    expect(ledger.get('delta:1')?.job).toMatchObject({ compacted: true, stamp: { sessionId: 's', sessionTitle: 'Title' } });
-    expect(ledger.get('delta:1')?.job.stamp.pid).toBeUndefined();
-    expect(ledger.changes().changes.filter(c => c.job.id === 'delta:1')).toHaveLength(1);
+    expect(ledger.get('alpha:1')?.job).toMatchObject({ compacted: true, stamp: { sessionId: 's', sessionTitle: 'Title' } });
+    expect(ledger.get('alpha:1')?.job.stamp.pid).toBeUndefined();
+    expect(ledger.changes().changes.filter(c => c.job.id === 'alpha:1')).toHaveLength(1);
     expect(ledger.compact(90)).toBe(0); expect(ledger.list().jobs).toHaveLength(2);
-    ledger.ingest('delta', page([job('3', { state: 'done', createdAt: now - 10, startedAt: now - 9, endedAt: now - 1, durationMs: 8 })], 2));
+    ledger.ingest('alpha', page([job('3', { state: 'done', createdAt: now - 10, startedAt: now - 9, endedAt: now - 1, durationMs: 8 })], 2));
     expect(ledger.compact(1)).toBe(0); now += 2 * 86400000; expect(ledger.compact(1)).toBe(1);
     for (const retention of [-1, 1.5, 3651]) expect(() => ledger.compact(retention)).toThrow();
   });
   it('filters and counts every supported field, pages equal timestamps, and rejects incompatible cursors', () => {
     const { ledger } = fixture();
-    ledger.ingest('delta', page([job('1'), job('2', { kind: 'download', state: 'queued', stamp: { sessionId: 'other', origin: 'service' }, route: 'download', summary: 'Install model' }), job('3', { parentId: 'delta:1' })]));
+    ledger.ingest('alpha', page([job('1'), job('2', { kind: 'download', state: 'queued', stamp: { sessionId: 'other', origin: 'service' }, route: 'download', summary: 'Install model' }), job('3', { parentId: 'alpha:1' })]));
     for (const q of [{ session: 'session-1' }, { origin: 'cli' as const }, { kind: ['llm-request' as const] }, { state: ['running' as const] }, { route: 'local' }, { text: 'review' }]) expect(ledger.list(q).jobs).toHaveLength(2);
     expect(ledger.list({ node: 'other' }).jobs).toEqual([]); expect(ledger.list({ from: 2 }).jobs).toEqual([]); expect(ledger.list({ to: 1 }).jobs).toHaveLength(3);
     const first = ledger.list({ limit: 1, order: 'asc' }); const second = ledger.list({ limit: 1, order: 'asc', page: first.next! });
     expect(first.jobs[0]!.id).not.toBe(second.jobs[0]!.id);
     expect(() => ledger.list({ page: first.next!, order: 'desc' })).toThrow(/page/);
-    expect(ledger.get('delta:1')?.children.map(j => j.id)).toEqual(['delta:3']);
-    expect(ledger.get('delta:3')?.parent?.id).toBe('delta:1');
+    expect(ledger.get('alpha:1')?.children.map(j => j.id)).toEqual(['alpha:3']);
+    expect(ledger.get('alpha:3')?.parent?.id).toBe('alpha:1');
     expect(ledger.counts({ session: 'session-1' }).running).toBe(2);
     for (const q of [{ limit: 0 }, { state: ['bogus'] }, { sort: 'unknown' }, { from: NaN }, { token: 'private' }]) expect(() => ledger.list(q as never)).toThrow();
   });
@@ -283,7 +283,7 @@ describe('the durable ledger', () => {
     ledger.refreshLive([{ ...store.get('local')!, activityLine: 'PRIVATE_ANSWER_SENTINEL', lastActivityAt: 4, stalled: true }]);
     expect(ledger.list().jobs[0]!.activityLine).toBe('Output activity');
     expect(JSON.stringify(ledger.list())).not.toContain('PRIVATE_ANSWER_SENTINEL');
-    expect(() => ledger.ingest('delta', page([{ ...job(), prompt: 'PRIVATE_PROMPT_SENTINEL' } as LedgerJob]))).toThrow();
+    expect(() => ledger.ingest('alpha', page([{ ...job(), prompt: 'PRIVATE_PROMPT_SENTINEL' } as LedgerJob]))).toThrow();
     const rows = JSON.stringify(store.db.prepare('select body from ledger_changes').all());
     expect(rows).not.toContain('PRIVATE_');
     store.db.exec('pragma wal_checkpoint(full)');
@@ -301,44 +301,44 @@ describe('the durable ledger', () => {
   });
   it('keeps node progress transient and leaves jobs running when a sink rejects delivery', async () => {
     const { store, ledger } = fixture();
-    ledger.ingest('delta', page([job('1', { state: 'stalled', activityLine: 'PRIVATE_REMOTE_LINE' })]));
-    expect(ledger.get('delta:1')?.job.activityLine).toBe('PRIVATE_REMOTE_LINE');
+    ledger.ingest('alpha', page([job('1', { state: 'stalled', activityLine: 'PRIVATE_REMOTE_LINE' })]));
+    expect(ledger.get('alpha:1')?.job.activityLine).toBe('PRIVATE_REMOTE_LINE');
     expect(JSON.stringify(store.db.prepare('select body from ledger_remote').all())).not.toContain('PRIVATE_REMOTE_LINE');
     expect(JSON.stringify(ledger.changes())).not.toContain('PRIVATE_REMOTE_LINE');
     ledger.setSink({ emit: async () => { throw new Error('unavailable'); } });
     expect(ledger.checkAlerts()).toHaveLength(1); await Promise.resolve();
-    expect(ledger.get('delta:1')?.job.state).toBe('stalled');
+    expect(ledger.get('alpha:1')?.job.state).toBe('stalled');
   });
   it('emits deduplicated failure, stall, and route-specific duration alerts after eight completed samples', () => {
     const { ledger } = fixture(), sink = new MemoryAlertSink(); ledger.setSink(sink);
     const samples = Array.from({ length: 8 }, (_, i) => job(String(i), { state: 'done', endedAt: 12, durationMs: 10 }));
-    ledger.ingest('delta', page([...samples.slice(0, 7), job('slow'), job('stalled', { state: 'stalled' }), failedAgo('failed', 1000)]));
+    ledger.ingest('alpha', page([...samples.slice(0, 7), job('slow'), job('stalled', { state: 'stalled' }), failedAgo('failed', 1000)]));
     expect(ledger.checkAlerts().map(a => a.type).sort()).toEqual(['job.failed', 'job.stalled']);
-    ledger.ingest('delta', page([samples[7]!], 10));
-    expect(ledger.checkAlerts()).toMatchObject([{ type: 'job.over-usual-time', jobId: 'delta:slow', samples: 8, usualMs: 10 }]);
+    ledger.ingest('alpha', page([samples[7]!], 10));
+    expect(ledger.checkAlerts()).toMatchObject([{ type: 'job.over-usual-time', jobId: 'alpha:slow', samples: 8, usualMs: 10 }]);
     expect(ledger.checkAlerts()).toEqual([]); expect(sink.events).toHaveLength(3);
     expect(ledger.alerts()).toEqual(sink.events);
   });
   it('does not alert on failures that ended long ago, such as history read on a first start', () => {
     const { ledger } = fixture();
-    ledger.ingest('delta', page([{ ...failedAgo('old', 2 * 3600000), failureReason: 'Connection refused' }, failedAgo('recent', 60000)]));
-    expect(ledger.checkAlerts().map(a => a.jobId)).toEqual(['delta:recent']);
+    ledger.ingest('alpha', page([{ ...failedAgo('old', 2 * 3600000), failureReason: 'Connection refused' }, failedAgo('recent', 60000)]));
+    expect(ledger.checkAlerts().map(a => a.jobId)).toEqual(['alpha:recent']);
   });
   it('uses completion order and suppresses repeated reasons across restarts and alert windows', () => {
     vi.useFakeTimers();
     const { dir, store, ledger } = fixture();
     const first = { ...failedAgo('first', 3000), failureReason: 'Timed out after 4 seconds on attempt 12' };
     const repeat = { ...failedAgo('repeat', 2000), failureReason: 'Timed out after 120 seconds on attempt 8' };
-    ledger.ingest('delta', page([repeat, first]));
-    expect(ledger.checkAlerts().map(a => a.id)).toEqual(['delta:first:job.failed']);
+    ledger.ingest('alpha', page([repeat, first]));
+    expect(ledger.checkAlerts().map(a => a.id)).toEqual(['alpha:first:job.failed']);
     store.close();
     const reopened = new Store(dir);
     cleanup.push(() => reopened.close());
-    reopened.ledger.ingest('delta', page([{ ...failedAgo('again', 1000), failureReason: first.failureReason }], 2));
+    reopened.ledger.ingest('alpha', page([{ ...failedAgo('again', 1000), failureReason: first.failureReason }], 2));
     expect(reopened.ledger.checkAlerts()).toEqual([]);
-    expect(reopened.ledger.alerts().map(a => a.id)).toEqual(['delta:first:job.failed']);
+    expect(reopened.ledger.alerts().map(a => a.id)).toEqual(['alpha:first:job.failed']);
     vi.setSystemTime(Date.now() + 2 * 3600000);
-    reopened.ledger.ingest('delta', page([{ ...failedAgo('later', 1000), failureReason: first.failureReason }], 3));
+    reopened.ledger.ingest('alpha', page([{ ...failedAgo('later', 1000), failureReason: first.failureReason }], 3));
     expect(reopened.ledger.checkAlerts()).toEqual([]);
   });
   it('alerts on a different reason and resets the route after a success', () => {
@@ -347,23 +347,23 @@ describe('the durable ledger', () => {
     const other = { ...failedAgo('other', 3000), failureReason: 'Request rejected' };
     const success = { ...failedAgo('success', 2000), state: 'done' as const };
     const again = { ...failedAgo('again', 1000), failureReason: first.failureReason };
-    ledger.ingest('delta', page([first, other]));
-    expect(ledger.checkAlerts().map(a => a.jobId)).toEqual(['delta:first', 'delta:other']);
-    ledger.ingest('delta', page([again, success], 2));
-    expect(ledger.checkAlerts().map(a => a.jobId)).toEqual(['delta:again']);
+    ledger.ingest('alpha', page([first, other]));
+    expect(ledger.checkAlerts().map(a => a.jobId)).toEqual(['alpha:first', 'alpha:other']);
+    ledger.ingest('alpha', page([again, success], 2));
+    expect(ledger.checkAlerts().map(a => a.jobId)).toEqual(['alpha:again']);
   });
   it('does not alert on a failure that failover moved to another route, but does when the retry fails too', () => {
     const { ledger } = fixture();
-    ledger.ingest('delta', page([{ ...failedAgo('first', 2000), retriedAs: 'delta:second' }, { ...failedAgo('second', 1000), retryOf: 'delta:first' }]));
-    expect(ledger.checkAlerts().map(a => a.jobId)).toEqual(['delta:second']);
+    ledger.ingest('alpha', page([{ ...failedAgo('first', 2000), retriedAs: 'alpha:second' }, { ...failedAgo('second', 1000), retryOf: 'alpha:first' }]));
+    expect(ledger.checkAlerts().map(a => a.jobId)).toEqual(['alpha:second']);
   });
   it('applies alert switches, the duration multiplier, and the minimum sample count', () => {
     const { ledger } = fixture();
     const settings = { stalled: false, failed: false, overUsualTime: false, usualMultiple: 4, minSamples: 2 };
-    ledger.ingest('delta', page([job('sample', { state: 'done', endedAt: 30002, durationMs: 30000 }), job('slow'), job('stalled', { state: 'stalled' }), failedAgo('failed', 1000)]));
+    ledger.ingest('alpha', page([job('sample', { state: 'done', endedAt: 30002, durationMs: 30000 }), job('slow'), job('stalled', { state: 'stalled' }), failedAgo('failed', 1000)]));
     expect(ledger.checkAlerts(settings)).toEqual([]);
     expect(ledger.checkAlerts({ ...settings, overUsualTime: true })).toEqual([]);
-    ledger.ingest('delta', page([job('sample2', { state: 'done', endedAt: 30002, durationMs: 30000 })], 4));
+    ledger.ingest('alpha', page([job('sample2', { state: 'done', endedAt: 30002, durationMs: 30000 })], 4));
     expect(ledger.checkAlerts({ ...settings, overUsualTime: true })).toMatchObject([{ type: 'job.over-usual-time', usualMs: 30000, samples: 2 }]);
     expect(ledger.checkAlerts({ ...settings, failed: true, stalled: true }).map(event => event.type).sort()).toEqual(['job.failed', 'job.stalled']);
   });
@@ -390,58 +390,58 @@ describe('node polling', () => {
       if (since === 9) { expired = true; return new Response(JSON.stringify({ error: { code: 'cursor_expired', oldest: '20' } }), { status: 410 }); }
       return new Response(JSON.stringify(page([job(String(since + 1))], since, true)));
     });
-    const poller = new JobPoller(ledger, () => [{ node: 'delta', url: 'http://localhost' }], request as typeof fetch);
+    const poller = new JobPoller(ledger, () => [{ node: 'alpha', url: 'http://localhost' }], request as typeof fetch);
     await poller.poll(); poller.close();
     expect(expired).toBe(true); expect(request).toHaveBeenCalledTimes(11);
     expect(ledger.nodes()[0]).toMatchObject({ cursor: '21', unreachableSince: null, gap: { from: '9', to: '20' } });
-    expect(ledger.get('delta:21')?.job.state).toBe('running');
+    expect(ledger.get('alpha:21')?.job.state).toBe('running');
   });
   it('bounds repeated advancing expiry responses without marking the node unreachable', async () => {
     const { ledger } = fixture();
     const request = vi.fn(async (url: string | URL | Request) => new Response(JSON.stringify({ error: { code: 'cursor_expired', oldest: String(Number(new URL(String(url)).searchParams.get('since')) + 1) } }), { status: 410 }));
-    const poller = new JobPoller(ledger, () => [{ node: 'delta', url: 'http://localhost' }], request as typeof fetch);
+    const poller = new JobPoller(ledger, () => [{ node: 'alpha', url: 'http://localhost' }], request as typeof fetch);
     await poller.poll(); poller.close();
     expect(request).toHaveBeenCalledTimes(10);
     expect(ledger.nodes()[0]).toMatchObject({ cursor: '10', unreachableSince: null, gap: { from: '9', to: '10' } });
   });
   it('recovers expired history immediately, keeps the gap, and settles only jobs with newer events', async () => {
     const { store, ledger } = fixture();
-    ledger.ingest('delta', page([job('1', { state: 'stalled' }), job('2'), job('3', { state: 'done', endedAt: 12, durationMs: 10 })]));
-    ledger.unreachable('delta');
+    ledger.ingest('alpha', page([job('1', { state: 'stalled' }), job('2'), job('3', { state: 'done', endedAt: 12, durationMs: 10 })]));
+    ledger.unreachable('alpha');
     const request = vi.fn(async (url: string | URL | Request) => {
       const since = new URL(String(url)).searchParams.get('since');
       if (since === '3') return new Response(JSON.stringify({ error: { code: 'cursor_expired', oldest: '10', retentionDays: 7, prompt: 'PRIVATE_GAP_PROMPT', answer: 'PRIVATE_GAP_ANSWER' } }), { status: 410 });
       expect(ledger.nodes()[0]).toMatchObject({ cursor: '10', unreachableSince: null });
       return new Response(JSON.stringify(page([job('2', { state: 'done', endedAt: 12, durationMs: 10 }), job('4')], 10)));
     });
-    const poller = new JobPoller(ledger, () => [{ node: 'delta', url: 'http://localhost' }], request as typeof fetch);
+    const poller = new JobPoller(ledger, () => [{ node: 'alpha', url: 'http://localhost' }], request as typeof fetch);
     const before = Date.now(); await poller.poll(); poller.close();
     expect(request).toHaveBeenCalledTimes(2);
     const node = ledger.nodes()[0]!;
     expect(node).toMatchObject({ cursor: '12', unreachableSince: null, gap: { from: '3', to: '10', retentionDays: 7 } });
     expect(node.gap!.at).toBeGreaterThanOrEqual(before); expect(node.gap!.at).toBeLessThanOrEqual(Date.now());
-    expect(ledger.get('delta:1')?.job.state).toBe('node-lost');
-    expect(ledger.get('delta:2')?.job.state).toBe('done'); expect(ledger.get('delta:3')?.job.state).toBe('done');
-    expect(ledger.get('delta:4')?.job.state).toBe('running');
-    ledger.ingest('delta', page([], 12));
+    expect(ledger.get('alpha:1')?.job.state).toBe('node-lost');
+    expect(ledger.get('alpha:2')?.job.state).toBe('done'); expect(ledger.get('alpha:3')?.job.state).toBe('done');
+    expect(ledger.get('alpha:4')?.job.state).toBe('running');
+    ledger.ingest('alpha', page([], 12));
     expect(ledger.nodes()[0]!.gap).toEqual(node.gap);
-    expect(ledger.changes().changes.filter(c => c.job.id === 'delta:1').at(-1)?.job.state).toBe('node-lost');
+    expect(ledger.changes().changes.filter(c => c.job.id === 'alpha:1').at(-1)?.job.state).toBe('node-lost');
     expect(ledger.checkAlerts()).toEqual([]);
     expect(JSON.stringify(store.db.prepare('select gap from ledger_nodes').all())).not.toContain('PRIVATE_GAP_');
     expect(JSON.stringify(ledger.changes())).not.toContain('PRIVATE_GAP_');
-    ledger.ingest('delta', page([job('1')], 12));
-    expect(ledger.get('delta:1')?.job.state).toBe('running');
+    ledger.ingest('alpha', page([job('1')], 12));
+    expect(ledger.get('alpha:1')?.job.state).toBe('running');
   });
   it('replaces consecutive gaps and compares full unsigned 64-bit cursors', async () => {
     const { ledger } = fixture();
-    ledger.recoverGap('delta', { at: 1, from: '0', to: '9007199254740992' });
+    ledger.recoverGap('alpha', { at: 1, from: '0', to: '9007199254740992' });
     const replies = [
       new Response(JSON.stringify({ error: { code: 'cursor_expired', oldest: '9007199254740993', retentionDays: 7 } }), { status: 410 }),
       new Response(JSON.stringify({ error: { code: 'cursor_expired', oldest: '18446744073709551615', retentionDays: 'invalid' } }), { status: 410 }),
       new Response(JSON.stringify({ ...page([]), next: '18446744073709551615' })),
     ];
     const request = vi.fn(async () => replies.shift()!);
-    const poller = new JobPoller(ledger, () => [{ node: 'delta', url: 'http://localhost' }], request as typeof fetch);
+    const poller = new JobPoller(ledger, () => [{ node: 'alpha', url: 'http://localhost' }], request as typeof fetch);
     await poller.poll(); poller.close();
     expect(request).toHaveBeenCalledTimes(3);
     expect(ledger.nodes()[0]).toMatchObject({ cursor: '18446744073709551615', unreachableSince: null, gap: { from: '9007199254740993', to: '18446744073709551615' } });
@@ -452,9 +452,9 @@ describe('node polling', () => {
     ...['bad', '01', '-1', '18446744073709551616', '2', '1', 3, null].map(oldest => ({ error: { code: 'cursor_expired', oldest } })),
     { error: { code: 'future_cursor', oldest: '3' } }, {}, null, 'non-JSON',
   ])('keeps the cursor and marks the node unreachable for an invalid expiry: %j', async body => {
-    const { ledger } = fixture(); ledger.ingest('delta', page([job(), job('2')]));
+    const { ledger } = fixture(); ledger.ingest('alpha', page([job(), job('2')]));
     const request = vi.fn(async () => new Response(typeof body === 'string' ? body : JSON.stringify(body), { status: 410 }));
-    const poller = new JobPoller(ledger, () => [{ node: 'delta', url: 'http://localhost' }], request as typeof fetch);
+    const poller = new JobPoller(ledger, () => [{ node: 'alpha', url: 'http://localhost' }], request as typeof fetch);
     await poller.poll(); poller.close();
     expect(request).toHaveBeenCalledTimes(1);
     expect(ledger.nodes()[0]).toMatchObject({ cursor: '2', gap: null });
@@ -462,7 +462,7 @@ describe('node polling', () => {
   });
   it.each(['future_cursor', 'invalid_cursor'])('keeps HTTP 400 handling for %s', async code => {
     const { ledger } = fixture();
-    const poller = new JobPoller(ledger, () => [{ node: 'delta', url: 'http://localhost' }], (async () => new Response(JSON.stringify({ error: { code, oldest: '10' } }), { status: 400 })) as typeof fetch);
+    const poller = new JobPoller(ledger, () => [{ node: 'alpha', url: 'http://localhost' }], (async () => new Response(JSON.stringify({ error: { code, oldest: '10' } }), { status: 400 })) as typeof fetch);
     await poller.poll(); poller.close();
     expect(ledger.nodes()[0]).toMatchObject({ cursor: '0', gap: null });
     expect(ledger.nodes()[0]!.unreachableSince).not.toBeNull();
@@ -471,9 +471,9 @@ describe('node polling', () => {
     vi.useFakeTimers();
     const { ledger } = fixture();
     const request = vi.fn((_url: unknown, options?: RequestInit) => new Promise<Response>((_resolve, reject) => options?.signal?.addEventListener('abort', () => reject(new Error('aborted')))));
-    const poller = new JobPoller(ledger, () => [{ node: 'delta', url: 'http://127.0.0.1:8470' }], request as typeof fetch);
+    const poller = new JobPoller(ledger, () => [{ node: 'alpha', url: 'http://127.0.0.1:8470' }], request as typeof fetch);
     const pending = poller.poll(); await vi.advanceTimersByTimeAsync(3000); await pending;
-    expect(ledger.cursor('delta')).toBe('0'); expect(ledger.nodes()[0]!.unreachableSince).not.toBeNull();
+    expect(ledger.cursor('alpha')).toBe('0'); expect(ledger.nodes()[0]!.unreachableSince).not.toBeNull();
     expect((request.mock.calls[0]![1]!.signal as AbortSignal).aborted).toBe(true);
     poller.close();
   });
@@ -484,17 +484,17 @@ describe('node polling', () => {
       const since = new URL(String(url)).searchParams.get('since');
       return new Response(JSON.stringify(since === '0' ? page([job()], 0, true) : page([], 1)));
     });
-    const poller = new JobPoller(ledger, () => [{ node: 'delta', url: 'http://127.0.0.1:8470' }], request as typeof fetch);
-    await Promise.all([poller.poll(), poller.poll()]); expect(request).toHaveBeenCalledTimes(2); expect(ledger.cursor('delta')).toBe('1');
-    fail = true; await poller.poll(); expect(ledger.get('delta:1')?.job.state).toBe('node-lost');
-    fail = false; await poller.poll(); expect(ledger.get('delta:1')?.job.state).toBe('running');
+    const poller = new JobPoller(ledger, () => [{ node: 'alpha', url: 'http://127.0.0.1:8470' }], request as typeof fetch);
+    await Promise.all([poller.poll(), poller.poll()]); expect(request).toHaveBeenCalledTimes(2); expect(ledger.cursor('alpha')).toBe('1');
+    fail = true; await poller.poll(); expect(ledger.get('alpha:1')?.job.state).toBe('node-lost');
+    fail = false; await poller.poll(); expect(ledger.get('alpha:1')?.job.state).toBe('running');
     poller.close(); await poller.poll(); expect(request).toHaveBeenCalledTimes(4);
   });
   it('does not advance the cursor for malformed replies or redirects', async () => {
     const { ledger } = fixture();
     for (const response of [new Response('invalid'), new Response('{}'), new Response('', { status: 302 })]) {
-      const poller = new JobPoller(ledger, () => [{ node: 'delta', url: 'http://localhost' }], (async () => response) as typeof fetch);
-      await poller.poll(); expect(ledger.cursor('delta')).toBe('0'); expect(ledger.nodes()[0]!.unreachableSince).not.toBeNull(); poller.close();
+      const poller = new JobPoller(ledger, () => [{ node: 'alpha', url: 'http://localhost' }], (async () => response) as typeof fetch);
+      await poller.poll(); expect(ledger.cursor('alpha')).toBe('0'); expect(ledger.nodes()[0]!.unreachableSince).not.toBeNull(); poller.close();
     }
   });
 });

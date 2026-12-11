@@ -625,7 +625,7 @@ export class Supervisor {
     }
 
     if (process.platform === 'win32' && !(this.d.config.jobhostPath && existsSync(this.d.config.jobhostPath))) {
-      return reject('adapter_unavailable', 'The Windows job host (jobhost.exe) was not found, so jobs cannot be contained. Build it with pnpm build:jobhost.');
+      return reject('adapter_unavailable', 'The Windows job host (jobhost.exe) was not found, so jobs cannot be contained. Build it with pnpm --filter @augur/augurd build:jobhost.');
     }
     let prompt: string;
     try { prompt = req.prompt.text ?? readFileSync(realOf(req.prompt.file as string) ?? (req.prompt.file as string), 'utf8'); } catch { return reject('bad_request', 'The prompt file could not be read.'); }

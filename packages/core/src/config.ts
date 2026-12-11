@@ -66,7 +66,8 @@ export function migrateConfig(value: unknown): AppConfig {
 
 function syncConfig(value: unknown): AppConfig['sync'] {
   const s = obj(value);
-  return typeof s.relay === 'string' ? { relay: s.relay, channel: typeof s.channel === 'string' ? s.channel : '', pwaUrl: typeof s.pwaUrl === 'string' ? s.pwaUrl : '', shareKeys: s.shareKeys === true, ...(typeof s.seenAt === 'string' ? { seenAt: s.seenAt } : {}) } : null;
+  if (![s.relay, s.pwaUrl, s.channel].some(value => typeof value === 'string')) return null;
+  return { relay: typeof s.relay === 'string' ? s.relay : '', channel: typeof s.channel === 'string' ? s.channel : '', pwaUrl: typeof s.pwaUrl === 'string' ? s.pwaUrl : '', shareKeys: s.shareKeys === true, ...(typeof s.seenAt === 'string' ? { seenAt: s.seenAt } : {}) };
 }
 
 function secretSources(value: unknown): AppConfig['secretSources'] {

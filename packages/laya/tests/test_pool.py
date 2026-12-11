@@ -112,17 +112,17 @@ class PoolTests(unittest.TestCase):
         busy_hits, busy_url = self.s(load={"busy": True, "reasons": ["GPU use over 80%"], "ready": True})
         ok_hits, ok_url = self.s(load={"busy": False, "ready": True})
         data = {
-            "servers": [{"name": "delta", "url": busy_url}, {"name": "bravo", "url": ok_url}],
-            "syncHosts": [{"host": "user@bravo", "rows": False}],
+            "servers": [{"name": "alpha", "url": busy_url}, {"name": "delta", "url": ok_url}],
+            "syncHosts": [{"host": "user@delta", "rows": False}],
         }
         servers = servers_from_config(data, {})
-        self.assertEqual([(s["name"], s["url"]) for s in servers], [("delta", busy_url), ("bravo", ok_url)])
+        self.assertEqual([(s["name"], s["url"]) for s in servers], [("alpha", busy_url), ("delta", ok_url)])
         pool = Pool(servers, clock=lambda: self.now[0])
         report = pool.health()
-        self.assertIsNone(report["bravo"])
-        self.assertIn("busy", report["delta"])
+        self.assertIsNone(report["delta"])
+        self.assertIn("busy", report["alpha"])
         out, name = pool.post("/v1/systemone", {})
-        self.assertEqual((out, name), ({"ok": True}, "bravo"))
+        self.assertEqual((out, name), ({"ok": True}, "delta"))
         self.assertEqual(ok_hits["post"], 1)
         self.assertEqual(busy_hits["post"], 0)
 
@@ -130,16 +130,16 @@ class PoolTests(unittest.TestCase):
 class ConfigTests(unittest.TestCase):
     def test_sync_host_alone_is_one_host_with_rows(self):
         self.assertEqual(
-            sync_targets({"syncHost": "user@charlie", "repo": "/srv/augur"}, {}),
-            [{"host": "user@charlie", "rows": True, "name": "charlie"}],
+            sync_targets({"syncHost": "user@bravo", "repo": "D:/work/augur"}, {}),
+            [{"host": "user@bravo", "rows": True, "name": "bravo"}],
         )
 
     def test_sync_hosts_list_defaults_rows_to_true_and_skips_bad_entries(self):
         cfg = {
-            "syncHost": "user@charlie",
+            "syncHost": "user@bravo",
             "syncHosts": [
-                "user@charlie",
-                {"host": "user@bravo", "rows": False},
+                "user@bravo",
+                {"host": "user@delta", "rows": False},
                 {"host": "user@other"},
                 {"host": "user@typo", "rows": "no"},
                 "",
@@ -148,32 +148,26 @@ class ConfigTests(unittest.TestCase):
             ],
         }
         self.assertEqual(sync_targets(cfg, {}), [
-            {"host": "user@charlie", "rows": True, "name": "charlie"},
-            {"host": "user@bravo", "rows": False, "name": "bravo"},
+            {"host": "user@bravo", "rows": True, "name": "bravo"},
+            {"host": "user@delta", "rows": False, "name": "delta"},
             {"host": "user@other", "rows": True, "name": "other"},
             {"host": "user@typo", "rows": True, "name": "typo"},
         ])
 
     def test_laya_sync_host_replaces_sync_hosts_with_one_host_that_has_rows(self):
-        cfg = {"syncHosts": [{"host": "user@bravo", "rows": False}]}
+        cfg = {"syncHosts": [{"host": "user@delta", "rows": False}]}
         self.assertEqual(
-            sync_targets(cfg, {"LAYA_SYNC_HOST": "user@charlie"}),
-            [{"host": "user@charlie", "rows": True, "name": "charlie"}],
+            sync_targets(cfg, {"LAYA_SYNC_HOST": "user@bravo"}),
+            [{"host": "user@bravo", "rows": True, "name": "bravo"}],
         )
 
-    def test_the_older_environment_name_still_works_and_the_new_one_wins(self):
-        cfg = {"syncHosts": [{"host": "user@bravo", "rows": False}]}
-        self.assertEqual(sync_targets(cfg, {"LAYA_BILBO": "user@charlie"}), [{"host": "user@charlie", "rows": True, "name": "charlie"}])
-        both = {"LAYA_BILBO": "user@charlie", "LAYA_SYNC_HOST": "user@delta"}
-        self.assertEqual(sync_targets(cfg, both), [{"host": "user@delta", "rows": True, "name": "delta"}])
-
     def test_a_host_without_a_user_uses_the_whole_string_as_its_name(self):
-        self.assertEqual(sync_targets({"syncHosts": ["bravo"]}, {}), [{"host": "bravo", "rows": True, "name": "bravo"}])
+        self.assertEqual(sync_targets({"syncHosts": ["delta"]}, {}), [{"host": "delta", "rows": True, "name": "delta"}])
 
     def test_load_config_returns_sync_hosts_unchanged(self):
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "laya.json")
-            payload = {"syncHost": "user@charlie", "syncHosts": [{"host": "user@bravo", "rows": False}]}
+            payload = {"syncHost": "user@bravo", "syncHosts": [{"host": "user@delta", "rows": False}]}
             with open(path, "w", encoding="utf-8", newline="\n") as f:
                 json.dump(payload, f)
             self.assertEqual(load_config(path), payload)
@@ -181,31 +175,31 @@ class ConfigTests(unittest.TestCase):
 
     def test_a_sync_host_without_a_server_entry_is_still_in_the_pool(self):
         data = {
-            "servers": [{"name": "delta", "url": "http://127.0.0.1:8010"}],
-            "syncHost": "user@charlie",
-            "syncHosts": [{"host": "user@bravo", "rows": False}],
+            "servers": [{"name": "alpha", "url": "http://127.0.0.1:8010"}],
+            "syncHost": "user@bravo",
+            "syncHosts": [{"host": "user@delta", "rows": False}],
         }
         self.assertEqual(servers_from_config(data, {}), [
-            {"name": "delta", "url": "http://127.0.0.1:8010"},
-            {"name": "charlie", "url": "http://charlie:8010"},
+            {"name": "alpha", "url": "http://127.0.0.1:8010"},
             {"name": "bravo", "url": "http://bravo:8010"},
+            {"name": "delta", "url": "http://delta:8010"},
         ])
 
     def test_a_sync_host_that_matches_a_server_name_is_not_listed_twice(self):
         data = {
-            "servers": [{"name": "bravo", "url": "http://192.0.2.60:8010"}],
-            "syncHosts": [{"host": "user@bravo", "rows": False}],
+            "servers": [{"name": "delta", "url": "http://198.51.100.20:8010"}],
+            "syncHosts": [{"host": "user@delta", "rows": False}],
         }
-        self.assertEqual(servers_from_config(data, {}), [{"name": "bravo", "url": "http://192.0.2.60:8010"}])
+        self.assertEqual(servers_from_config(data, {}), [{"name": "delta", "url": "http://198.51.100.20:8010"}])
 
-    def test_the_live_config_keeps_exactly_three_servers(self):
+    def test_three_servers_stay_three_when_the_sync_host_matches_one(self):
         data = {
             "servers": [
-                {"name": "delta", "url": "http://127.0.0.1:8010"},
-                {"name": "charlie", "url": "http://192.0.2.154:8010"},
-                {"name": "bravo", "url": "http://192.0.2.60:8010"},
+                {"name": "alpha", "url": "http://127.0.0.1:8010"},
+                {"name": "bravo", "url": "http://198.51.100.10:8010"},
+                {"name": "delta", "url": "http://198.51.100.20:8010"},
             ],
-            "syncHost": "strider@192.0.2.154",
+            "syncHost": "user@198.51.100.10",
         }
         servers = servers_from_config(data, {})
         self.assertEqual(len(servers), 3)
@@ -213,73 +207,73 @@ class ConfigTests(unittest.TestCase):
 
     def test_an_ip_sync_host_matches_a_server_url_host(self):
         data = {
-            "servers": [{"name": "charlie", "url": "http://192.0.2.154"}],
-            "syncHost": "strider@192.0.2.154",
+            "servers": [{"name": "bravo", "url": "http://198.51.100.10"}],
+            "syncHost": "user@198.51.100.10",
         }
         self.assertEqual(servers_from_config(data, {}), data["servers"])
 
     def test_sync_targets_keeps_an_explicit_server_name(self):
-        data = {"syncHosts": [{"host": "strider@ssh-alias", "rows": False, "server": " charlie "}]}
+        data = {"syncHosts": [{"host": "user@ssh-alias", "rows": False, "server": " bravo "}]}
         self.assertEqual(sync_targets(data, {}), [
-            {"host": "strider@ssh-alias", "rows": False, "name": "ssh-alias", "server": "charlie"},
+            {"host": "user@ssh-alias", "rows": False, "name": "ssh-alias", "server": "bravo"},
         ])
 
     def test_an_explicit_server_name_links_an_unmatched_ssh_alias(self):
         data = {
-            "servers": [{"name": "charlie", "url": "http://192.0.2.154:8010"}],
-            "syncHosts": [{"host": "strider@ssh-alias", "rows": False, "server": "charlie"}],
+            "servers": [{"name": "bravo", "url": "http://198.51.100.10:8010"}],
+            "syncHosts": [{"host": "user@ssh-alias", "rows": False, "server": "bravo"}],
         }
         self.assertEqual(servers_from_config(data, {}), data["servers"])
 
     def test_an_unknown_or_invalid_server_key_falls_back_to_hostname_matching(self):
-        for server in ("missing", "", None, 3, ["charlie"]):
+        for server in ("missing", "", None, 3, ["bravo"]):
             with self.subTest(server=server):
                 data = {
-                    "servers": [{"name": "charlie", "url": "http://192.0.2.154:8010"}],
-                    "syncHosts": [{"host": "strider@192.0.2.154", "server": server}],
+                    "servers": [{"name": "bravo", "url": "http://198.51.100.10:8010"}],
+                    "syncHosts": [{"host": "user@198.51.100.10", "server": server}],
                 }
                 self.assertEqual(servers_from_config(data, {}), data["servers"])
-                data["syncHosts"][0]["host"] = "strider@other"
+                data["syncHosts"][0]["host"] = "user@other"
                 self.assertEqual(servers_from_config(data, {}), data["servers"] + [
                     {"name": "other", "url": "http://other:8010"},
                 ])
 
     def test_hostname_matching_ignores_case_for_names_and_urls(self):
         for name, url, host in (
-            ("BrAvO", "http://192.0.2.60:8010", "bravo"),
-            ("mirror", "http://BrAvO:8010", "BRAVO"),
+            ("DeLtA", "http://198.51.100.20:8010", "delta"),
+            ("mirror", "http://DeLtA:8010", "DELTA"),
         ):
             with self.subTest(name=name, url=url, host=host):
-                data = {"servers": [{"name": name, "url": url}], "syncHosts": [f"strider@{host}"]}
+                data = {"servers": [{"name": name, "url": url}], "syncHosts": [f"user@{host}"]}
                 self.assertEqual(servers_from_config(data, {}), data["servers"])
 
     def test_url_host_matching_ignores_scheme_port_and_path(self):
-        for url in ("http://charlie:8020", "https://charlie/api", "https://charlie:9443/api/v1"):
+        for url in ("http://bravo:8020", "https://bravo/api", "https://bravo:9443/api/v1"):
             with self.subTest(url=url):
-                data = {"servers": [{"name": "mirror", "url": url}], "syncHost": "strider@charlie"}
+                data = {"servers": [{"name": "mirror", "url": url}], "syncHost": "user@bravo"}
                 self.assertEqual(servers_from_config(data, {}), data["servers"])
 
     def test_a_malformed_server_url_does_not_prevent_appending_an_unmatched_host(self):
-        data = {"servers": [{"name": "broken", "url": "http://["}], "syncHost": "strider@charlie"}
+        data = {"servers": [{"name": "broken", "url": "http://["}], "syncHost": "user@bravo"}
         self.assertEqual(servers_from_config(data, {}), [
             {"name": "broken", "url": "http://["},
-            {"name": "charlie", "url": "http://charlie:8010"},
+            {"name": "bravo", "url": "http://bravo:8010"},
         ])
 
     def test_missing_servers_keeps_the_local_default_and_adds_the_sync_host(self):
-        servers = servers_from_config({"syncHost": "user@charlie"}, {})
+        servers = servers_from_config({"syncHost": "user@bravo"}, {})
         self.assertEqual(servers, [
             {"name": "local", "url": "http://127.0.0.1:8010"},
-            {"name": "charlie", "url": "http://charlie:8010"},
+            {"name": "bravo", "url": "http://bravo:8010"},
         ])
 
     def test_from_config_reads_the_file_and_the_passed_environment(self):
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "laya.json")
             with open(path, "w", encoding="utf-8", newline="\n") as f:
-                json.dump({"servers": [{"name": "delta", "url": "http://127.0.0.1:8010"}], "syncHosts": ["user@charlie"]}, f)
+                json.dump({"servers": [{"name": "alpha", "url": "http://127.0.0.1:8010"}], "syncHosts": ["user@bravo"]}, f)
             pool = Pool.from_config(path, env={})
-        self.assertEqual([s["name"] for s in pool.servers], ["delta", "charlie"])
+        self.assertEqual([s["name"] for s in pool.servers], ["alpha", "bravo"])
 
 
 if __name__ == "__main__":

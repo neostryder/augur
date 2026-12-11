@@ -4,9 +4,9 @@ import type { ModelEntry } from '../src/index.js';
 
 const model = (id: string, rule: ModelEntry['rule'] = {}): ModelEntry => ({ id, rule, source: 'manual', status: 'confirmed', firstSeen: '2026-10-29T12:00:00Z' });
 const hosts = {
-  self: { name: 'delta', ledger: { models: [{ id: 'gemma-4-12b', state: 'ready' }, { id: 'new-text', uses: ['live text'], strengths: 'Live strength.', limits: 'Live limit.' }] },
-    roles: [{ name: 'describe', chain: ['gemma-4-12b', 'new-text@charlie'] }, { name: 'judge', chain: ['new-text'] }] },
-  peers: [{ name: 'charlie', ledger: { models: [{ id: 'gemma-4-12b' }] } }],
+  self: { name: 'alpha', ledger: { models: [{ id: 'gemma-4-12b', state: 'ready' }, { id: 'new-text', uses: ['live text'], strengths: 'Live strength.', limits: 'Live limit.' }] },
+    roles: [{ name: 'describe', chain: ['gemma-4-12b', 'new-text@bravo'] }, { name: 'judge', chain: ['new-text'] }] },
+  peers: [{ name: 'bravo', ledger: { models: [{ id: 'gemma-4-12b' }] } }],
 };
 
 describe('the Cogitator catalog', () => {
@@ -36,7 +36,7 @@ describe('the Cogitator catalog', () => {
   });
 
   it('reads catalog-level role chains and never invents a chain', () => {
-    const fleet = readFleet({ self: { name: 'delta' }, catalog: { roles: [{ name: 'describe', chain: ['gemma-4-12b'] }] } });
+    const fleet = readFleet({ self: { name: 'alpha' }, catalog: { roles: [{ name: 'describe', chain: ['gemma-4-12b'] }] } });
     expect(fleet.roles[0]).toMatchObject({ chain: ['gemma-4-12b'], servingModel: 'gemma-4-12b', uses: ['image description'] });
     expect(readFleet({}).roles).toEqual([]);
   });
@@ -72,9 +72,9 @@ describe('the Cogitator catalog', () => {
 
   it('reads live role chains and describes a member from its own peer catalog', () => {
     const knowledge = { uses: ['peer text'], strengths: 'Peer strength.', limits: 'Peer limit.' };
-    const fleet = readFleet(hosts, { roles: [{ id: 'describe', chain: ['new-text@charlie'], refuses_degrade: true }] },
-      new Map([['charlie', { engines: [{ id: 'new-text', state: 'ready', memory_mb: 1000, uses_declared: true, ...knowledge }] }]]));
-    expect(fleet.roles[0]).toMatchObject({ name: 'describe', chain: ['new-text@charlie'], refusesDegrade: true, servingMachine: 'charlie', servingModel: 'new-text' });
+    const fleet = readFleet(hosts, { roles: [{ id: 'describe', chain: ['new-text@bravo'], refuses_degrade: true }] },
+      new Map([['bravo', { engines: [{ id: 'new-text', state: 'ready', memory_mb: 1000, uses_declared: true, ...knowledge }] }]]));
+    expect(fleet.roles[0]).toMatchObject({ name: 'describe', chain: ['new-text@bravo'], refusesDegrade: true, servingMachine: 'bravo', servingModel: 'new-text' });
     expect(fleet.machines[0]!.models[1]!.uses).toEqual(['live text']);
     expect(fleet.machines[1]!.models.find(entry => entry.id === 'new-text')).toMatchObject({ state: 'ready', memoryMb: 1000, ...knowledge });
     expect(fleetCatalog(fleet).find(entry => entry.id === 'new-text')).toMatchObject(knowledge);
@@ -86,8 +86,8 @@ describe('the Cogitator catalog', () => {
   });
 
   it('includes inventory entries when a machine has no ledger and keeps ledger state when both list an entry', () => {
-    const fleet = readFleet({ self: { name: 'delta', models: ['laya', 'embeddinggemma-2'], ledger: { models: [{ id: 'laya', state: 'ready' }] } },
-      peers: [{ name: 'charlie', up: false, ledger: null, models: [{ id: 'apple-foundation', uses: ['live on-device text'] }] }] });
+    const fleet = readFleet({ self: { name: 'alpha', models: ['laya', 'embeddinggemma-2'], ledger: { models: [{ id: 'laya', state: 'ready' }] } },
+      peers: [{ name: 'bravo', up: false, ledger: null, models: [{ id: 'apple-foundation', uses: ['live on-device text'] }] }] });
     expect(fleet.machines[0]!.models.map(entry => [entry.id, entry.state])).toEqual([['laya', 'ready'], ['embeddinggemma-2', 'installed']]);
     expect(fleet.machines[1]!.models[0]).toMatchObject({ id: 'apple-foundation', state: 'installed', uses: ['live on-device text'] });
     expect(fleetOffers(fleet, [], []).map(entry => entry.id)).toEqual(['laya', 'embeddinggemma-2', 'apple-foundation']);
@@ -98,7 +98,7 @@ describe('the Cogitator catalog', () => {
     const models = [{ label: 'cogitator/custom-vision', id: 'gemma-4-12b' }, { label: 'cogitator/judge', id: 'judge' }];
     const catalog = fleetCatalog(fleet);
     expect(catalog.map(entry => entry.id)).toEqual(['gemma-4-12b', 'new-text', 'describe', 'judge']);
-    expect(catalog.find(entry => entry.id === 'describe')).toMatchObject({ role: true, chain: ['gemma-4-12b', 'new-text@charlie'] });
+    expect(catalog.find(entry => entry.id === 'describe')).toMatchObject({ role: true, chain: ['gemma-4-12b', 'new-text@bravo'] });
     const offers = fleetOffers(fleet, models, ['cogitator/custom-vision']);
     expect(offers.map(entry => entry.id)).toEqual(['new-text', 'describe', 'judge']);
     expect(offers.find(entry => entry.id === 'judge')).toMatchObject({ missingModel: false, missingRoute: true, model: 'cogitator/judge' });

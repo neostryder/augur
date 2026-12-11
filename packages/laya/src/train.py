@@ -1,4 +1,4 @@
-"""Train, evaluate and manage LoRA adapters for Laya's English checkpoint. Runs on the training machine only.
+"""Train, evaluate and manage LoRA adapters for Laya's English checkpoint. Runs on the training machine.
 
     python train.py train --data data/<file>.jsonl [--data ...] --name <adapter>
                           [--rank 8] [--alpha 16] [--lr 3e-4] [--epochs 6] [--max-len 1024]

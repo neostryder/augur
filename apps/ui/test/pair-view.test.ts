@@ -4,6 +4,7 @@ import { PAIR_TEXT, renderPair } from '../src/views/pair';
 describe('the phone pairing screen', () => {
   it('offers scanning first and setup without a desktop second', () => {
     const html = renderPair({ scanError: '', iosBrowser: false, iosApp: false });
+    expect(html).toContain('Your computer shares API keys only if you turn on key sharing.');
     expect(html).toContain('data-action="sync-scan"');
     expect(html).toContain('data-action="pair-alone"');
     expect(html.indexOf('sync-scan')).toBeLessThan(html.indexOf('pair-alone'));

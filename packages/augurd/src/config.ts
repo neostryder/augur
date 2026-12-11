@@ -3,7 +3,7 @@ import { dirname, join } from 'node:path';
 import { isIP } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import type { LearnSettings } from './decisions.js';
-import type { LedgerAlertSettings } from '@augur/dispatch-protocol';
+import { ledgerWebhookFormat, type LedgerAlertSettings, type LedgerWebhookFormat } from '@augur/dispatch-protocol';
 
 export interface DecisionSettings {
   /** Who answers the typed questions behind `augur pick --task`: Laya servers, Jev with the person's own key, or nobody. */
@@ -49,7 +49,7 @@ export interface WebSettings {
 }
 
 export interface ServiceConfig {
-  ledgerAlerts: LedgerAlertSettings;
+  ledgerAlerts: Omit<LedgerAlertSettings, 'webhookFormat'> & { webhookFormat: LedgerWebhookFormat };
   ledgerNodes?: Array<{ node: string; url: string; keyName?: string }>;
   /** Days a finished job's folder (logs and results) is kept. Job records stay. */
   retentionDays: number;
@@ -172,7 +172,7 @@ export function loadConfig(dir: string): ServiceConfig {
       usualMultiple: Number.isInteger(alerts.usualMultiple) ? num(alerts.usualMultiple, c.ledgerAlerts.usualMultiple, 1, 1000) : c.ledgerAlerts.usualMultiple,
       minSamples: Number.isInteger(alerts.minSamples) ? num(alerts.minSamples, c.ledgerAlerts.minSamples, 1, 10000) : c.ledgerAlerts.minSamples,
       webhookUrl: typeof alerts.webhookUrl === 'string' && webhookAddress(alerts.webhookUrl) ? alerts.webhookUrl : '',
-      webhookFormat: alerts.webhookFormat === 'cresset' ? 'cresset' : 'augur',
+      webhookFormat: ledgerWebhookFormat(alerts.webhookFormat) ?? DEFAULT_CONFIG.ledgerAlerts.webhookFormat,
       webhookKeyName: typeof alerts.webhookKeyName === 'string' && (!alerts.webhookKeyName || /^ledger-alerts\.[A-Za-z0-9_]+$/.test(alerts.webhookKeyName)) ? alerts.webhookKeyName : '',
     },
     ...(Array.isArray(raw.ledgerNodes) ? { ledgerNodes: raw.ledgerNodes.filter((v): v is { node: string; url: string; keyName?: string } => typeof v?.node === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(v.node) && typeof v?.url === 'string' && gatewayAddress(v.url) && (v.keyName === undefined || (typeof v.keyName === 'string' && /^[a-z0-9_-]+\.[A-Za-z0-9_]+$/.test(v.keyName)))) } : {}),

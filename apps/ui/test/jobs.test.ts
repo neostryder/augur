@@ -15,7 +15,7 @@ describe('the ledger Jobs page', () => {
 
   it('renders the default session scope, filters, zero counts, and node health', () => {
     const m = model([job({ state: 'stalled' })]); m.ledger.counts.stalled = 1;
-    m.ledger.nodes = [{ node: 'delta', cursor: '1', lastSeenAt: 1000, unreachableSince: 2000, gap: { at: 3000, from: '0', to: '1', retentionDays: 7 } }];
+    m.ledger.nodes = [{ node: 'alpha', cursor: '1', lastSeenAt: 1000, unreachableSince: 2000, gap: { at: 3000, from: '0', to: '1', retentionDays: 7 } }];
     const html = renderJobs(m);
     expect(html).toContain('aria-pressed="true" data-action="jobs-scope" data-value="session"');
     for (const filter of ['state', 'kind', 'node', 'origin', 'route', 'session', 'from', 'to', 'text']) expect(html).toContain('data-ledger-filter="' + filter + '"');
@@ -63,7 +63,10 @@ describe('the ledger Jobs page', () => {
   it('renders alert switches, thresholds, and a key reference field', () => {
     const html = jobAlertControls({ stalled: true, failed: false, overUsualTime: true, usualMultiple: 3, minSamples: 8, stallMinutes: 10, webhookUrl: '', webhookFormat: 'cresset', webhookKeyName: 'ledger-alerts.token' });
     for (const key of ['stalled', 'failed', 'overUsualTime', 'usualMultiple', 'minSamples', 'webhookUrl', 'webhookFormat', 'webhookKeyName']) expect(html).toContain('data-job-alert="ledgerAlerts.' + key + '"');
-    expect(html).toContain('data-job-alert="stallMinutes"'); expect(html).toContain('ledger-alerts.token'); expect(html).toContain('<option value="cresset" selected>cresset</option>');
+    expect(html).toContain('data-job-alert="stallMinutes"'); expect(html).toContain('ledger-alerts.token');
+    expect(html).toContain('>Augur job alert</option>'); expect(html).toContain('<option value="event" selected>Event payload</option>');
+    expect(html).toContain('An event webhook takes priority over desktop notifications.');
+    expect(html).not.toMatch(/cresset/i);
   });
 
   it.each(['', 'Review files'])('starts running and closed rows with the name "%s"', name => {
