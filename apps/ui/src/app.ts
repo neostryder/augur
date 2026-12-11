@@ -23,7 +23,7 @@ import type { ShareView } from './views/share';
 import { PROVIDER_FORM_TEXT, ROUTES_PATH, applyProvider, checkDraft, draftOf, emptyDraft, emptyProviderForm, parseRoutesText, planOfForm, writeRoute, type ProviderFormState, type SetupCurrent } from '@augur/view-model';
 import { LedgerModel, jobsCards, ledgerJobsSnapshot, ledgerDuration, type LedgerTransport } from '@augur/view-model';
 import { ledgerTerminal, routeSecretName } from '@augur/dispatch-protocol';
-import type { JobRecord, LedgerAlertSettings, LedgerDeliveryState, Methods, UsageSnapshot } from '@augur/dispatch-protocol';
+import type { GatewayAdminCommand, GatewayAdminResult, JobRecord, LedgerAlertSettings, LedgerDeliveryState, Methods, UsageSnapshot } from '@augur/dispatch-protocol';
 import { renderTrayIcon, trayPulseDelay, trayPulsePhase, trayTooltip } from './trayicon';
 import qrcode from 'qrcode-generator';
 import { attachPullToRefresh } from './pull-refresh';
@@ -1394,7 +1394,10 @@ export class App {
   }
 
   private async loadService(): Promise<void> {
-    if (this.shell.ledgerCall) this.jobDelivery = await this.shell.ledgerCall('ledger_delivery').then(result => result as LedgerDeliveryState[], () => []);
+    if (this.shell.ledgerCall) {
+      this.jobDelivery = await this.shell.ledgerCall('ledger_delivery').then(result => result as LedgerDeliveryState[], () => []);
+      this.servicePage.gateway = await this.shell.ledgerCall('gateway_admin', { action: 'list' }).then(result => result as GatewayAdminResult, () => undefined);
+    }
     const page = this.servicePage;
     page.runJobs = this.config.dispatch?.runJobs === true;
     page.agentApproval = this.config.agentApproval ?? 'risky';
@@ -1407,6 +1410,16 @@ export class App {
       page.unavailable = '';
     } catch (e) { page.unavailable = e instanceof Error ? e.message : String(e); }
     if (this.view === 'service' || (this.view === 'settings' && this.firstRun)) await this.render();
+  }
+
+  private async updateGateway(input: GatewayAdminCommand): Promise<void> {
+    if (!this.shell.ledgerCall || this.servicePage.gatewayBusy) return;
+    this.servicePage.gatewayBusy = true;
+    this.servicePage.gatewayError = '';
+    await this.render();
+    try { this.servicePage.gateway = await this.shell.ledgerCall('gateway_admin', input) as GatewayAdminResult; }
+    catch (error) { this.servicePage.gatewayError = (error as Error).message; }
+    finally { this.servicePage.gatewayBusy = false; await this.render(); }
   }
 
   /** The service runs whenever the app does, because it holds the engine; the mode decides whether it takes jobs. */
@@ -1881,6 +1894,22 @@ export class App {
         break;
       }
       case 'service-restart': await this.restartService(); break;
+      case 'gateway-add': {
+        const tier = this.root.querySelector<HTMLSelectElement>('#gateway-tier')?.value as DataTier | undefined;
+        if (tier) await this.updateGateway({ action: 'add', tier });
+        break;
+      }
+      case 'gateway-rotate': case 'gateway-revoke': case 'gateway-unlink': {
+        const id = t.dataset.value, action = t.dataset.action?.slice(8) as 'rotate' | 'revoke' | 'unlink';
+        if (id && window.confirm(action === 'unlink' ? 'Unlink this gateway user?' : `${action === 'rotate' ? 'Rotate' : 'Revoke'} this gateway key? The current key will stop working.`)) await this.updateGateway({ action, id });
+        break;
+      }
+      case 'gateway-secret': {
+        const field = this.root.querySelector<HTMLInputElement>('#gateway-secret');
+        if (field?.value) { const value = field.value; field.value = ''; await this.updateGateway({ action: 'secret', value }); }
+        break;
+      }
+      case 'gateway-dismiss': if (this.servicePage.gateway) { delete this.servicePage.gateway.created; await this.render(); } break;
       case 'provider-new': this.openAddProvider(); await this.render(); break;
       case 'provider-close':
         if (this.view === 'setup' && this.setup?.add) {

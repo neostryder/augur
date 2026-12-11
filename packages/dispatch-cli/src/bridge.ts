@@ -29,7 +29,7 @@ export async function bridge(io: BridgeIo, opts: Opts, appExe: string | undefine
   let done = false, rids = 0;
   const ledgerLink: { watch: LedgerWatch | null } = { watch: null };
   let ledgerEpoch = 0;
-  const ledgerMethods = new Set(['ledger_list', 'ledger_get', 'ledger_counts', 'ledger_changes', 'ledger_nodes', 'ledger_refresh', 'ledger_settings', 'ledger_settings_set', 'ledger_delivery', 'cancel']);
+  const ledgerMethods = new Set(['ledger_list', 'ledger_get', 'ledger_counts', 'ledger_changes', 'ledger_nodes', 'ledger_refresh', 'ledger_settings', 'ledger_settings_set', 'ledger_delivery', 'gateway_admin', 'cancel']);
 
   void (async () => {
     for await (const line of io.lines) {

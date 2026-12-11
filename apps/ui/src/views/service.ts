@@ -1,5 +1,6 @@
 import { dispatchTabs } from './jobs';
-import type { LedgerDeliveryState } from '@augur/dispatch-protocol';
+import type { GatewayAdminResult, LedgerDeliveryState } from '@augur/dispatch-protocol';
+import { DATA_TIERS } from '@augur/core';
 import { ICON, esc } from '../util';
 import { APPROVAL_LEVELS, APPROVAL_TEXT, CLASSIFIER_TEXT, MODE_TEXT } from '@augur/view-model';
 
@@ -12,6 +13,9 @@ export interface ConfigLine {
 }
 
 export interface ServiceModel {
+  gateway?: GatewayAdminResult;
+  gatewayError?: string;
+  gatewayBusy?: boolean;
   delivery?: LedgerDeliveryState[];
   /** Null until the settings have been read. */
   lines: ConfigLine[] | null;
@@ -23,6 +27,20 @@ export interface ServiceModel {
   busy: boolean;
   /** Set when the app could not reach the bundled command at all. */
   unavailable: string;
+}
+
+function gatewaySettings(m: ServiceModel): string {
+  const gateway = m.gateway;
+  if (!gateway && !m.gatewayError) return '';
+  const disabled = m.gatewayBusy ? 'disabled' : '';
+  return `<section class="card"><h2>Gateway</h2>${m.gatewayError ? `<p role="alert">${esc(m.gatewayError)}</p>` : ''}${gateway ? `
+    <p>${gateway.port ? `Configured at ${esc(gateway.host)}:${gateway.port}.` : 'The gateway listener is off.'}</p>
+    <div class="row rtrow"><label for="gateway-tier">Key data tier</label><select id="gateway-tier" ${disabled}>${DATA_TIERS.map(tier => `<option>${tier}</option>`).join('')}</select>
+    <button class="btn small" data-action="gateway-add" ${disabled}>Add key</button></div>
+    ${gateway.keys.map(key => `<div class="row rtrow"><span class="grow">${esc(key.id)} (${esc(key.tier)})</span><button class="btn small" data-action="gateway-rotate" data-value="${esc(key.id)}" ${disabled}>Rotate</button><button class="btn small" data-action="gateway-revoke" data-value="${esc(key.id)}" ${disabled}>Revoke</button></div>`).join('')}
+    ${gateway.created ? `<div class="row rtrow"><label for="gateway-key">Copy this key now. Augur shows it once.</label><input id="gateway-key" type="text" readonly value="${esc(gateway.created.token)}" autocomplete="off"><button class="btn small" data-action="gateway-dismiss">Done</button></div>` : ''}
+    <div class="row rtrow"><label for="gateway-secret">Shared signing secret</label><input type="password" id="gateway-secret" autocomplete="new-password"><button class="btn small" data-action="gateway-secret" ${disabled}>Save secret</button></div>
+    ${gateway.links.map(link => `<div class="row rtrow"><span class="grow">${esc(link.name)} (${esc(link.externalId)})</span><button class="btn small" data-action="gateway-unlink" data-value="${esc(link.id)}" ${disabled}>Unlink</button></div>`).join('')}` : ''}</section>`;
 }
 
 /** The mode switch, used on the Service page and in first-run setup. */
@@ -81,6 +99,7 @@ export function renderService(m: ServiceModel): string {
     ${(m.delivery ?? []).length ? `<div class="card"><h2>Job alert delivery</h2>${m.delivery!.map(sink => `<p class="help" ${sink.error ? 'role="status"' : ''}>${esc(sink.sink)}: ${sink.pending} pending, ${sink.delivered} delivered, ${sink.failed} failed.${sink.error ? ` ${esc(sink.error)}` : ''}</p>`).join('')}</div>` : ''}
     <div class="card"><div class="rsec" style="margin-top:0">What Augur does for agents</div>${modeChooser(m.runJobs)}</div>
     <div class="card"><div class="rsec" style="margin-top:0">${esc(APPROVAL_TEXT.heading)}</div>${approvalChooser(m.agentApproval)}</div>
+    ${gatewaySettings(m)}
     ${m.runJobs ? `${status}${m.error ? `<div class="rnote bad" role="alert">${esc(m.error)}</div>` : ''}
     <div class="card"><div class="rsec" style="margin-top:0">Settings</div><p class="help">A running service reads these when it next starts.</p>${rows}
       <div class="rnote">${esc(CLASSIFIER_TEXT[decision] ?? '')}</div></div>` : ''}</div>`;

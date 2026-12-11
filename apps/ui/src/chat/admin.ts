@@ -1,4 +1,4 @@
-import type { ChatModelInfo, ChatUser, ChatUserPatch } from '@augur/dispatch-protocol';
+import type { ChatModelInfo, ChatUserPatch, GatewayUser } from '@augur/dispatch-protocol';
 import type { DataTier } from '@augur/core';
 import { adminApi } from './api';
 import { MULTI_USER, TIER_COPY } from './copy';
@@ -22,7 +22,7 @@ function tokenBox(value: string): HTMLElement {
   return h('div', { class: 'field admin-token' }, field(A.token, input), h('span', { class: 'hint' }, A.tokenOnce), h('div', { class: 'admin-actions' }, copy), status);
 }
 
-function userCard(initial: ChatUser, routes: ChatModelInfo[]): HTMLElement {
+function userCard(initial: GatewayUser, routes: ChatModelInfo[]): HTMLElement {
   let user = initial, queue = Promise.resolve(), revision = 0;
   const errors = new Map<string, string>();
   const title = h('h3', {}, user.name), status = h('span', { class: 'hint', role: 'status', 'aria-live': 'polite' });
@@ -56,6 +56,17 @@ function userCard(initial: ChatUser, routes: ChatModelInfo[]): HTMLElement {
       revoke.disabled = device.revoked;
       devices.append(h('div', { class: 'admin-device' }, h('span', {}, device.label), revoke));
     }
+  };
+  const gateway = h('div', { class: 'admin-device' });
+  const drawGateway = (): void => {
+    gateway.replaceChildren(h('span', {}, `Gateway link: ${user.gatewayUserId ?? 'none'}`));
+    if (!user.gatewayUserId) return;
+    const unlink = button('Unlink gateway user', () => void run(unlink, async () => {
+      await adminApi.unlinkGatewayUser(user.id);
+      delete user.gatewayUserId;
+      drawGateway();
+    }));
+    gateway.append(unlink);
   };
   const email = h('input', { type: 'email', value: user.email ?? '', 'aria-label': A.email });
   email.addEventListener('change', () => { if (email.reportValidity()) save({ email: email.value.trim() || null }); });
@@ -114,11 +125,12 @@ function userCard(initial: ChatUser, routes: ChatModelInfo[]): HTMLElement {
   }, true));
   const card = h('section', { class: 'admin-card', 'aria-label': user.name },
     h('div', { class: 'field' }, title, h('span', { class: 'hint' }, user.id)),
-    field(A.email, email),
+    field(A.email, email), gateway,
     h('label', { class: 'admin-model' }, h('span', { class: 'switch' }, enabled, h('span')), A.enabled),
     field(A.tierCap, tier), field(A.dailyMessages, limit), h('span', { class: 'hint' }, A.unlimited), models, devices,
     h('div', { class: 'admin-actions' }, add, rotate, remove), panel, secret, status);
   drawDevices();
+  drawGateway();
   return card;
 }
 

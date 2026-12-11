@@ -23,6 +23,7 @@ import type { Principal } from './chat/principal.js';
 import type { UserStore } from './chat/users.js';
 import { gatewayError, type Gateway } from './gateway.js';
 import type { ChatUserCreate, ChatUserPatch } from '@augur/dispatch-protocol';
+import type { ChatModelInfo } from '@augur/dispatch-protocol';
 import { CHAT_FILE_MAX_MB, type ChatSendParams } from '@augur/dispatch-protocol';
 import { DATA_TIERS, type DataTier } from '@augur/core';
 
@@ -81,6 +82,7 @@ export function originAllowed(origin: string | undefined, hostHeader: string | u
 export interface WebDeps {
   scope?: 'full' | 'chat' | 'gateway';
   gateway?: Gateway;
+  gatewayModels?(): ChatModelInfo[];
   accessFetcher?: import('./chat/access.js').AccessFetcher;
   certNames?: string[];
   users?: UserStore;
@@ -195,8 +197,9 @@ export class WebServer {
       if (!path.startsWith('/v1/')) { this.send(res, 404, 'No such endpoint.'); return; }
       if (!hostAllowed(req.headers.host, this.deps.settings)) { this.json(res, 421, gatewayError(421, 'This address is not one the service serves.', 'invalid_host')); return; }
       if (req.headers.origin !== undefined || req.headers['sec-fetch-site'] !== undefined) { this.json(res, 403, gatewayError(403, 'The gateway accepts server requests.', 'browser_request')); return; }
+      if (!this.deps.gateway) { this.json(res, 503, gatewayError(503, 'The gateway is unavailable.', 'gateway_unavailable')); return; }
       const addr = req.socket.remoteAddress ?? '?';
-      await this.deps.gateway?.handle(req, res, path, {
+      await this.deps.gateway.handle(req, res, path, {
         locked: () => this.locked(addr), fail: () => { this.failed(addr); }, accept: () => { this.fails.delete(addr); },
         read: limit => this.readBody(req, res, limit, () => this.json(res, 413, gatewayError(413, 'The request is too large.', 'body_too_large'))),
       });
@@ -475,7 +478,7 @@ export class WebServer {
     if (!users) { this.json(res, 503, { error: 'This service has no user store.' }); return; }
     try {
       const parts = url.pathname.slice('/api/admin/chat/'.length).split('/').filter(Boolean).map(decodeURIComponent), method = req.method;
-      if (parts.length === 1 && parts[0] === 'routes' && method === 'GET') { this.json(res, 200, { routes: await this.deps.chat?.models(principal) ?? [] }); return; }
+      if (parts.length === 1 && parts[0] === 'routes' && method === 'GET') { this.json(res, 200, { routes: [...await this.deps.chat?.models(principal) ?? [], ...this.deps.gatewayModels?.() ?? []] }); return; }
       if (parts[0] !== 'users') { this.json(res, 404, { error: 'No such call.' }); return; }
       if (parts.length === 1 && method === 'GET') { this.json(res, 200, { users: users.listUsers() }); return; }
       if (parts.length === 1 && method === 'POST') {
@@ -552,7 +555,8 @@ export class WebServer {
         server.off('error', reject);
         server.on('error', e => this.deps.log(`web server error: ${e.message}`));
         this.server = server;
-        this.bound = { host: s.host, port: s.port, tls, ...(fingerprint ? { fingerprint } : {}) };
+        const address = server.address();
+        this.bound = { host: s.host, port: address && typeof address === 'object' ? address.port : s.port, tls, ...(fingerprint ? { fingerprint } : {}) };
         resolveStart(this.bound);
       });
     });

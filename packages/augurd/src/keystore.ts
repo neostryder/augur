@@ -20,6 +20,11 @@ export interface KeyStore {
   has(name: string): Promise<boolean>;
 }
 
+export async function setGatewayIdentitySecret(store: KeyStore, value: unknown): Promise<void> {
+  if (typeof value !== 'string' || !value.trim() || value.length > 4096 || /[\x00-\x1f\x7f]/.test(value.trim())) throw new Error('The gateway signing secret must be a nonempty single line.');
+  await store.set(GATEWAY_IDENTITY_SECRET, value.trim());
+}
+
 const SERVICE = 'augur';
 
 /** The names the window app accepts too: `provider.field`, lower-case provider, a plain field. */

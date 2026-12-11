@@ -82,6 +82,24 @@ async function boot(extra: Record<string, unknown> = {}) {
   return { e, run, pipe };
 }
 
+describe('augur gateway key', () => {
+  it('shows new keys once and rotates or revokes by ID', async () => {
+    const { run } = await boot();
+    const callKey = (...args: string[]) => run(['gateway', 'key', ...args, '--json']);
+    const added = await callKey('add', '--tier', 'internal');
+    expect(added.code).toBe(0);
+    const first = JSON.parse(added.out) as { token: string; key: { id: string; tier: string } };
+    expect(first.token.startsWith('augw_')).toBe(true);
+    const listed = await callKey('list', '--tier', 'internal');
+    expect(JSON.parse(listed.out)).toEqual([first.key]);
+    const rotated = await callKey('rotate', first.key.id);
+    expect(rotated.code).toBe(0);
+    expect(JSON.parse(rotated.out).token !== first.token).toBe(true);
+    expect((await callKey('revoke', first.key.id)).code).toBe(0);
+    expect(JSON.parse((await callKey('list')).out)).toEqual([]);
+  });
+});
+
 describe('augur code', () => {
   it('submits a parent and reports a planner refusal when it waits', async () => {
     const { e, run } = await boot();

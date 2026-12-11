@@ -1,7 +1,7 @@
 // The settings page lays out the window app's settings as a form and uses the same wording. Every change saves the whole config through the
 // service, so the window app, the phone and Claude Code pick it up at once. Signing in to a provider needs a web page and stays with the window
 // app, while custom provider definitions open in the person's own editor and a phone pairs from a code drawn in the terminal.
-import { ALERT_KINDS, allPlugins, canPairPhone, type AppConfig, type Outlet, type ProviderPlugin } from '@augur/core';
+import { ALERT_KINDS, DATA_TIERS, allPlugins, canPairPhone, type AppConfig, type DataTier, type Outlet, type ProviderPlugin } from '@augur/core';
 import { box, center, drawQr, inset, qrEncode, spans, wrap, type Key, type Rect, type Screen } from '@augur/terminal';
 import {
   ALERT_TEXT, CLAUDE_TEXT, COMPUTER_TEXT, CUSTOM_EXAMPLE, CUSTOM_TEXT, KIND_LABELS, PHONE_TEXT, PROVIDER_TEXT, REFRESH_CHOICES,
@@ -10,7 +10,7 @@ import {
 import { editText, editorCommand, type EditorDeps } from '../editor.js';
 import { Form, type Row } from '../form.js';
 import type { Ctx, Hint, Overlay, Page } from '../page.js';
-import { LEDGER_WEBHOOK_FORMAT, ledgerWebhookFormat, type LedgerAlertSettings } from '@augur/dispatch-protocol';
+import { LEDGER_WEBHOOK_FORMAT, ledgerWebhookFormat, type GatewayAdminCommand, type GatewayAdminResult, type LedgerAlertSettings } from '@augur/dispatch-protocol';
 
 /** Sets the service to start at login or stops it, the same way `augur service enable` and `disable` do. */
 export interface LoginControl {
@@ -58,6 +58,28 @@ const THEMES: ReadonlyArray<readonly [string, string]> = [['system', 'System'], 
 const SYSTEM_NAMES: Partial<Record<NodeJS.Platform, string>> = { win32: 'Windows', darwin: 'macOS', linux: 'notify-send' };
 const isHex = (s: string) => /^#[0-9a-f]{6}$/i.test(s);
 
+function gatewayKeyOverlay(token: string): Overlay {
+  return {
+    draw(screen, ctx) {
+      const r = center({ x: 0, y: 0, w: screen.width, h: screen.height }, Math.min(60, screen.width), 6);
+      screen.fill(r.x, r.y, r.w, r.h);
+      const inside = inset(box(screen, r, { title: 'Gateway key' }), 0, 1);
+      const width = Math.max(1, inside.w);
+      spans(screen, inside.x, inside.y, width, 'Copy this key now. Augur shows it once.');
+      for (let start = 0, y = inside.y + 1; start < token.length && y < inside.y + inside.h; start += width, y++) {
+        spans(screen, inside.x, y, width, token.slice(start, start + width), ctx.theme.accent);
+      }
+    },
+    key(key, ctx) {
+      if (key.label !== 'c') return false;
+      ctx.copy(token);
+      ctx.overlay(null);
+      return true;
+    },
+    hints: () => [['c', 'Copy key']],
+  };
+}
+
 export class SettingsPage implements Page {
   name = SETTINGS_TEXT.heading;
   readonly form = new Form();
@@ -69,8 +91,10 @@ export class SettingsPage implements Page {
   constructor(private readonly deps: SettingsDeps) {}
 
   private jobAlerts: (LedgerAlertSettings & { stallMinutes: number }) | null = null;
+  private gateway: GatewayAdminResult | null = null;
+  private gatewayTier: DataTier = 'public';
   async refresh(ctx: Ctx): Promise<void> {
-    this.jobAlerts = await ctx.link.call('ledger_settings').catch(() => null);
+    [this.jobAlerts, this.gateway] = await Promise.all([ctx.link.call('ledger_settings').catch(() => null), ctx.link.call('gateway_admin', { action: 'list' }).catch(() => null)]);
   }
 
   typing(): boolean { return this.form.typing(); }
@@ -116,8 +140,32 @@ export class SettingsPage implements Page {
     out.push({ kind: 'heading', text: SETTINGS_TEXT.appearance });
     out.push({ kind: 'choice', id: 'theme', label: SETTINGS_TEXT.theme, desc: SETTINGS_TEXT.themeDesc, value: config.layout.theme, options: THEMES,
       set: (v) => this.save(ctx, (c) => { c.layout.theme = v as AppConfig['layout']['theme']; }) });
-    out.push(...this.alerts(ctx), ...this.claude(ctx), ...this.custom(ctx), ...this.phone(ctx), ...this.computer(ctx));
+    out.push(...this.alerts(ctx), ...this.gatewayRows(ctx), ...this.claude(ctx), ...this.custom(ctx), ...this.phone(ctx), ...this.computer(ctx));
     return out;
+  }
+
+  private gatewayRows(ctx: Ctx): Row[] {
+    const gateway = this.gateway;
+    if (!gateway) return [];
+    const run = async (input: GatewayAdminCommand) => {
+      try {
+        const { created, ...settings } = await ctx.link.call('gateway_admin', input);
+        this.gateway = settings;
+        if (created) ctx.overlay(gatewayKeyOverlay(created.token));
+        else ctx.flash(SETTINGS_TEXT.saved);
+      } catch (error) { ctx.flash((error as Error).message, true); }
+    };
+    return [
+      { kind: 'heading', text: 'Gateway' },
+      { kind: 'note', text: gateway.port ? `Configured at ${gateway.host}:${gateway.port}.` : 'The gateway listener is off.' },
+      { kind: 'choice', id: 'gateway-tier', label: 'Key data tier', value: this.gatewayTier, options: DATA_TIERS.map(tier => [tier, tier]), set: value => { this.gatewayTier = value as DataTier; } },
+      { kind: 'action', id: 'gateway-add', label: 'Gateway key', button: 'Add key', run: () => run({ action: 'add', tier: this.gatewayTier }) },
+      ...gateway.keys.map((key): Row => ({ kind: 'buttons', id: `gateway-key:${key.id}`, label: key.tier, desc: key.id, buttons: [
+        { button: 'Rotate', run: () => run({ action: 'rotate', id: key.id }) }, { button: 'Revoke', run: () => run({ action: 'revoke', id: key.id }) },
+      ] })),
+      { kind: 'text', id: 'gateway-secret', label: 'Shared signing secret', value: '', mask: true, save: value => value ? run({ action: 'secret', value }) : undefined },
+      ...gateway.links.map((link): Row => ({ kind: 'action', id: `gateway-user:${link.id}`, label: link.name, desc: link.externalId, button: 'Unlink', run: () => run({ action: 'unlink', id: link.id }) })),
+    ];
   }
 
   private providers(ctx: Ctx): Row[] {

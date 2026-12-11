@@ -13,6 +13,7 @@ import type { JobState } from './states.js';
 import type { LedgerAlert, LedgerAlertSettings, LedgerDeliveryState, LedgerChain, LedgerChannel, LedgerNode, LedgerPage, LedgerQuery, LedgerState, LedgerWatchPage, SmokeResult, Stamp } from './job-ledger.js';
 
 import type { ShareCommand, ShareResult } from './share.js';
+import type { GatewayAdminCommand, GatewayAdminResult } from './gateway.js';
 
 export const PROTOCOL_VERSION = 1;
 export const AUGUR_API_VERSION = '0.3.0';
@@ -61,6 +62,7 @@ export interface Methods {
   ledger_settings_set: { params: { key: string; value: string }; result: { ok: true } };
   ledger_delivery: { params: undefined; result: LedgerDeliveryState[] };
   share: { params: ShareCommand; result: ShareResult };
+  gateway_admin: { params: GatewayAdminCommand; result: GatewayAdminResult };
   alias_refresh: { params: { label?: string } | undefined; result: unknown };
   backlog_add: { params: { item: unknown }; result: unknown };
   backlog_approve: { params: { id: string }; result: unknown };

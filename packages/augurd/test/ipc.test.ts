@@ -32,8 +32,8 @@ async function finished(o: { dir: string; pipe: string }, id: string) {
 }
 
 describe('the dispatch calls the web server may pass on', () => {
-  it('keeps execution calls automated and limits owner calls to job alert settings and delivery', () => {
-    for (const m of HTTP_DISPATCH_METHODS) expect(AGENT_METHODS.has(m) || ['ledger_settings', 'ledger_settings_set', 'ledger_delivery'].includes(m), m).toBe(true);
+  it('keeps execution calls automated and limits owner calls to job alerts, delivery, and gateway administration', () => {
+    for (const m of HTTP_DISPATCH_METHODS) expect(AGENT_METHODS.has(m) || ['ledger_settings', 'ledger_settings_set', 'ledger_delivery', 'gateway_admin'].includes(m), m).toBe(true);
     for (const m of ['route_add', 'balance', 'pick_answer', 'human_prompt', 'engine_call']) expect(HTTP_DISPATCH_METHODS.has(m), m).toBe(false);
   });
 
@@ -51,6 +51,17 @@ describe('the dispatch calls the web server may pass on', () => {
 });
 
 describe('the control endpoint', () => {
+  it('lets only the owner manage gateway keys while the listener is disabled', async () => {
+    const { o } = await boot();
+    expect(await call('gateway_admin', { action: 'list' }, o)).toMatchObject({ port: 0, keys: [], links: [] });
+    await expect(call('gateway_admin', { action: 'add', tier: 'sensitive' }, { ...o, role: 'agent' })).rejects.toThrow("owner's");
+    const { created } = await call('gateway_admin', { action: 'add', tier: 'sensitive' }, o);
+    expect(created?.token.startsWith('augw_')).toBe(true);
+    const list = await call('gateway_admin', { action: 'list' }, o);
+    expect(list.keys).toEqual([created?.key]);
+    expect(Object.hasOwn(list, 'created')).toBe(false);
+    expect((await call('gateway_admin', { action: 'revoke', id: created!.key.id }, o)).keys).toEqual([]);
+  });
   it('stamps a replay from the connection without copying the original attribution', async () => {
     const { o, e } = await boot();
     const original = await call('submit', request({ text: 'SLEEP 0', cwd: e.root, persistPrompt: true, stamp: { sessionId: 'original' } }), o) as { id: string };

@@ -1,5 +1,5 @@
 // The chat's calls to the service. The web token stays in this browser and travels in the Authorization header, never in an address.
-import type { ChatDetail, ChatDeviceCreated, ChatEvent, ChatFileRef, ChatMeResponse, ChatModelInfo, ChatRoutesResponse, ChatSendParams, ChatSummary, ChatTokenRotated, ChatUser, ChatUserCreate, ChatUserCreated, ChatUserPatch, ChatUsersResponse } from '@augur/dispatch-protocol';
+import type { ChatDetail, ChatDeviceCreated, ChatEvent, ChatFileRef, ChatMeResponse, ChatModelInfo, ChatRoutesResponse, ChatSendParams, ChatSummary, ChatTokenRotated, ChatUserCreate, ChatUserCreated, ChatUserPatch, GatewayUser } from '@augur/dispatch-protocol';
 import type { DataTier } from '@augur/core';
 import { MULTI_USER } from './copy';
 
@@ -53,12 +53,13 @@ export const api = {
 };
 
 export const adminApi = {
-  users: async (): Promise<ChatUser[]> => (await call<ChatUsersResponse>('users', {}, true)).users,
+  users: async (): Promise<GatewayUser[]> => (await call<{ users: GatewayUser[] }>('users', {}, true)).users,
   routes: async (): Promise<ChatModelInfo[]> => (await call<ChatRoutesResponse>('routes', {}, true)).routes,
   createUser: (input: ChatUserCreate): Promise<ChatUserCreated> => call('users', { method: 'POST', body: JSON.stringify(input) }, true),
-  patchUser: (id: string, patch: ChatUserPatch): Promise<ChatUser> => call(`users/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) }, true),
+  patchUser: (id: string, patch: ChatUserPatch): Promise<GatewayUser> => call(`users/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify(patch) }, true),
   deleteUser: (id: string, purge = false): Promise<{ removed: boolean }> => call(`users/${encodeURIComponent(id)}${purge ? '?purge=1' : ''}`, { method: 'DELETE' }, true),
   rotateUserToken: (id: string): Promise<ChatTokenRotated> => call(`users/${encodeURIComponent(id)}/token`, { method: 'POST', body: '{}' }, true),
+  unlinkGatewayUser: (id: string): Promise<{ unlinked: boolean }> => call(`users/${encodeURIComponent(id)}/gateway`, { method: 'DELETE' }, true),
   addDevice: (id: string, label: string): Promise<ChatDeviceCreated> => call(`users/${encodeURIComponent(id)}/devices`, { method: 'POST', body: JSON.stringify({ label }) }, true),
   revokeDevice: (id: string, device: string): Promise<{ revoked: boolean }> => call(`users/${encodeURIComponent(id)}/devices/${encodeURIComponent(device)}`, { method: 'DELETE' }, true),
 };
