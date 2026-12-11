@@ -57,6 +57,8 @@ export const CONFIG_KEYS: readonly ConfigKey[] = [
   { key: 'web.port', label: 'Web app port', help: '7420 by default.', kind: 'number', min: 1024, max: 65535 },
   { key: 'web.chatPort', label: 'Chat port', help: 'The chat listener is off at 0. Its port must differ from web.port.', kind: 'number', min: 0, max: 65535, weakens: true },
   { key: 'web.chatHost', label: 'Chat address', help: 'The chat listener binds to 0.0.0.0 by default.', kind: 'text', weakens: true, check: t => plainHost(t) ? null : 'web.chatHost is an IP address or a plain host name.' },
+  { key: 'web.gatewayPort', label: 'Gateway port', help: 'The gateway listener port. Zero turns it off.', kind: 'number', min: 0, max: 65535, weakens: true },
+  { key: 'web.gatewayHost', label: 'Gateway address', help: 'The gateway listener address. The default is loopback.', kind: 'text', weakens: true, check: t => plainHost(t) ? null : 'web.gatewayHost is an IP address or a plain host name.' },
   { key: 'web.accessTeam', label: 'Access team', help: 'The chat listener accepts verified logins from this Cloudflare Access team domain.', kind: 'text', weakens: true, check: t => !t || accessTeam(t) ? null : 'web.accessTeam is a team.cloudflareaccess.com domain.' },
   { key: 'web.accessAud', label: 'Access audience', help: 'The chat listener requires this Cloudflare Access application audience.', kind: 'text', weakens: true },
   { key: 'web.allowedHosts', label: 'Web app host names', help: 'Names besides this computer that requests may use, separated by commas, such as a DNS name or tunnel address that points here. Requests with any other host name are refused.', kind: 'text', weakens: true,
@@ -99,6 +101,8 @@ function valueOf(config: ServiceConfig, key: string): string {
     case 'web.port': return String(config.web.port);
     case 'web.chatPort': return String(config.web.chatPort);
     case 'web.chatHost': return config.web.chatHost;
+    case 'web.gatewayPort': return String(config.web.gatewayPort ?? 0);
+    case 'web.gatewayHost': return config.web.gatewayHost ?? '127.0.0.1';
     case 'web.accessTeam': return config.web.accessTeam;
     case 'web.accessAud': return config.web.accessAud;
     case 'web.allowedHosts': return config.web.allowedHosts.join(',');
@@ -127,7 +131,7 @@ export function parseValue(k: ConfigKey, text: string): { ok: true; stored: unkn
   if (k.kind === 'number') {
     const n = Number(t);
     if (t === '' || !Number.isInteger(n) || n < (k.min ?? 0) || n > (k.max ?? Number.MAX_SAFE_INTEGER)) return { ok: false, error: `${k.key} is a whole number from ${k.min} to ${k.max}.` };
-    if (k.key === 'web.chatPort' && n !== 0 && n < 1024) return { ok: false, error: 'web.chatPort is 0 or a whole number from 1024 to 65535.' };
+    if ((k.key === 'web.chatPort' || k.key === 'web.gatewayPort') && n !== 0 && n < 1024) return { ok: false, error: `${k.key} is 0 or a whole number from 1024 to 65535.` };
     return { ok: true, stored: n, shown: String(n) };
   }
   if (k.kind === 'bool') {
@@ -154,6 +158,7 @@ export function setConfigValue(dir: string, key: string, text: string): SetResul
   if (!parsed.ok) return parsed;
   const current = loadConfig(dir).web;
   if ((key === 'web.chatPort' && parsed.stored !== 0 && parsed.stored === current.port) || (key === 'web.port' && parsed.stored === current.chatPort)) return { ok: false, error: 'The chat port must differ from web.port.' };
+  if (parsed.stored !== 0 && ((key === 'web.gatewayPort' && (parsed.stored === current.port || parsed.stored === current.chatPort)) || ((key === 'web.port' || key === 'web.chatPort') && parsed.stored === current.gatewayPort))) return { ok: false, error: 'The gateway port must differ from web.port and web.chatPort.' };
   const raw = readRaw(dir);
   const [head, tail] = key.split('.') as [string, string | undefined];
   if (tail) {

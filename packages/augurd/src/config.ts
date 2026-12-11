@@ -37,6 +37,8 @@ export interface WebSettings {
   port: number;
   chatPort: number;
   chatHost: string;
+  gatewayPort?: number;
+  gatewayHost?: string;
   accessTeam: string;
   accessAud: string;
   /** Host names besides this computer's own that a request may use, for a name that points here (a DNS name or a tunnel). */
@@ -93,7 +95,7 @@ export const DEFAULT_CONFIG: ServiceConfig = { retentionDays: 30, aliasRefreshHo
   codingInputTokens: 2000000, codingWallMinutes: 15,
   ledgerAlerts: { stalled: true, failed: true, overUsualTime: true, usualMultiple: 3, minSamples: 8, webhookUrl: '', webhookFormat: 'augur', webhookKeyName: '' },
   jobhostPath: null, adapters: ['codex-exec'], requirePick: true, promptRoots: [], verifyNamed: 'off', decision: { backend: 'none' }, learn: { recordTasks: false }, runnerStaleS: 20, stallMinutes: 10, engine: true,
-  web: { enabled: false, host: '127.0.0.1', port: 7420, chatPort: 0, chatHost: '0.0.0.0', accessTeam: '', accessAud: '', allowedHosts: [], tlsCert: '', tlsKey: '', tlsAuto: 'auto' },
+  web: { enabled: false, host: '127.0.0.1', port: 7420, chatPort: 0, chatHost: '0.0.0.0', gatewayPort: 0, gatewayHost: '127.0.0.1', accessTeam: '', accessAud: '', allowedHosts: [], tlsCert: '', tlsKey: '', tlsAuto: 'auto' },
   runner: { charterDir: '', ambient: 'keep', failover: 'off', networkRetries: 10 } };
 
 /** The launcher built by `pnpm build:jobhost` sits beside the package's sources, and a packaged install places it next to the service. */
@@ -145,12 +147,16 @@ export const accessTeam = (v: string): boolean => /^[a-z0-9](?:[a-z0-9-]*[a-z0-9
 function webSettings(v: unknown): WebSettings {
   const d = (typeof v === 'object' && v !== null && !Array.isArray(v) ? v : {}) as Record<string, unknown>, c = DEFAULT_CONFIG.web;
   const names = (x: unknown) => (Array.isArray(x) ? x : typeof x === 'string' ? x.split(',') : []).map(h => String(h).trim().toLowerCase()).filter(h => h && plainHost(h));
+  const port = num(d.port, c.port, 1024, 65535);
+  const chatPort = Number.isInteger(d.chatPort) && d.chatPort !== port ? num(d.chatPort, 0, 1024, 65535) : 0;
   return {
     enabled: d.enabled === true,
     host: typeof d.host === 'string' && plainHost(d.host.trim()) ? d.host.trim() : c.host,
-    port: num(d.port, c.port, 1024, 65535),
-    chatPort: Number.isInteger(d.chatPort) && d.chatPort !== num(d.port, c.port, 1024, 65535) ? num(d.chatPort, 0, 1024, 65535) : 0,
+    port,
+    chatPort,
     chatHost: typeof d.chatHost === 'string' && plainHost(d.chatHost.trim()) ? d.chatHost.trim() : c.chatHost,
+    gatewayPort: Number.isInteger(d.gatewayPort) && d.gatewayPort !== port && d.gatewayPort !== chatPort ? num(d.gatewayPort, 0, 1024, 65535) : 0,
+    gatewayHost: typeof d.gatewayHost === 'string' && plainHost(d.gatewayHost.trim()) ? d.gatewayHost.trim() : c.gatewayHost,
     accessTeam: typeof d.accessTeam === 'string' && accessTeam(d.accessTeam.trim()) ? d.accessTeam.trim().toLowerCase() : '',
     accessAud: typeof d.accessAud === 'string' ? d.accessAud.trim() : '',
     allowedHosts: names(d.allowedHosts),
