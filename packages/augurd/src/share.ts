@@ -104,7 +104,7 @@ export function shareRoute(registry: Raw, name: string, raw: Raw): Pick<RouteCon
   };
 }
 
-const ENDPOINT_MODES: Record<string, Mode> = {
+export const ENDPOINT_MODES: Readonly<Record<string, Mode>> = {
   '/v1/chat/completions': 'chat', '/v1/embeddings': 'embeddings', '/v1/audio/transcriptions': 'transcribe',
   '/v1/audio/speech': 'speak', '/v1/images/generations': 'images', '/v1/images/edits': 'images',
 };

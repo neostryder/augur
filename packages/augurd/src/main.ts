@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { LayaBackend, ServerPool, ShadowBackend, createBackend, DEFAULT_SERVERS } from '@augur/decision';
 import type { DecisionBackend } from '@augur/decision';
 import { ACTIVITIES, UsageEngine, registerBalanceSave } from '@augur/core';
-import { createKeyStore } from './keystore.js';
+import { createKeyStore, GATEWAY_IDENTITY_SECRET } from './keystore.js';
 import type { KeyStore } from './keystore.js';
 import { CogitatorShare, withSharePolicy } from './share.js';
 import { appDirs } from './paths.js';
@@ -26,7 +26,9 @@ import { usageLedger } from './usage-ledger.js';
 import { routeFile } from './home-files.js';
 import { IpcServer, ensureToken, webToken } from './ipc.js';
 import { webCertNames } from './web-cert.js';
-import { WebServer, webDir } from './web.js';
+import { MAX_BODY, WebServer, webDir } from './web.js';
+import { Gateway } from './gateway.js';
+import { GatewayStore } from './gateway-store.js';
 import { ChatService } from './chat/service.js';
 import { UserStore } from './chat/users.js';
 import { writeDailyReport, writeLabels } from './balance-files.js';
@@ -69,7 +71,7 @@ export function buildDecision(config: ReturnType<typeof loadConfig>, dir: string
   return { primary, local };
 }
 
-export interface ServiceOptions { dir?: string; home?: string; pipe?: string; routesPath?: string; engine?: boolean; scheduleAliasRefresh?: boolean; shareKeys?: KeyStore }
+export interface ServiceOptions { dir?: string; home?: string; pipe?: string; routesPath?: string; engine?: boolean; scheduleAliasRefresh?: boolean; shareKeys?: KeyStore; gatewayKeys?: KeyStore }
 
 export function createAliasSmoke(deps: {
   home: string; routes: () => Record<string, RouteConfig> | null; policy: () => PolicyFile | null;
@@ -149,20 +151,26 @@ export async function startService(opts: ServiceOptions = {}) {
   const smokeAlias = createAliasSmoke({ home, routes: routesNow, policy: () => policy.read(), submit: (request, route) => supervisor.submit(request, route), getJob: id => store.get(id) });
   const runAliasRefresh = singleFlight(async (label?: string) => refreshAliasFiles(home, providerListings, label, new Date(), smokeAlias, (provider, modelId) => provider === 'openrouter' ? openRouterEndpoints(modelId) : Promise.resolve(null)));
   const server = new IpcServer(supervisor, store, token, routesNow, rates, registry, agentToken, runAliasRefresh, input => share.command(input));
+  const gatewayPath = join(dir, 'gateway.db');
+  let gatewayStore = config.web.gatewayPort || existsSync(gatewayPath) ? new GatewayStore(gatewayPath) : null;
+  const gatewayKeys = opts.gatewayKeys ?? ledgerKeys;
   // The engine is ready before the endpoint opens, so no caller ever finds the service half started.
   const override = process.env.AUGURD_ENGINE === '0' ? false : process.env.AUGURD_ENGINE === '1' ? true : undefined;
-  engine = (opts.engine ?? override ?? config.engine) ? await startEngine(server, log, async since => usageLedger(store.list({ since, limit: 2147483647 }), routesNow(), policyNow(), rates(), dir)) : null;
+  engine = (opts.engine ?? override ?? config.engine) ? await startEngine(server, log, async since => [...usageLedger(store.list({ since, limit: 2147483647 }), routesNow(), policyNow(), rates(), dir), ...gatewayStore?.usage(since) ?? []]) : null;
   try { await server.start(opts.pipe ?? pipeName(dir)); }
-  catch (e) { engine?.stop(); await engine?.flush(); store.close(); throw e; }
+  catch (e) { engine?.stop(); await engine?.flush(); gatewayStore?.close(); store.close(); throw e; }
   // The web app listens only when the owner turned it on. A port that is taken is logged and leaves the rest of the service running.
   let web: WebServer | null = null, chatWeb: WebServer | null = null, chat: ChatService | null = null, users: UserStore | null = null;
-  if (config.web.enabled || config.web.chatPort > 0) {
-    ensureToken(dir, 'web-token');
+  let gatewayWeb: WebServer | null = null, gateway: Gateway | null = null;
+  const adapters = new Set(enabledAdapters(config.adapters, local.adapters).keys());
+  if (config.web.enabled || config.web.chatPort > 0 || config.web.gatewayPort) {
+    if (config.web.enabled || config.web.chatPort > 0) ensureToken(dir, 'web-token');
     users = new UserStore(join(dir, 'chat-users.db'));
-    chat = new ChatService({ users, dir, routes: routesNow, adapters: new Set(enabledAdapters(config.adapters, local.adapters).keys()), policy: () => policy.read(), usage: () => usage.read(), log });
+    chat = new ChatService({ users, dir, routes: routesNow, adapters, policy: () => policy.read(), usage: () => usage.read(), log });
   }
   const chatSettings = { ...config.web, host: config.web.chatHost, port: config.web.chatPort };
-  const certNames = [...new Set([...webCertNames(config.web), ...(config.web.chatPort > 0 ? webCertNames(chatSettings) : [])])];
+  const gatewaySettings = { ...config.web, host: config.web.gatewayHost ?? '127.0.0.1', port: config.web.gatewayPort ?? 0 };
+  const certNames = [...new Set([...webCertNames(config.web), ...(config.web.chatPort > 0 ? webCertNames(chatSettings) : []), ...(gatewaySettings.port ? webCertNames(gatewaySettings) : [])])];
   if (config.web.enabled) {
     web = new WebServer({ certNames, settings: config.web, chat: chat!, users: users!, engine: () => server.engineLink(), token: () => webToken(dir), staticDir: webDir(), log, dir, dispatch: (method, params, peer) => server.dispatch(method, params, peer), ledgerCursor: () => store.ledger.globalCursor() });
     try {
@@ -180,6 +188,16 @@ export async function startService(opts: ServiceOptions = {}) {
       log(`Chat listens on ${at.tls ? 'https' : 'http'}://${at.host}:${at.port}.`);
       if (at.fingerprint) log(`The chat certificate fingerprint (SHA-256) is ${at.fingerprint}.`);
     } catch (e) { log(`Chat did not start: ${(e as Error).message}`); chatWeb = null; }
+  }
+  if (gatewaySettings.port && gatewayStore && users && chat) {
+    gateway = new Gateway({ users, store: gatewayStore, messages: chat.saved, routes: routesNow, adapters, policy: () => policy.read(), usage: () => usage.read(),
+      identitySecret: () => process.env.AUGUR_GATEWAY_IDENTITY_SECRET?.trim() ? Promise.resolve(process.env.AUGUR_GATEWAY_IDENTITY_SECRET.trim()) : gatewayKeys.get(GATEWAY_IDENTITY_SECRET), rates, log, jsonLimit: MAX_BODY });
+    gatewayWeb = new WebServer({ scope: 'gateway', gateway, settings: gatewaySettings, certNames, dir, log, engine: () => null, token: () => '', staticDir: null });
+    try {
+      const at = await gatewayWeb.start();
+      log(`Gateway listens on ${at.tls ? 'https' : 'http'}://${at.host}:${at.port}.`);
+      if (at.fingerprint) log(`The gateway certificate fingerprint (SHA-256) is ${at.fingerprint}.`);
+    } catch (e) { log(`Gateway did not start: ${(e as Error).message}`); gatewayWeb = null; }
   }
   // Installed clients still use the original IPC value until their service and app are upgraded together.
   server.ledgerSettings = () => ({
@@ -247,8 +265,8 @@ export async function startService(opts: ServiceOptions = {}) {
   log('started');
   return {
     supervisor, store, config,
-    engine, web,
-    async stop() { supervisor.stopCoding(); await delivery.close(); jobPoller.close(); clearInterval(ledgerPoll); clearInterval(ledgerMaintenance); clearInterval(ledgerRetention); await web?.close(); await chatWeb?.close(); chat?.close(); users?.close(); engine?.stop(); clearInterval(timer); clearInterval(daily); clearInterval(hourly); clearInterval(notices); await server.close(); await engine?.flush(); store.close(); log('stopped'); },
+    engine, web, gatewayWeb,
+    async stop() { supervisor.stopCoding(); await delivery.close(); jobPoller.close(); clearInterval(ledgerPoll); clearInterval(ledgerMaintenance); clearInterval(ledgerRetention); await web?.close(); await chatWeb?.close(); await gatewayWeb?.close(); await gateway?.close(); chat?.close(); engine?.stop(); clearInterval(timer); clearInterval(daily); clearInterval(hourly); clearInterval(notices); await server.close(); users?.close(); await engine?.flush(); gatewayStore?.close(); store.close(); log('stopped'); },
   };
 }
 

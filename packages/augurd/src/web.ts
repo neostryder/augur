@@ -21,11 +21,12 @@ import type { EngineLink } from './ipc.js';
 import type { ChatService } from './chat/service.js';
 import type { Principal } from './chat/principal.js';
 import type { UserStore } from './chat/users.js';
+import { gatewayError, type Gateway } from './gateway.js';
 import type { ChatUserCreate, ChatUserPatch } from '@augur/dispatch-protocol';
 import { CHAT_FILE_MAX_MB, type ChatSendParams } from '@augur/dispatch-protocol';
 import { DATA_TIERS, type DataTier } from '@augur/core';
 
-const MAX_BODY = 8 * 1024 * 1024;
+export const MAX_BODY = 8 * 1024 * 1024;
 const KEEPALIVE_MS = 20_000;
 const MAX_STREAM_BACKLOG = 32 * 1024 * 1024;
 const FAIL_LIMIT = 10;
@@ -78,7 +79,8 @@ export function originAllowed(origin: string | undefined, hostHeader: string | u
 }
 
 export interface WebDeps {
-  scope?: 'full' | 'chat';
+  scope?: 'full' | 'chat' | 'gateway';
+  gateway?: Gateway;
   accessFetcher?: import('./chat/access.js').AccessFetcher;
   certNames?: string[];
   users?: UserStore;
@@ -188,6 +190,18 @@ export class WebServer {
   };
 
   private async route(req: http.IncomingMessage, res: http.ServerResponse): Promise<void> {
+    if (this.deps.scope === 'gateway') {
+      const path = (req.url ?? '/').split('?')[0]!;
+      if (!path.startsWith('/v1/')) { this.send(res, 404, 'No such endpoint.'); return; }
+      if (!hostAllowed(req.headers.host, this.deps.settings)) { this.json(res, 421, gatewayError(421, 'This address is not one the service serves.', 'invalid_host')); return; }
+      if (req.headers.origin !== undefined || req.headers['sec-fetch-site'] !== undefined) { this.json(res, 403, gatewayError(403, 'The gateway accepts server requests.', 'browser_request')); return; }
+      const addr = req.socket.remoteAddress ?? '?';
+      await this.deps.gateway?.handle(req, res, path, {
+        locked: () => this.locked(addr), fail: () => { this.failed(addr); }, accept: () => { this.fails.delete(addr); },
+        read: limit => this.readBody(req, res, limit, () => this.json(res, 413, gatewayError(413, 'The request is too large.', 'body_too_large'))),
+      });
+      return;
+    }
     if (!hostAllowed(req.headers.host, this.deps.settings)) { this.send(res, 421, 'This address is not one the service serves. Open it by this computer\'s own name or address.'); return; }
     if (!originAllowed(req.headers.origin, req.headers.host) || req.headers['sec-fetch-site'] === 'cross-site') { this.send(res, 403, 'Cross-origin requests are refused.'); return; }
     const url = new URL(req.url ?? '/', 'http://x'), path = url.pathname;
@@ -351,13 +365,14 @@ export class WebServer {
   }
 
   /** Reads a request body up to `limit` bytes. Resolves null, after answering 413, when it is larger. */
-  private readBody(req: http.IncomingMessage, res: http.ServerResponse, limit: number): Promise<Buffer | null> {
+  private readBody(req: http.IncomingMessage, res: http.ServerResponse, limit: number, tooLarge = () => this.send(res, 413, 'The request is too large.')): Promise<Buffer | null> {
     return new Promise(done => {
       const chunks: Buffer[] = [];
       let size = 0, over = false;
       req.on('data', (c: Buffer) => { size += c.length; if (size > limit) { over = true; return; } chunks.push(c); });
       req.on('error', () => done(null));
-      req.on('end', () => { if (over) { this.send(res, 413, 'The request is too large.'); done(null); } else done(Buffer.concat(chunks)); });
+      req.on('close', () => done(null));
+      req.on('end', () => { if (over) { tooLarge(); done(null); } else done(Buffer.concat(chunks)); });
     });
   }
 
@@ -482,6 +497,7 @@ export class WebServer {
         return;
       }
       if (parts.length === 3 && parts[2] === 'token' && method === 'POST') { this.json(res, 200, users.rotateUserToken(id)); return; }
+      if (parts.length === 3 && parts[2] === 'gateway' && method === 'DELETE') { this.json(res, 200, { unlinked: users.unlinkGatewayUser(id) }); return; }
       if (parts.length === 3 && parts[2] === 'devices' && method === 'POST') {
         const body = await this.readJson(req, res);
         if (body) {
