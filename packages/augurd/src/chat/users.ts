@@ -33,6 +33,9 @@ export class UserStore {
         id TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, label TEXT NOT NULL, token_hash TEXT NOT NULL UNIQUE,
         created_at INTEGER NOT NULL, last_seen INTEGER, revoked INTEGER NOT NULL DEFAULT 0
       );
+      CREATE TABLE IF NOT EXISTS gateway_links (
+        user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE, external_id TEXT NOT NULL UNIQUE
+      );
     `);
   }
 
@@ -42,7 +45,8 @@ export class UserStore {
 
   private user(r: UserRow): ChatUser {
     const devices = (this.db.prepare('SELECT * FROM devices WHERE user_id = ? ORDER BY created_at, id').all(r.id) as unknown as DeviceRow[]).map(d => this.device(d));
-    return { id: r.id, name: r.name, email: r.email, models: JSON.parse(r.models) as string[], tierCap: r.tier_cap, dailyMessages: r.daily_messages, disabled: r.disabled === 1, createdAt: r.created_at, devices };
+    const link = this.db.prepare('SELECT external_id FROM gateway_links WHERE user_id = ?').get(r.id) as { external_id: string } | undefined;
+    return { id: r.id, name: r.name, email: r.email, models: JSON.parse(r.models) as string[], tierCap: r.tier_cap, dailyMessages: r.daily_messages, disabled: r.disabled === 1, createdAt: r.created_at, devices, ...(link ? { gatewayUserId: link.external_id } : {}) };
   }
 
   private patch(input: ChatUserPatch): ChatUserPatch {
@@ -78,6 +82,21 @@ export class UserStore {
   getUser(id: string): ChatUser | null { slug(id); const r = this.db.prepare('SELECT * FROM users WHERE id = ?').get(id) as UserRow | undefined; return r ? this.user(r) : null; }
 
   findByEmail(email: string): ChatUser | null { const r = this.db.prepare('SELECT * FROM users WHERE email = ?').get(email.toLowerCase()) as UserRow | undefined; return r ? this.user(r) : null; }
+
+  linkGatewayUser(externalId: string, email: string): ChatUser | null {
+    const find = () => this.db.prepare('SELECT users.* FROM users JOIN gateway_links ON users.id = gateway_links.user_id WHERE external_id = ?').get(externalId) as UserRow | undefined;
+    let row = find();
+    if (!row) {
+      this.db.prepare('INSERT OR IGNORE INTO gateway_links SELECT id, ? FROM users WHERE email = ? AND disabled = 0').run(externalId, email.toLowerCase());
+      row = find();
+    }
+    return row && !row.disabled ? this.user(row) : null;
+  }
+
+  unlinkGatewayUser(id: string): boolean {
+    slug(id);
+    return this.db.prepare('DELETE FROM gateway_links WHERE user_id = ?').run(id).changes > 0;
+  }
 
   updateUser(id: string, input: ChatUserPatch): ChatUser {
     const user = this.getUser(id);

@@ -10,6 +10,8 @@ import { credreadPath } from './secrets.js';
 
 export type KeyStoreKind = 'windows' | 'keychain' | 'secret-service' | 'file';
 
+export const GATEWAY_IDENTITY_SECRET = 'gateway.identitySecret';
+
 export interface KeyStore {
   readonly kind: KeyStoreKind;
   get(name: string): Promise<string | null>;
