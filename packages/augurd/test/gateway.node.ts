@@ -95,7 +95,9 @@ async function launch(t: TestContext, upstream?: (req: IncomingMessage, res: Ser
     const read = new DatabaseSync(path, { readOnly: true });
     try { return read.prepare('SELECT * FROM gateway_requests ORDER BY id').all(); } finally { read.close(); }
   };
-  return { key, store, users, request, records, root, bound };
+  /** A record is written after its response ends, so a test waits for the rows it expects instead of reading at once. */
+  const settled = async (count: number) => { for (let waited = 0; records().length < count && waited < 3000; waited += 20) await new Promise(resolve => setTimeout(resolve, 20)); return records(); };
+  return { key, store, users, request, records, settled, root, bound };
 }
 
 async function jsonError(response: Response, status: number, code: string): Promise<string> {
@@ -162,8 +164,9 @@ test('listing hides disallowed models and refusals explain clearance and limits'
   const headers = { 'X-OpenWebUI-Message-Id': 'example-message' };
   for (let i = 0; i < 2; i++) assert.equal((await f.request(chatPath, { model: 'chat', messages }, headers)).status, 200);
   await jsonError(await f.request(chatPath, { model: 'chat', messages }), 429, 'daily_message_limit');
-  assert.equal(f.records().filter(row => row.outcome === 'done' && row.route === 'chat').length, 2);
-  assert.ok(f.records().filter(row => row.person === 'person').every(row => row.tier === 'internal'));
+  const recorded = await f.settled(5);
+  assert.equal(recorded.filter(row => row.outcome === 'done' && row.route === 'chat').length, 2);
+  assert.ok(recorded.filter(row => row.person === 'person').every(row => row.tier === 'internal'));
   assert.equal((await f.request('/')).status, 404);
   assert.equal((await f.request('/api/chat/models')).status, 404);
   assert.equal((await f.request('/v1/not-an-endpoint')).status, 404);
@@ -205,7 +208,7 @@ test('chat forwards tool calls and images, caps tokens, and makes one content-fr
   assert.equal(sent[0]?.max_tokens, 20);
   assert.equal(sent[1]?.max_completion_tokens, 20);
   assert.deepEqual(sent[2]?.stream_options, { include_usage: true });
-  const rows = f.records();
+  const rows = await f.settled(3);
   assert.equal(rows.length, 3);
   assert.ok(rows.every(row => row.input_tokens === 12 && row.output_tokens === 3 && row.cost_usd === 0.12 && row.outcome === 'done'));
   assert.ok(!JSON.stringify(rows).includes('private-'));
@@ -275,7 +278,7 @@ test('embeddings, speech, transcription, image generation, and image edits use t
   assert.deepEqual(await (await f.request('/v1/images/edits', image)).json(), { data: [{ b64_json: 'YQ==' }] });
   await jsonError(await f.request('/v1/embeddings', { model: 'chat', input: 'Example' }), 403, 'model_refused');
   assert.deepEqual(seen, ['/v1/embeddings', '/v1/audio/speech', '/v1/audio/transcriptions', '/v1/images/generations', '/v1/images/edits']);
-  const rows = f.records();
+  const rows = await f.settled(6);
   assert.equal(rows.length, 6);
   assert.ok(!JSON.stringify(rows).includes('private-'));
   assert.equal(rows.filter(row => row.images === 1).length, 2);
@@ -299,7 +302,5 @@ test('disconnect ends the upstream connection and errors keep provider bodies pr
   assert.equal((await reader.read()).done, false);
   controller.abort();
   await upstreamClosed;
-  // The record is written after the upstream connection closes, so wait for it instead of reading at once.
-  for (let waited = 0; f.records().length < 2 && waited < 3000; waited += 20) await new Promise(resolve => setTimeout(resolve, 20));
-  assert.deepEqual(f.records().map(row => row.outcome), ['failed', 'stopped']);
+  assert.deepEqual((await f.settled(2)).map(row => row.outcome), ['failed', 'stopped']);
 });
