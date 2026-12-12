@@ -40,6 +40,10 @@ Each request to a supported endpoint has a metadata record in `gateway.db` in th
 
 Set `ENABLE_FORWARD_USER_INFO_HEADERS=true` and set `FORWARD_USER_INFO_HEADER_JWT_SECRET` to the same secret saved in Augur. Leave the signed header name at its default. In the OpenAI connection settings, enter the gateway base URL and the gateway bearer key. Leave the connection's model list blank to fetch the permitted routes for each person.
 
+Open WebUI hides external connection models from non-administrators until the models are shared, so by default a non-administrator sees an empty model list. Setting `BYPASS_MODEL_ACCESS_CONTROL=true` makes every model the gateway lists visible to the person whose list it is. The setting does not widen access because the gateway already filters each person's list.
+
+Every Open WebUI account that opens a chat, administrators included, must match an enabled Augur person by email. An account with no match receives the `user_not_linked` error and sees an empty model list. The administrator therefore also needs an Augur person record with the routes the administrator may use.
+
 Open WebUI v0.14.0 does not add the message ID to an OpenAI connection by default. To forward it where the connection supplies message metadata, add the custom connection header `X-OpenWebUI-Message-Id` with value `{{MESSAGE_ID}}`. Requests without a message ID use the per-request counting rule. The identity and connection behavior are defined in [the tagged source](https://github.com/open-webui/open-webui/blob/v0.14.0/backend/open_webui/utils/headers.py).
 
 Some client features use separate provider connection settings. Each call to the gateway needs both credentials and a route name matching the endpoint's mode.
