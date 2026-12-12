@@ -299,5 +299,7 @@ test('disconnect ends the upstream connection and errors keep provider bodies pr
   assert.equal((await reader.read()).done, false);
   controller.abort();
   await upstreamClosed;
+  // The record is written after the upstream connection closes, so wait for it instead of reading at once.
+  for (let waited = 0; f.records().length < 2 && waited < 3000; waited += 20) await new Promise(resolve => setTimeout(resolve, 20));
   assert.deepEqual(f.records().map(row => row.outcome), ['failed', 'stopped']);
 });
