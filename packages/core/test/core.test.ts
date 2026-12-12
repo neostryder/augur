@@ -385,3 +385,15 @@ describe('provider status badge', () => {
     expect(await fetchStatus(page('minor', []), { ...links, statusComponents: undefined })).toMatchObject({ indicator: 'minor' });
   });
 });
+
+describe('the chat address setting', () => {
+  it('keeps an http or https address and drops anything else', async () => {
+    const { migrateConfig, webAddress } = await import('../src/config.js');
+    expect(webAddress(' https://chat.example.com ')).toBe('https://chat.example.com/');
+    expect(webAddress('http://127.0.0.1:3000/app')).toBe('http://127.0.0.1:3000/app');
+    for (const bad of ['', '   ', 'chat.example.com', 'javascript:alert(1)', 'file:///c:/x', 42, null, undefined]) expect(webAddress(bad)).toBeNull();
+    expect(migrateConfig({ chatUrl: 'https://chat.example.com' }).chatUrl).toBe('https://chat.example.com/');
+    expect(migrateConfig({ chatUrl: 'nonsense' }).chatUrl).toBeNull();
+    expect(migrateConfig({}).chatUrl).toBeNull();
+  });
+});

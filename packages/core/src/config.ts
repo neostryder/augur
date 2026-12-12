@@ -9,6 +9,12 @@ import { defaultOutlets, migrateOutlets } from './feed.js';
 /** Super is the Windows key on Windows and Command on macOS. */
 export const DEFAULT_HOTKEY = 'Ctrl+Super+U';
 
+/** A saved web address that opens in the browser, or null when the value is blank or is not an http or https address. */
+export function webAddress(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  try { const url = new URL(value.trim()); return url.protocol === 'https:' || url.protocol === 'http:' ? url.toString() : null; } catch { return null; }
+}
+
 export function defaultConfig(): AppConfig {
   return { schema: 1, providers: builtinProviders.map(provider => ({ id: provider.id, enabled: true, settings: {} })), custom: [],
     layout: { theme: 'dark', columns: 'auto', hiddenMeters: {}, showHiddenRows: false, collapsed: [] },
@@ -54,6 +60,7 @@ export function migrateConfig(value: unknown): AppConfig {
       idleHours: typeof alerts.idleHours === 'number' && Number.isFinite(alerts.idleHours) && alerts.idleHours >= 0 && alerts.idleHours <= 168 ? alerts.idleHours : defaults.alerts.idleHours,
       outlets: migrateOutlets(alerts.outlets) },
     exportPath: typeof source.exportPath === 'string' ? source.exportPath : null,
+    chatUrl: webAddress(source.chatUrl),
     hotkey: source.hotkey === null || source.hotkey === '' ? null : typeof source.hotkey === 'string' ? source.hotkey : DEFAULT_HOTKEY,
     autoUpdate: source.autoUpdate !== false,
     trayUpdatePulse: source.trayUpdatePulse !== false,

@@ -17,6 +17,7 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ### Fixed
 
+- [Visible] [UI] The Chat button in the desktop app now opens the address saved in the chat address setting in the system browser, and the desktop app hides the button when no address is set, instead of passing a broken relative link to the browser.
 - [Visible] [Alerts] After the desktop accepts a job alert, the event webhook makes at most one more attempt with a "Late delivery: " title prefix. The local outbox still retries failed writes.
 - [Internal] [Security] Vitest and its mocking package use version 5.1.2 to address two advisories.
 - [Internal] [Security] The phone relay checks request fields and enforces byte limits while reading requests and responses.

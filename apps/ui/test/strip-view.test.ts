@@ -53,3 +53,27 @@ describe('the title strip', () => {
     expect(renderStrip({ ...base, open: true })).toContain(STRIP_TEXT.empty);
   });
 });
+
+describe('the Chat button', () => {
+  const nav = (over: object) => renderStrip({ ...base, shell: { view: 'dashboard', theme: 'dark', pending: 0, dispatch: false, update: { status: 'current' } as never, busy: false, setup: false, ...over } });
+
+  it('opens the saved chat address through the shell', () => {
+    const html = nav({ chatUrl: 'https://chat.example.com/' });
+    expect(html).toContain('id="nav-chat" href="https://chat.example.com/" data-open="https://chat.example.com/"');
+  });
+
+  it('is left out of the desktop app until a chat address is saved', () => {
+    expect(nav({ chatUrl: null })).not.toContain('nav-chat');
+    expect(nav({})).not.toContain('nav-chat');
+  });
+
+  it('falls back to the service chat page on a page the service serves, as a plain link', () => {
+    const html = nav({ served: true });
+    expect(html).toContain('id="nav-chat" href="./chat/" target="_blank"');
+    expect(html).not.toContain('data-open');
+  });
+
+  it('prefers the saved address on a served page', () => {
+    expect(nav({ served: true, chatUrl: 'http://127.0.0.1:3000/' })).toContain('data-open="http://127.0.0.1:3000/"');
+  });
+});
