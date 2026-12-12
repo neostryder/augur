@@ -46,7 +46,7 @@ Some client features use separate provider connection settings. Each call to the
 
 ## Certificate trust
 
-A network bind defaults to HTTPS. The gateway follows the [web certificate settings](web.md#plain-http-and-https). Set `web.allowedHosts` to include a custom DNS name and use that name consistently in the client's base URL. The service log gives the certificate's SHA-256 fingerprint.
+A network bind always uses HTTPS, because the gateway carries keys and signed identity headers. Setting `web.tlsAuto` to `off` does not turn that off for a network bind, and only a loopback bind can use plain HTTP. The gateway otherwise follows the [web certificate settings](web.md#plain-http-and-https). Set `web.allowedHosts` to include a custom DNS name and use that name consistently in the client's base URL. The service log gives the certificate's SHA-256 fingerprint.
 
 For a client in a container, make the issuing CA certificate available inside the container. With Augur's self-signed certificate, use `web-cert/cert.pem` from the service data folder and check it against the logged fingerprint. Mount the public certificate read-only, and leave the private key on the Augur host. In Open WebUI, `AIOHTTP_CLIENT_SSL_CERT_FILE` points to the PEM bundle inside the container. Keep TLS verification enabled and replace the trusted copy whenever the self-signed certificate changes. See [the client's certificate trust documentation](https://docs.openwebui.com/troubleshooting/connection-error/#trust-a-private-or-self-signed-ca-instead).
 

@@ -50,6 +50,9 @@ export function webTlsMode(s: Pick<WebSettings, 'host' | 'tlsCert' | 'tlsKey'> &
   return mode === 'on' || (mode === 'auto' && !isLoopbackHost(s.host)) ? 'auto' : 'none';
 }
 
+/** The gateway carries bearer keys and signed identity headers, so a network bind never falls back to plain http, even when web.tlsAuto is off. */
+export const gatewayTlsAuto = (host: string, tlsAuto: TlsAuto | undefined): TlsAuto => (tlsAuto === 'off' && !isLoopbackHost(host) ? 'auto' : tlsAuto ?? 'auto');
+
 export const isLoopbackHost = (host: string): boolean => LOOPBACK.has(host.toLowerCase()) || (isIP(host) === 4 && host.startsWith('127.'));
 
 /** The host part of a Host header, lower case, without a port or brackets. */

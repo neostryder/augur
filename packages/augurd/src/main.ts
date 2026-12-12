@@ -26,7 +26,7 @@ import { usageLedger } from './usage-ledger.js';
 import { routeFile } from './home-files.js';
 import { IpcServer, ensureToken, webToken } from './ipc.js';
 import { webCertNames } from './web-cert.js';
-import { MAX_BODY, WebServer, webDir } from './web.js';
+import { MAX_BODY, WebServer, gatewayTlsAuto, webDir } from './web.js';
 import { Gateway, gatewayAdminModels } from './gateway.js';
 import { GatewayStore } from './gateway-store.js';
 import { ChatService, type Caller } from './chat/service.js';
@@ -191,7 +191,8 @@ export async function startService(opts: ServiceOptions = {}) {
     chat = new ChatService({ users, dir, routes: routesNow, adapters, policy: () => policy.read(), usage: () => usage.read(), log });
   }
   const chatSettings = { ...config.web, host: config.web.chatHost, port: config.web.chatPort };
-  const gatewaySettings = { ...config.web, host: config.web.gatewayHost ?? '127.0.0.1', port: config.web.gatewayPort ?? 0 };
+  const gatewayHost = config.web.gatewayHost ?? '127.0.0.1';
+  const gatewaySettings = { ...config.web, host: gatewayHost, port: config.web.gatewayPort ?? 0, tlsAuto: gatewayTlsAuto(gatewayHost, config.web.tlsAuto) };
   const certNames = [...new Set([...webCertNames(config.web), ...(config.web.chatPort > 0 ? webCertNames(chatSettings) : []), ...(gatewaySettings.port ? webCertNames(gatewaySettings) : [])])];
   if (config.web.enabled) {
     web = new WebServer({ certNames, settings: config.web, chat: chat!, users: users!, gatewayModels: () => gatewayAdminModels({ adapters, routes: routesNow, policy: () => policy.read(), usage: () => usage.read() }), engine: () => server.engineLink(), token: () => webToken(dir), staticDir: webDir(), log, dir, dispatch: (method, params, peer) => server.dispatch(method, params, peer), ledgerCursor: () => store.ledger.globalCursor() });

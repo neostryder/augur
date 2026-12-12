@@ -8,7 +8,7 @@ import type { EngineApi, EngineKey, ResetEvent } from '@augur/core';
 import type { LedgerChannel, LedgerJob } from '@augur/dispatch-protocol';
 import { Store } from '../src/store.js';
 import { ViewHub } from '../src/views.js';
-import { WebServer, hostAllowed, hostOf, originAllowed, webAddresses } from '../src/web.js';
+import { WebServer, gatewayTlsAuto, hostAllowed, hostOf, originAllowed, webAddresses, webTlsMode } from '../src/web.js';
 import { DEFAULT_CONFIG, loadConfig } from '../src/config.js';
 import { parseValue, CONFIG_KEYS } from '../src/config-edit.js';
 
@@ -352,6 +352,12 @@ describe('the settings', () => {
     expect(webAddresses({ host: '127.0.0.1', port: 7420, tlsCert: '', tlsKey: '', tlsAuto: 'auto' }, ifs)).toEqual(['http://127.0.0.1:7420/']);
     expect(webAddresses({ host: '0.0.0.0', port: 7420, tlsCert: '', tlsKey: '', tlsAuto: 'auto' }, ifs)).toEqual(['https://localhost:7420/', 'https://192.168.1.5:7420/']);
     expect(webAddresses({ host: '0.0.0.0', port: 7420, tlsCert: '', tlsKey: '', tlsAuto: 'off' }, ifs)).toEqual(['http://localhost:7420/', 'http://192.168.1.5:7420/']);
+  });
+
+  it('keeps a gateway on a network bind on https even when web.tlsAuto is off', () => {
+    expect(webTlsMode({ host: '0.0.0.0', tlsCert: '', tlsKey: '', tlsAuto: gatewayTlsAuto('0.0.0.0', 'off') })).toBe('auto');
+    expect(webTlsMode({ host: '127.0.0.1', tlsCert: '', tlsKey: '', tlsAuto: gatewayTlsAuto('127.0.0.1', 'off') })).toBe('none');
+    expect(gatewayTlsAuto('192.168.1.5', 'on')).toBe('on');
   });
 
   it('reads web.tlsAuto from the config file and from config set, automatic by default', () => {
