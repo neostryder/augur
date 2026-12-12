@@ -1,0 +1,1379 @@
+{
+  "from": "0.3.0",
+  "to": "0.4.0",
+  "additive": true,
+  "breaking": [],
+  "surfaceHash": "e75d1f09f3e76bb3989643dc460e184ab439601977246b98c0e2e8ba84d893ae",
+  "surface": {
+    "declarations": {
+      "packages/core/src/changelog.ts#ReleaseChanges": "430254caffe3a82f994e50433fd35d2c169f2a0932620e630700c69a703d1de8",
+      "packages/core/src/cogitator-catalog.ts#CogitatorKnowledge": "b46e9bb3928b45dab5a301f52c6d68ed6caae78868c2b90e0542ec75486048ed",
+      "packages/core/src/feed.ts#AlertFeed": "f0894f6ac4151d8fdcb2c23d08445dc01040af0ab4099adcc63638db30e4b289",
+      "packages/core/src/feed.ts#AlertKind": "15d0869be04e13baae0486f9c9ceefdb65043f78b38675d3acbf3ed7eb21b51e",
+      "packages/core/src/feed.ts#ClearRule": "eecb2b54bbea71f21bebb7f1e5a05c1a12aeb6d373431a8c27ba1f894ca3565a",
+      "packages/core/src/feed.ts#FeedAlert": "2485625af09dd09d298b8a76f4ab976012b6b80fc67e867f8f3e96b4fa75e434",
+      "packages/core/src/feed.ts#FeedFlag": "f5aa8ae6c663f11841b7645cf5e3b009b26cd09656aa6d2cc29140aaaedf13e7",
+      "packages/core/src/feed.ts#Outlet": "1967cd1e3087e5d347730d32c00e2831eb6dd378071de1ebecbf6b18d72d0ac5",
+      "packages/core/src/feed.ts#OutletConfig": "2f8b236127ec0a0a1ca5c07abfabb2465501e9e07033ce7b9d42add35e25bb2f",
+      "packages/core/src/fleet.ts#FleetMachine": "2be61205b8ad4832ab3dece64bd8a0a1bcb38f9a88bf210f2265e0f7201200ac",
+      "packages/core/src/fleet.ts#FleetModel": "1e28f194032fbca63d4f1b78ea660d60e252e658b5831a44f9e88d01bf031466",
+      "packages/core/src/fleet.ts#FleetModelState": "768a3f7f2cb531d01677c62594395e6ad9209aea7072884f4521c9af887f8c17",
+      "packages/core/src/fleet.ts#FleetReading": "edc830e338fcc30c94f0b33c3698855df6fc76895d61f2f2b712cfbdc03ba9a9",
+      "packages/core/src/fleet.ts#FleetRole": "98d34ab455fc698c182c7934ef9cd36fc5cca10e2631244609813b656dcfb7c3",
+      "packages/core/src/history.ts#HistoryRow": "f76162850672ffaac551faa4160def004cecf722e1029ac9fa78fe34c3e75cb3",
+      "packages/core/src/models.ts#ListedModel": "8a9cbf4e0313bc904d06c24e592c5493c3dc0971d64c11ef566e0fc626503d0e",
+      "packages/core/src/models.ts#ModelCatalog": "663e6846b840f2be908034a92128299ea1fa969a6fd3da8e325c0807fbfa02ef",
+      "packages/core/src/policy-edits.ts#EditResult": "b3bc992ffbcab7e784e282ef8229808923aaa7d628f3be71052f7c8f5c35f286",
+      "packages/core/src/policy-edits.ts#EditState": "2f64b65e7b8f7b58abf58955f18bfdd19b98333541f480fcf3a5e8d19f8d4c12",
+      "packages/core/src/policy-edits.ts#EditStatus": "630b7cf4064e2adfa0f13b747eeedaa539c1fe565223d8f844d1be70f46201cf",
+      "packages/core/src/policy-edits.ts#PolicyEdit": "ae431e2fbd9cfb57af781c23802af14c67e57ed120c82a07f96fc3162905d3ce",
+      "packages/core/src/policy.ts#ACTIVITIES": "f0c141aa608a3579a3df42cd1c4f6bfe1e8bf1c4c4f4d5e6de6e0ec76f3eebb4",
+      "packages/core/src/policy.ts#ActivityId": "499eea42ac61d96dd73975496e0c4d67a423dfe334ea55b8df418e8bb354eb19",
+      "packages/core/src/policy.ts#COST_TIERS": "bab5d1f64797e563f2a7525c6b185dee0a3da8cab686ec0a333a077b80fd677b",
+      "packages/core/src/policy.ts#CostTier": "cb6c18bbd1b35c82cf20f33dd2fe009dd3c356037d52d7740ad9271284ee450b",
+      "packages/core/src/policy.ts#DATA_TIERS": "d461a3b57c761cedaa4a462d165969558a1fddc0e9f61aed3f239f6f89acef9f",
+      "packages/core/src/policy.ts#DataHandling": "f91c3fc148e1d041369ed1d9534df919b9aecf5a8745cb288c9defcd5eeefa57",
+      "packages/core/src/policy.ts#DataTier": "387ef3157f3cb68ad4fdd373cc3bbcb4c5fd4c157fab2b39a6e0928648d25593",
+      "packages/core/src/policy.ts#MODEL_STATUSES": "b5e5ace0781a7c8a9fb624092552e68a1713373d78c12d633c06de0cdb11a987",
+      "packages/core/src/policy.ts#ModelEntry": "46b03d3ac46d4d90ad0a230f4a324d4433a9225627fbcb5ec4f7ddf42c245b38",
+      "packages/core/src/policy.ts#ModelStatus": "05f43939a9eeb28e318eb1dfec660ec8ed3b9273ac541d556a2765a9a0f2c534",
+      "packages/core/src/policy.ts#OUTPUT_MODES": "0304eb24da829bf297d298c3a590579d2b28dd8d769f25adac62dd5912cebcc6",
+      "packages/core/src/policy.ts#OutputMode": "c228a507ce446bbbec5863da44f02035e95c5ac36eda9eb4802730e0dd365309",
+      "packages/core/src/policy.ts#Pause": "35ae9569cb08a7c4c1138dea82f5ef41ec3b2819b3b4dea74eae8d9b94bdd14d",
+      "packages/core/src/policy.ts#PolicyChange": "ad4a21b01a538653b35b85e42d73c60185fface75561a3cc0aefceb45097a812",
+      "packages/core/src/policy.ts#PolicyConfig": "d98dab51a66f238d1aefb048d14ad8af1f8500dcf55a9093ba3c104fa7746f7c",
+      "packages/core/src/policy.ts#PolicyFile": "ad6ce4e337d602c403684239a692ff567f9b85086463bd221e1b08b6fb83a8ad",
+      "packages/core/src/policy.ts#PolicyRole": "9e4f67bd5b987e20d4b8c3f773ccec541d05729924727be9fcdc69682d0c283f",
+      "packages/core/src/policy.ts#ProviderPolicy": "b99c38156a5de5099d97a6c84ffe4f19c273561fd8346457b16a2a95b641323a",
+      "packages/core/src/policy.ts#ResolvedModel": "7de979c75a451c7fefae7d98c65f0d6fad9e209d472d2272762ba38aeea5d2ee",
+      "packages/core/src/policy.ts#Rule": "494139cb1d4d4331417077ad4712a16ba471bee3c78364a0f66845336b69ed56",
+      "packages/core/src/policy.ts#Thresholds": "289563a144e5a32c986238a56f1eed2609bf502b68fd45219c6639481bf6ffa6",
+      "packages/core/src/policy.ts#WEIGHT_LEVELS": "c906d95c0c16edc7d8cb494aa343b571abbfb18c8fae0704887df9abda5cb627",
+      "packages/core/src/policy.ts#WeightLevel": "ab716e52d1f9f8daa6b5570c547d4b8caa80a507da3df123d8163c2640c70ef0",
+      "packages/core/src/reset-weeks.ts#ResetGrant": "1153e1fa41cbe13b19f121012d36d4895554f33c9cd6c0f0f76b1c07a4e18abd",
+      "packages/core/src/reset-weeks.ts#ResetKind": "d4b43f1fecd93ffccea1a929f0f3f39a627219702a75c1ae9314cdb8083e137b",
+      "packages/core/src/reset-weeks.ts#ResetMeter": "ba4deda4ff28d71e8f7110301eb175c5faee6a25775de6ff98af95e3acb8ee01",
+      "packages/core/src/reset-weeks.ts#ResetReading": "ae8b5499b4c7fef71a761666ff34361daa375d0a108eaa69188052742452a73a",
+      "packages/core/src/reset-weeks.ts#ResetStatus": "5cc089b7fff45478c9f2ffbe3a1751c1edcf05d61ac87e2b91ed5e5e642733c3",
+      "packages/core/src/reset-weeks.ts#ResetWeek": "35d4bb9e4654158030738523aa2658ff2ff31b52b850832fd9626604d53055cf",
+      "packages/core/src/reset-weeks.ts#WeeklyMeter": "4f1adc3d0c2629ca2666f521c20c9197ad790d99d9b12061ea8346d220c01f77",
+      "packages/core/src/resets.ts#ResetEvent": "1681b6a7222842b864f0ded114721c125b5969c89b18bf575ff47a4cde8eb311",
+      "packages/core/src/resets.ts#ResetMeterSummary": "ede026572483440ae13d25976fb5621a062b6c6472e55e4fdcee53edd947a93c",
+      "packages/core/src/resets.ts#ResetPattern": "04706adc5197d8c5587d7c0a653df0786605ec12b12f0e6c225d1ab633a6e417",
+      "packages/core/src/resets.ts#ResetSample": "eed1c6296678213bdcd5695fb786e986598e711645ace38765982ed8460c6c59",
+      "packages/core/src/resets.ts#ResetSummary": "a8ae1f487849f385a3d2739d588ea4e49155c2759b69d799db2f273f913a67c3",
+      "packages/core/src/shell.ts#ClaudeStatus": "67be0d2942956b50b681b2a30cbc068cb343a2847c09930203c948e60458aa22",
+      "packages/core/src/shell.ts#UpdateInfo": "e2993f7ab00198a5c800d6567fee54bd8f0d034dd4817e91722d70c5d8d894fa",
+      "packages/core/src/types.ts#AlertConfig": "57fc7d51f0e58a60a913a2d1faa360a8e1f47a4602203d7d32059c731ea0e806",
+      "packages/core/src/types.ts#AppConfig": "159d815cb9aa0529bc6e33e594a5a24a43b3f45e160479f6dc071e9b9f7109f0",
+      "packages/core/src/types.ts#GenericProviderDef": "c0194173487418a114ae5ddc0be76ae588d691fc0f51c1b43749c78b66e54be8",
+      "packages/core/src/types.ts#LayoutConfig": "483492f9d6fa3e142ed8f621db2f7399cd8af6a8b5d57aeaf4f6b4c5d962f692",
+      "packages/core/src/types.ts#Meter": "06f6c0ffcfc0a757c95ce6f3f20b06988f5ea94d44e605cdb4f7ac5a65f6e8b6",
+      "packages/core/src/types.ts#Money": "9beb9319ceb3806dc807e8a7102232d74cf1e34ba925fb28ad7bedd59cef7ac0",
+      "packages/core/src/types.ts#ProviderConfig": "ee739d4385865a3ba7550d80748efbf89196f80386272aa4ba90f4c12d058849",
+      "packages/core/src/types.ts#ProviderLinks": "88849e74feccc0b93c5f409061af4738389028e9296a9479d37627342f4a400f",
+      "packages/core/src/types.ts#ProviderResult": "65cd5da46749c5bd62f4a3ffb93e21fe98fc2384d0c250049fe599d1e9e98126",
+      "packages/core/src/types.ts#ProviderSettings": "cc0a28b02df56d9e426e127bc1da82eff83fa79d417f57b82a511a91b5c6d48f",
+      "packages/core/src/types.ts#ProviderSnapshot": "2cdd7246e2ade26145640c352ee81c04ff88c7c4ea11913b3504046bc8a10686",
+      "packages/core/src/types.ts#ProviderStatus": "97cf51203c37cdaf6d636968dc256a2c883030d996d9d09206f2409d8146a419",
+      "packages/core/src/types.ts#Snapshot": "8ded9cf6c41079d296ff24236f5bfef670d3bb56616878f72d65f0ee4fe2c191",
+      "packages/core/src/types.ts#StatusIndicator": "449777b81f4bf2f7cb19234cda3abe5d5254ea279054c9ab2bc70261b7c7358a",
+      "packages/core/src/types.ts#WindowKind": "d9035fab48d2c2263009a579d9871c13ae914482574783c279266bb4e3dda7db",
+      "packages/core/src/usage-engine.ts#EngineKey": "11119fc375d4d80909c0896df267a22e394d2f28b2b8826203783ef2fa5558e3",
+      "packages/core/src/usage-engine.ts#EngineState": "b146604e07e38aa4132cdbc8f4405ae98307c57e98b9f5f843abefa284975002",
+      "packages/core/src/usage-engine.ts#UpdateState": "58f97900dad4ed637d00382671310600545cc3cf5f76ae3e894b9b5a4a7d49a0",
+      "packages/dispatch-protocol/src/accounting.ts#Accounted": "67e45c81755edadf2677ca8b9bcfc1da9ad7bf2b12421e8787aa22afcac646b2",
+      "packages/dispatch-protocol/src/accounting.ts#BudgetStatus": "4260a101c29185a56060a86d16513581838d0a1b5b93cab2cd8df56b71590d30",
+      "packages/dispatch-protocol/src/accounting.ts#Calibration": "9df8ab002d1e90cec04135dd8b4567f2b9c19849ccd76f80e54d9d23e340d315",
+      "packages/dispatch-protocol/src/accounting.ts#Figure": "71e319ac201ee4c1ece47291617fdccb4b21f9b4e61d96c40caaa1b1e08056c4",
+      "packages/dispatch-protocol/src/accounting.ts#Provenance": "6e251a6fe0a4c49a669be4d2a275f34922c0b524cea67b5c941a14a06b49cad3",
+      "packages/dispatch-protocol/src/accounting.ts#Rate": "80b4d3ee35c112bd13a517808d60ce6c049b469b875e4b66366de58ac7a1ca3b",
+      "packages/dispatch-protocol/src/accounting.ts#RateCard": "88b59f2de9ad1c634c79809d725ccd76424fe7c47236c5ba0f6b1d634b2773a8",
+      "packages/dispatch-protocol/src/accounting.ts#RouteCalibration": "b96329198da7f08e4f6ae775b6945afc6ef2632337a5beaebb03824aff7ccfbb",
+      "packages/dispatch-protocol/src/accounting.ts#Totals": "367a29da68671049710e5f23475b30abc4e78262363d16b029957b472b91b442",
+      "packages/dispatch-protocol/src/adapter-info.ts#AdapterInfo": "95fef620316cbb064ad3ee143f7123c17a65d53e9b6e757b4e55696122e9fd42",
+      "packages/dispatch-protocol/src/adapter-info.ts#OptionSpec": "47eb584372af5efd9894f9dd9ef0698ed6824d4ab01b6acf603f334b1d6f00fd",
+      "packages/dispatch-protocol/src/adapter.ts#Adapter": "bc7701f36ab9f28d12e47875ec7a703e5142c515c857d54d2f3bc270643af5a4",
+      "packages/dispatch-protocol/src/adapter.ts#AdapterCapabilities": "289c61cc15c8fee08accfcb1d557f4f902b02f93164d0fff97a274b75082ef53",
+      "packages/dispatch-protocol/src/adapter.ts#BUDGET_PERIODS": "a7208888fa64ceb8c9eca4e6f022c8166f540781c547404acd9f65b9a2865c40",
+      "packages/dispatch-protocol/src/adapter.ts#BudgetPeriod": "ff3c6c5396df1caec6a4afe9c26f44d604c5d2c8a1bca838e8c879c00690fef5",
+      "packages/dispatch-protocol/src/adapter.ts#ExtractInput": "052e7dc68fb08e35fbb9b0c8d4e5caac6eaf01ed2d806fbd9d143a878a209d5d",
+      "packages/dispatch-protocol/src/adapter.ts#Extraction": "408932728117704bd1f64997707818b314ec356a27b4600eef0805fb4fae7c39",
+      "packages/dispatch-protocol/src/adapter.ts#LaunchPlan": "20ca50cf0c5bde7a7e5bcc73a2b599e5123ef82fef3bd51ecd312563d108c5ef",
+      "packages/dispatch-protocol/src/adapter.ts#McpServer": "5051d52133f4aa39e2a7f879194b158128f4be406d904abf798b598f66e27206",
+      "packages/dispatch-protocol/src/adapter.ts#PlanContext": "82f2b2c949395895bcdcf37635732188f8a09cbda36f138da5850f183e1a14b5",
+      "packages/dispatch-protocol/src/adapter.ts#RouteBudget": "92c13b673d695e9fb4dfe53140992eeb48f2b8ad7ce475bd03c2c1ac32645f03",
+      "packages/dispatch-protocol/src/adapter.ts#RouteCapabilities": "f58e1497afda3b515186af18dc5ed01805007679aa4262a51e79e28f2d5c8af7",
+      "packages/dispatch-protocol/src/adapter.ts#RouteConfig": "47ee486e6e548b8f66cba7ce9d400613458bd87e819ae91f6496c6735e0b880f",
+      "packages/dispatch-protocol/src/adapter.ts#Toolkit": "0557cba7294c32de85dac7221bd4d7f4c27232ed9aa634c8c286b0d3d0f19fa7",
+      "packages/dispatch-protocol/src/adapter.ts#Transport": "2d70aa1e97d63d106daf98d7c7b5dcf8739f8a343d07457271b68ae7264ad0f5",
+      "packages/dispatch-protocol/src/balance-report.ts#BalanceReport": "332c4d9e8689203f2248b219604e02993ee56ca4df84e76e637e3f3134e4feda",
+      "packages/dispatch-protocol/src/balance-report.ts#MixLine": "8f605cafbe362139073c865f4a5d7f7f88a938889a21fd8fa7a54ace5b49bbf7",
+      "packages/dispatch-protocol/src/balance-report.ts#PaceLine": "7584764f374e927451e24e09e52828b7a6049fa92cf0f23f9734999d96f68276",
+      "packages/dispatch-protocol/src/balance-report.ts#PickSummary": "e07db8f00a529bdbfe9c157ff1e2a0f77428eb4f540b6971511ec4980267b054",
+      "packages/dispatch-protocol/src/balance-report.ts#ProviderLine": "0c3f48f90614426409e36fab82bb2c4ed1afadbac4c6ac8744887464c6d299bf",
+      "packages/dispatch-protocol/src/balance-report.ts#ReportSection": "47e18f3a164452d2476b2ea340e26026f05afc3d85e3fd1953cca155f69c557b",
+      "packages/dispatch-protocol/src/balance-report.ts#Stance": "8018a70f465781525327b98d4efcced3ea3b33cef9bdf2fc62eae22c543b164f",
+      "packages/dispatch-protocol/src/balance.ts#BalanceRules": "1a1f620b4cf86084ae5a2eee5acf5ce6a3ea358e244c5e7f4bcc865f0764e7af",
+      "packages/dispatch-protocol/src/balance.ts#ClaudeStance": "3de9f7b671e09ecf0558d32e92f64aa350b5add213751d10319a659960b57a60",
+      "packages/dispatch-protocol/src/balance.ts#ClaudeState": "09a2714c2242faddbe24af679fe38bbdee64c9345c1d983eeacd138ed79b79ad",
+      "packages/dispatch-protocol/src/balance.ts#Depth": "b4c30e8710f87fd09cfd448ace47b1f7df2d2013a2f6f230499e8c690ce7d999",
+      "packages/dispatch-protocol/src/balance.ts#Governed": "a583bc03954b32298245c89c2dfbf2a8768796dadd44cf2a515a625a2c36e971",
+      "packages/dispatch-protocol/src/balance.ts#ModelRef": "2c91f784a7821d6157b57ed0b984e4f13c07a55bd5aa998be520a61aa0465b7e",
+      "packages/dispatch-protocol/src/balance.ts#ModelTier": "f8238e1d84b28afd41c6e9cfdddb989a4ebb7e0eb0b915a13160b313cfc52fcc",
+      "packages/dispatch-protocol/src/balance.ts#PaceRules": "944a4709a603e39a96cd350c2eae9476d5eb91d60283396e25b9fb2c571df9b2",
+      "packages/dispatch-protocol/src/balance.ts#PaceState": "ddcbfc5d69ab492269a21e48a373ae236a1c539f7c71660321b5202d1e7a6d5e",
+      "packages/dispatch-protocol/src/balance.ts#PaceTrack": "0cb281201f5a5e782267ec9bdea7e25481b1014e1722d00ecd7939dcdb4aac65",
+      "packages/dispatch-protocol/src/balance.ts#Profile": "f741c3d89406e34ce9cabad66050c8be5b3b4fc7fb44c2866c57b66e393d7e91",
+      "packages/dispatch-protocol/src/balance.ts#ProseSwitch": "7ad05ed8776b9f96bed76c6ace9496809507a46413bcb4a327c0fd999eaf4c41",
+      "packages/dispatch-protocol/src/balance.ts#RouteCap": "2af44e4e7a6e3e85499f0b5acdef4bca6808e4f598297aa9c3ab01aedb23fc49",
+      "packages/dispatch-protocol/src/balance.ts#TrainingRules": "a9bc7efcb26f4487bb8547a6991af40f81eb93d0eb9841aa5c72de25e474360f",
+      "packages/dispatch-protocol/src/chat.ts#ChatDetail": "22ff008dfba357daeb628fce98b9b1d4ad9eb1f3a3d7d14bde8362846ac695c4",
+      "packages/dispatch-protocol/src/chat.ts#ChatDevice": "526195b00ee81e151d4dda8d5fac5a103db7bcca1a1c9a310f396890b573157a",
+      "packages/dispatch-protocol/src/chat.ts#ChatDeviceCreate": "1e40235af90b75727026d99f120fa823845e782359375200c74d60df4ec41226",
+      "packages/dispatch-protocol/src/chat.ts#ChatDeviceCreated": "7c9190b6e890ba69f36779be2b0701ed48118fdcae04e18875d5e1515205a184",
+      "packages/dispatch-protocol/src/chat.ts#ChatEvent": "4511c9d944a0d6ab6bffb7271f95d12dd9d88d345f6aa0ee0621456889bb73b7",
+      "packages/dispatch-protocol/src/chat.ts#ChatFileKind": "18630c1958f6f7598e63e449ed80bf06d84587f10ed3410eb170493a99b38372",
+      "packages/dispatch-protocol/src/chat.ts#ChatFileRef": "f39028a180e7ffcaf67ddcee6bdae95302ad4bd0f18bc02b7e8aaad9903d8e2c",
+      "packages/dispatch-protocol/src/chat.ts#ChatMeResponse": "059dd34ba7f888e0bc444654dada074ebe27dc54b4348ed589dd1dbb60638c40",
+      "packages/dispatch-protocol/src/chat.ts#ChatMessage": "15d408d192734686f163cb5c89ddcd73198b67ff6d8966347e07c060c7d32002",
+      "packages/dispatch-protocol/src/chat.ts#ChatMessageState": "08144193165eed028fe76c5ff7837025dcd174ad02a3e25ddb1d8aa8475fbb25",
+      "packages/dispatch-protocol/src/chat.ts#ChatModelInfo": "ae79e48a66414e5dddfe36e5d2fca39f61d965f13ef0e4421fb43153962f2b34",
+      "packages/dispatch-protocol/src/chat.ts#ChatRoutesResponse": "616b831e74af7edffaaf242c53ebeb1ea8e767fdc95f5d3ac5e4300816bc7c36",
+      "packages/dispatch-protocol/src/chat.ts#ChatSendParams": "6f4d4e312d79710b0e37e002fef6654fe3933a488b8e3b8a13ebcbc66d4bff0d",
+      "packages/dispatch-protocol/src/chat.ts#ChatSettingDef": "d60160dcba604f89fef1fd3b268a6dc6e1ecfbc597a433b27364a69e7458fe49",
+      "packages/dispatch-protocol/src/chat.ts#ChatSettingType": "513e9d893a21ad113e9000d4a957820baf4d3e31ae5a3e8fd7d9a9ed3f312d63",
+      "packages/dispatch-protocol/src/chat.ts#ChatShape": "cb0f29766548b1b31ae21099958e73a2f4611811d1cbe578cd587f4aae1dcad2",
+      "packages/dispatch-protocol/src/chat.ts#ChatSummary": "5f70df1f597a615c5f082e169ba705499e79b4d4eb99e833f5196bcb02241261",
+      "packages/dispatch-protocol/src/chat.ts#ChatTokenRotated": "97bc492a4274a525ab9aefbc2e3d56f549f7b7cada81e8fefec04bedddc8eaab",
+      "packages/dispatch-protocol/src/chat.ts#ChatUser": "7790e20ff0e612ca3170c80e04999874030438d5533aa544b4eb97c61c8efa26",
+      "packages/dispatch-protocol/src/chat.ts#ChatUserCreate": "e50b020c2af956dc19a9270496000a4b5b3b03550ab8e3c536258225a860499a",
+      "packages/dispatch-protocol/src/chat.ts#ChatUserCreated": "967a4eabfd650f961425c331dba7be84b7a201b3c48c79ece0481bdeab4af4c4",
+      "packages/dispatch-protocol/src/chat.ts#ChatUserPatch": "f17c4f8e0c5f1281502ae398320e655ce11ee8caf811b6cc22492c4983f577b5",
+      "packages/dispatch-protocol/src/chat.ts#ChatUsersResponse": "2adef4dcdffba619032043913884d73fe3e29a2c740e02bce57d8e6f3540284a",
+      "packages/dispatch-protocol/src/config-reference.ts#FieldDoc": "81ebea2214a71c57e3ff395891ba685dacee356dc8b13f7dffbe617e9e7ff4c0",
+      "packages/dispatch-protocol/src/fleet-pick.ts#LocalReading": "5b8b2cfd64e14fdfcf117575a080972af990819f3a2588fcbb0a79d3e40e34e1",
+      "packages/dispatch-protocol/src/gateway.ts#GatewayAdminCommand": "74fc088379df805ee79b84a10c4dcbbcb74153c21c73741f6d8a458654087958",
+      "packages/dispatch-protocol/src/gateway.ts#GatewayAdminResult": "560cedb446ddf2161927e58928451a3b894aeb4b87c6e844f72e4b2166c60bba",
+      "packages/dispatch-protocol/src/gateway.ts#GatewayKey": "5d2e190cc6038df199df3ef64f27a853890155f936c43124014077c751fd1f08",
+      "packages/dispatch-protocol/src/gateway.ts#GatewayKeyCreated": "a8a6c1e1c6bb7477a8899d854b094cd64c545a3fe16a3c7841e444543443effd",
+      "packages/dispatch-protocol/src/gateway.ts#GatewayUser": "5c278244797150d52a0767b2b6fc37bdde4e61e3b5d15c30883387cd0a33d43f",
+      "packages/dispatch-protocol/src/ipc.ts#AccountingAnswer": "5e0b6ac258fbe0a7943a723734d830cb00cd64487c20f42f5fff9d792d397f9a",
+      "packages/dispatch-protocol/src/ipc.ts#EngineEvent": "b4854613ffd0203ce063aa42b72b1a84ef3d35e7f951bb0ed557a583a1402f05",
+      "packages/dispatch-protocol/src/ipc.ts#GradeAnswer": "bf1b38234eb839c9db6574e01786c057a5161ec3cf28f58b2c906fec9acb18d6",
+      "packages/dispatch-protocol/src/ipc.ts#GradeParams": "2e3436594393e9c063dc21aa047abebd4cef9b2c02719d7157068c48dbaf5a00",
+      "packages/dispatch-protocol/src/ipc.ts#GradeReport": "c7d70f1c4a246a8b7d501d432ba60651b4ebf2bca3be096b16fb171e5edb6f84",
+      "packages/dispatch-protocol/src/ipc.ts#GradeReportRow": "4262e869ca961d34c672e3adf8d9d837cf030deacceeeb4bc040c1c0ce50154d",
+      "packages/dispatch-protocol/src/ipc.ts#MethodName": "17d264adf1bfd252ca5a0b0733bb4bb8f4d7a60951f5294135ed34bdf1d66d6a",
+      "packages/dispatch-protocol/src/ipc.ts#Methods": "28e48222d01f230cb4c732a3187f95c336afc0b26c16c8bf7426f0576d1207b1",
+      "packages/dispatch-protocol/src/ipc.ts#PROTOCOL_VERSION": "55b16bad359f4347f6fc62b6ca35f1e961ccac0e9db0c30f7c914093b4d27d41",
+      "packages/dispatch-protocol/src/ipc.ts#PickAnswer": "69f16e41d896d8596a24a7c30c6f0347608cf8dcd2cb16715ab8af9ca71aaaf1",
+      "packages/dispatch-protocol/src/ipc.ts#PickParams": "a6e6528b1d886950ba3c778f72a45c31cb0e4b58f528b040d6b727390ab20915",
+      "packages/dispatch-protocol/src/ipc.ts#ProseAddParams": "d944819be4f1b4bca4c19d37101b5fd00ea9c5ec82b7958385cee3a60ce1a3a3",
+      "packages/dispatch-protocol/src/ipc.ts#ProseItem": "add615003befe5553e039e9d4b4b443b5bce7c8156d92abb3ff728687d8321d4",
+      "packages/dispatch-protocol/src/ipc.ts#ProseQueueStatus": "de28acb4da5430ce457bff9160cbc990d14c5539b43a957fc61d0742f19bca03",
+      "packages/dispatch-protocol/src/ipc.ts#ProseStatus": "e6da6ecb610f4c8aec386d49db5bd936f930115fb3acf2ca09001bf3c1e79db2",
+      "packages/dispatch-protocol/src/ipc.ts#RpcRequest": "3613bbafe74d09d57ee96c36cf7cac7159bbad9d83a5c3adee7a0cd1f15107b3",
+      "packages/dispatch-protocol/src/ipc.ts#RpcResponse": "bd51dce4fc27fdf05725a712c1f95494543a73bf503866de3964d51bd8dddf8d",
+      "packages/dispatch-protocol/src/ipc.ts#ViewCapability": "b57f19ac1ce65990cead403cd6cb4ef09786a39c9ad75c62f207640a04d92ef6",
+      "packages/dispatch-protocol/src/ipc.ts#ViewHello": "5c59cd62a70e539e242f71126fcc64a92b69e117514cab1a3f2845bee06baf20",
+      "packages/dispatch-protocol/src/ipc.ts#ViewInfo": "58154997b4aef9c0e7d8066d83a208e96bcddaff7a1cc541715ee91d532aed8a",
+      "packages/dispatch-protocol/src/ipc.ts#ViewReply": "a5291be23d1e4a8602b7ea811421ed78c2ec00c87ea1870d11e168af15c899cf",
+      "packages/dispatch-protocol/src/job-ledger.ts#Attribution": "81008e0a509565dba416f13b840dee00ccb392cb7c395af68ec23a59c86afa07",
+      "packages/dispatch-protocol/src/job-ledger.ts#JobsLiveRow": "3326b86f5eed7bc4948301397a656ee1d91fe2754a3abe27a72b8e4122ce1f03",
+      "packages/dispatch-protocol/src/job-ledger.ts#JobsLiveSnapshot": "a1ccfeb42c6b8f88e513c014b67844aaba1deb9eaad821226c0c72fc0e845e19",
+      "packages/dispatch-protocol/src/job-ledger.ts#LEDGER_KINDS": "ce6722b12591e60690bc97b3ac67cbec2e8324ec75e4cda76884a5b520328eb2",
+      "packages/dispatch-protocol/src/job-ledger.ts#LEDGER_STATES": "bbba46c37ad147fb932722cdc33f105444f979f17d288589a92cb8e2ffdcbe39",
+      "packages/dispatch-protocol/src/job-ledger.ts#LedgerAlert": "73d6795d8a66ee4e912c33cbe919a2d9a0bb6f91a8118d59e8d7eba2cf24d916",
+      "packages/dispatch-protocol/src/job-ledger.ts#LedgerAlertSettings": "e6e8e98b265329d24217edf3019e0805b814917b69e6bd908861d41fc9aa3469",
+      "packages/dispatch-protocol/src/job-ledger.ts#LedgerAttribution": "39ec5c156811a68bc1093c7f1524618b3eed7d35a76be300e67689f81c1a7cb2",
+      "packages/dispatch-protocol/src/job-ledger.ts#LedgerChain": "9cfeb29fc26b901ca6cb125fbe99ba0080afc19bd939011f6a6aa8c1472fc6f9",
+      "packages/dispatch-protocol/src/job-ledger.ts#LedgerChange": "ede314d07eba37fce608411ef932d2bbb138d47e92041fc09103ab7d1b20af26",
+      "packages/dispatch-protocol/src/job-ledger.ts#LedgerChannel": "4c6440d2f95c3b89ab8e21bc1779949f4dad00f37ed48acb365ff652234abae0",
+      "packages/dispatch-protocol/src/job-ledger.ts#LedgerDeliveryState": "537b5f699855301974ece03541410a062f655b65aa104e6fc4650880a9bfbe6c",
+      "packages/dispatch-protocol/src/job-ledger.ts#LedgerGap": "9f23c4bed1bffb99b8f42d8a4c3233fafefd3f511eaf4a3b5601077618a167f1",
+      "packages/dispatch-protocol/src/job-ledger.ts#LedgerJob": "0637692fc7f4556a518c0a676d90f1313397c8b5114d94dc39d9f70edc11c91d",
+      "packages/dispatch-protocol/src/job-ledger.ts#LedgerKind": "2d0f16e71b5728d5706b3adf7f74bb17f3e2764e4cc0146484dcb57341640fee",
+      "packages/dispatch-protocol/src/job-ledger.ts#LedgerMetadata": "05b805f59eed987de39cfdb3eabc40a9d7865b9c8f0079f0741cbd3b727580e8",
+      "packages/dispatch-protocol/src/job-ledger.ts#LedgerNode": "575ef86f33f0f3466ad73738e8c0797f91edfbca98dcc9e5b43ee4bdc8340fb9",
+      "packages/dispatch-protocol/src/job-ledger.ts#LedgerPage": "40cb3f9a9df8407337f7dfbe1db1d0283073d01c376f86b4d61b545a3c3cd83a",
+      "packages/dispatch-protocol/src/job-ledger.ts#LedgerQuery": "5b7ea923b8f33071664db7b3e3cd88e3a4dd52a21134afc3d2b5d7f391a6552a",
+      "packages/dispatch-protocol/src/job-ledger.ts#LedgerSession": "f3fa321d38d99853b97e53702082ace91544e91ee8f34dc93e1d454340d06476",
+      "packages/dispatch-protocol/src/job-ledger.ts#LedgerState": "4f21517c75aeb19f2dde04ef0e2cba973551f33f15f9ce1eb5b8a32b6d0a5793",
+      "packages/dispatch-protocol/src/job-ledger.ts#LedgerWatchEvent": "91a1b31ca5b340a560cf41d953799ef43a96afde86ae3ff03101c97ff6511dfb",
+      "packages/dispatch-protocol/src/job-ledger.ts#LedgerWatchPage": "8268892cfd318f240c9cf594f52bb2b27925f2b33d8b9e9cfb11b0abaeb342a9",
+      "packages/dispatch-protocol/src/job-ledger.ts#LedgerWebhookFormat": "257f71aae4979f312af7c8a11d288a53596f705720827a1b898de8d88f73a174",
+      "packages/dispatch-protocol/src/job-ledger.ts#NodeJobEvent": "4f152b95ce1a19e0cf3fb0d9a8695030bf20e9d45289e526e3079c8c9541aeb7",
+      "packages/dispatch-protocol/src/job-ledger.ts#NodeJobPage": "e0f0847a649a050e3a00f343f92987149d1888bdceadca0dd2996487b44d6384",
+      "packages/dispatch-protocol/src/job-ledger.ts#ORIGIN_KINDS": "57d4c839fcc225a922efa2b0b48c0a7f7087eee65a9c9b31f2af720eaab7ec8e",
+      "packages/dispatch-protocol/src/job-ledger.ts#OriginKind": "20ffe61a25cc15f27d3e847cbb67f7b8711480a203db75cdfd1a8e419d73beb4",
+      "packages/dispatch-protocol/src/job-ledger.ts#SMOKE_OVERHEAD_LIMITS": "31bbf8acb0114e759d0ba699e196b3bff3be0e7b913ca3dd813d84cf186ee031",
+      "packages/dispatch-protocol/src/job-ledger.ts#SmokeOverhead": "5f76cd5c2ade76532e1c4ad6373719f20b517442d4cac7df142b53bde8f6dde3",
+      "packages/dispatch-protocol/src/job-ledger.ts#SmokeResult": "b617478f7fe6423b63d1e6086508ce46e68a232e6574f45fc5eec5d5064266ce",
+      "packages/dispatch-protocol/src/job-ledger.ts#Stamp": "2dfe5ebd280cb323743f8eff3ac5ab72aac80dca6d12d279883c5afc1964a6aa",
+      "packages/dispatch-protocol/src/ledger-query.ts#LedgerFilters": "8e2d65d166659c761250c11b849e9b2728a6c51366bc92261cdf84eb56a5832e",
+      "packages/dispatch-protocol/src/pace.ts#Headroom": "b801a08b4bfa5c73ccc26444a173604dc05ed37d3927b2658302c51d5d4f19c4",
+      "packages/dispatch-protocol/src/pace.ts#UsageMeter": "92e1fce7cf03efbbcdcd3902f9dd7c18664f2acc40d837debaf09bcdead3b3a6",
+      "packages/dispatch-protocol/src/pace.ts#UsageProvider": "b7447d8997872cbd4d762398e01eaf328af043332ef274affa6bb6131ea0b765",
+      "packages/dispatch-protocol/src/pace.ts#UsageSnapshot": "450d2755381f37418060cd44ab92300f740bfc6a9e656e1e74fdda0530b9433c",
+      "packages/dispatch-protocol/src/pick-training.ts#AnswerRow": "f3b31dd7dcb85526e871b01b81827d1b76192e73f49493b178ea5685b8adf989",
+      "packages/dispatch-protocol/src/pick-training.ts#Proposal": "bc0816ae0a7e4a1164557b8d3a1143813348503ed59d8199db7c5e8639863c89",
+      "packages/dispatch-protocol/src/pick.ts#Blocked": "52e34ee5ad3c734be841caebc94fac8bade35f467c48f16d592e71a7e6167f43",
+      "packages/dispatch-protocol/src/pick.ts#NamedCheck": "aa76fd3c6f20942aa6f0d1b2c33d1fbabbda45a24ff9e9c25c46241cb508c114",
+      "packages/dispatch-protocol/src/pick.ts#PickCheck": "abb331985efd366aaef76a779425ecb4c8f810823c49bc949c2fda2349af8eaf",
+      "packages/dispatch-protocol/src/pick.ts#PickRecord": "5ef1a205ae5dfef93cdf051e0f744cea2584cd741cdff71c17f73e40b30f9c2d",
+      "packages/dispatch-protocol/src/pick.ts#PickRequest": "a2e0447ba5b75f7f8dc3b83e0cbd213d6c9af88ab78959a5d4defeb7c61cdbda",
+      "packages/dispatch-protocol/src/pick.ts#PickResult": "9568a7049e049d6665c345864046571d6e3ff4a7ea43301bd1d1087c4d992636",
+      "packages/dispatch-protocol/src/pick.ts#PromptRecord": "9d6b1b09113d6f49e838be642a7a5c8d3d39e933263fc4a3c5e05b4ba0869bf2",
+      "packages/dispatch-protocol/src/pick.ts#Ranked": "23cfeb904a4d9ca2545e7604ac8c425d135873bb795f362d1151cb4721918842",
+      "packages/dispatch-protocol/src/resets.ts#ResetAction": "8bcd448b629c95fabb2a8e214f338486aae268ebfa1cafed6889fb0df12eccca",
+      "packages/dispatch-protocol/src/resets.ts#ResetLedger": "869acc6d097d707c3c6d27838d3184937d9c80b5e8f1cbc21671917b402ceac3",
+      "packages/dispatch-protocol/src/resets.ts#ResetQuery": "e1314a9dbdacc4662e075b0442ddad935c68198592b15cf4632175e01258cd98",
+      "packages/dispatch-protocol/src/route-add.ts#PlannedRouteAdd": "d9db1878317e6c62911260fdfa5f50eb8718b8e5ae11b4c0e21ceb783c5c7528",
+      "packages/dispatch-protocol/src/route-add.ts#ProviderKind": "aa4b87d7bf6780d2774d994e5143d2107fba1f7177d89a79694e952930703765",
+      "packages/dispatch-protocol/src/route-add.ts#RouteAddAnswer": "ec42f19598d1bf6b9286526890e3b49544560f845bc310fabbb72294014b64f3",
+      "packages/dispatch-protocol/src/route-add.ts#RouteAddContext": "6bf0750391f53c435c8e4d9a5f82ebfa8c9744ebdf651751af4635c33d18f5e2",
+      "packages/dispatch-protocol/src/route-add.ts#RouteAddParams": "0a3a42062aed00ede248254639c45fea545e33942460436d8a728aacadfd2f5b",
+      "packages/dispatch-protocol/src/rules.ts#Decision": "96cc1f391dd6aed466197a1d78468d274f486d66ba0af431479d9bbef3a3e5ea",
+      "packages/dispatch-protocol/src/rules.ts#GraphLimits": "e1f58111c1e44eeb1585296ac169bdf9bb92e02b8e7a813e866e1ad2d27c1f34",
+      "packages/dispatch-protocol/src/rules.ts#RuleInput": "6a4a6c897ae8df48b1ded90f61c4af79e4011f7a5ee0965c81dc190a0094dce5",
+      "packages/dispatch-protocol/src/seats.ts#Seat": "184da6968d9d34204a46d9d833dfd286055471862122c2c681cf24bb005faf32",
+      "packages/dispatch-protocol/src/seats.ts#Seats": "3692dd30c51d6e44a7cd1f3bf5dce51913d536506978e4339ddca06272fe0cde",
+      "packages/dispatch-protocol/src/seats.ts#WebSeat": "0ee9a58c5743d3114c25db94a4ae00078fff1ae4cb81270a1dffa101b5325240",
+      "packages/dispatch-protocol/src/share.ts#ShareChanges": "c960b5ff11ff0a8a5ec11462148914472a572fd78585b9a068c8bf57b2bffafa",
+      "packages/dispatch-protocol/src/share.ts#ShareCommand": "7fb9cd935f0c7ab5b9b9e0bf74adeed457817524a69bdceba047a734b414922b",
+      "packages/dispatch-protocol/src/share.ts#ShareGrant": "be9d5b182e53c91501b8382d36e53b1a626f995d3e32be98b92c8adba8929999",
+      "packages/dispatch-protocol/src/share.ts#ShareRequest": "81f32d5b084fed95f31a78d2fb246e8c367abc0ab2837361298f111453a4ee1e",
+      "packages/dispatch-protocol/src/share.ts#ShareResult": "63fc93b69e2475ac34fde453c5f61ac2ad4ba9469dbb9d5fd342987901ff99ea",
+      "packages/dispatch-protocol/src/share.ts#ShareStatus": "05ac42817144c409f67d78abc4bad06e7f3358ce57ece808a3d346f5f94162f8",
+      "packages/dispatch-protocol/src/spec.ts#AttachmentKind": "95381f38bb1a238affa4eaaaba3e6b78d136afb4f4c3955d775ad057a250f544",
+      "packages/dispatch-protocol/src/spec.ts#Caller": "d842d2ff0d4d2e103597c5920d0c8ee2cddc7fc80a137126e19219bfeffabdb5",
+      "packages/dispatch-protocol/src/spec.ts#Conversation": "4e263e19bd2a470bfa268e9dfc5391ace69b8d1b3195b5355f7b3e38db81a741",
+      "packages/dispatch-protocol/src/spec.ts#JobEvent": "5543662a3bcc19e166d002b2f7c92d78875655500a5451642f5cfe52f7328eca",
+      "packages/dispatch-protocol/src/spec.ts#JobRecord": "80103f864ef8a147d2c2b38411e92fc75bbb994a663ad0a5e7cbe72cd2a80626",
+      "packages/dispatch-protocol/src/spec.ts#JobRequest": "dabf515c751a6f58a91ad16411b1ece789b28a6d5cb1a56a4195c39d7bdc975d",
+      "packages/dispatch-protocol/src/spec.ts#Lineage": "5313e3028c980837b3f9f119399f78c8e3d26c52c9a61a5a3044d3dc02951846",
+      "packages/dispatch-protocol/src/spec.ts#REJECTION_CODES": "0d75620011a324798c769daad37799bf8fc054c974d0ecf2a259ad24b672f3d3",
+      "packages/dispatch-protocol/src/spec.ts#Rejection": "5e86f31fa6f539ae333146a1449636e790b61764f37c36c1f73760a971438988",
+      "packages/dispatch-protocol/src/spec.ts#RejectionCode": "6fdf5c57314ad5047f25b080f5631639db1b02dea367237e792cf1a83925e549",
+      "packages/dispatch-protocol/src/spec.ts#ResolvedAttachment": "50e7159210952bdc177b919ff5568ce9fc095417941d5750fa0b99f177d96232",
+      "packages/dispatch-protocol/src/spec.ts#Served": "bb158effd32317de31855419e9c95415b274b80aded1e424756efd2cbbc5c3ed",
+      "packages/dispatch-protocol/src/spec.ts#ToolTier": "64f5104749ba8bd8505d07d7f9aa06ee0fa90d30c781519e93c4d5215ebf08d9",
+      "packages/dispatch-protocol/src/spec.ts#UsageReport": "23723d7523617c08dd26e9def7c3ddb30d334701efc1666b1b59df0f96f6abe2",
+      "packages/dispatch-protocol/src/states.ts#EVENT_KINDS": "935cbd7a02c79fb068669d30077e7e632c607b69ce1b3ff85ca046a3373d79a6",
+      "packages/dispatch-protocol/src/states.ts#EventKind": "e01d407ccd4b6382fa4fe032f3cd88c63998673a676abc36c9f48203978393cd",
+      "packages/dispatch-protocol/src/states.ts#JOB_STATES": "2fa5f4c5a6276f7910271f7d54529005aaf0db31d643594ed78e167b8a36e547",
+      "packages/dispatch-protocol/src/states.ts#JobState": "e06b14cfdfe39876eb9b167cbe805876c4bc3eb92a98f6bb6f3d4dc54f852a4a"
+    },
+    "exports": {
+      "Accounted": "packages/dispatch-protocol/src/accounting.ts#Accounted",
+      "AccountingAnswer": "packages/dispatch-protocol/src/ipc.ts#AccountingAnswer",
+      "Adapter": "packages/dispatch-protocol/src/adapter.ts#Adapter",
+      "AdapterCapabilities": "packages/dispatch-protocol/src/adapter.ts#AdapterCapabilities",
+      "AdapterInfo": "packages/dispatch-protocol/src/adapter-info.ts#AdapterInfo",
+      "AnswerRow": "packages/dispatch-protocol/src/pick-training.ts#AnswerRow",
+      "AttachmentKind": "packages/dispatch-protocol/src/spec.ts#AttachmentKind",
+      "Attribution": "packages/dispatch-protocol/src/job-ledger.ts#Attribution",
+      "BalanceReport": "packages/dispatch-protocol/src/balance-report.ts#BalanceReport",
+      "BalanceRules": "packages/dispatch-protocol/src/balance.ts#BalanceRules",
+      "Blocked": "packages/dispatch-protocol/src/pick.ts#Blocked",
+      "BudgetPeriod": "packages/dispatch-protocol/src/adapter.ts#BudgetPeriod",
+      "BudgetStatus": "packages/dispatch-protocol/src/accounting.ts#BudgetStatus",
+      "Calibration": "packages/dispatch-protocol/src/accounting.ts#Calibration",
+      "Caller": "packages/dispatch-protocol/src/spec.ts#Caller",
+      "ChatDetail": "packages/dispatch-protocol/src/chat.ts#ChatDetail",
+      "ChatDevice": "packages/dispatch-protocol/src/chat.ts#ChatDevice",
+      "ChatDeviceCreate": "packages/dispatch-protocol/src/chat.ts#ChatDeviceCreate",
+      "ChatDeviceCreated": "packages/dispatch-protocol/src/chat.ts#ChatDeviceCreated",
+      "ChatEvent": "packages/dispatch-protocol/src/chat.ts#ChatEvent",
+      "ChatFileKind": "packages/dispatch-protocol/src/chat.ts#ChatFileKind",
+      "ChatFileRef": "packages/dispatch-protocol/src/chat.ts#ChatFileRef",
+      "ChatMeResponse": "packages/dispatch-protocol/src/chat.ts#ChatMeResponse",
+      "ChatMessage": "packages/dispatch-protocol/src/chat.ts#ChatMessage",
+      "ChatMessageState": "packages/dispatch-protocol/src/chat.ts#ChatMessageState",
+      "ChatModelInfo": "packages/dispatch-protocol/src/chat.ts#ChatModelInfo",
+      "ChatRoutesResponse": "packages/dispatch-protocol/src/chat.ts#ChatRoutesResponse",
+      "ChatSendParams": "packages/dispatch-protocol/src/chat.ts#ChatSendParams",
+      "ChatSettingDef": "packages/dispatch-protocol/src/chat.ts#ChatSettingDef",
+      "ChatSettingType": "packages/dispatch-protocol/src/chat.ts#ChatSettingType",
+      "ChatShape": "packages/dispatch-protocol/src/chat.ts#ChatShape",
+      "ChatSummary": "packages/dispatch-protocol/src/chat.ts#ChatSummary",
+      "ChatTokenRotated": "packages/dispatch-protocol/src/chat.ts#ChatTokenRotated",
+      "ChatUser": "packages/dispatch-protocol/src/chat.ts#ChatUser",
+      "ChatUserCreate": "packages/dispatch-protocol/src/chat.ts#ChatUserCreate",
+      "ChatUserCreated": "packages/dispatch-protocol/src/chat.ts#ChatUserCreated",
+      "ChatUserPatch": "packages/dispatch-protocol/src/chat.ts#ChatUserPatch",
+      "ChatUsersResponse": "packages/dispatch-protocol/src/chat.ts#ChatUsersResponse",
+      "ClaudeStance": "packages/dispatch-protocol/src/balance.ts#ClaudeStance",
+      "ClaudeState": "packages/dispatch-protocol/src/balance.ts#ClaudeState",
+      "Conversation": "packages/dispatch-protocol/src/spec.ts#Conversation",
+      "Decision": "packages/dispatch-protocol/src/rules.ts#Decision",
+      "Depth": "packages/dispatch-protocol/src/balance.ts#Depth",
+      "EngineEvent": "packages/dispatch-protocol/src/ipc.ts#EngineEvent",
+      "EventKind": "packages/dispatch-protocol/src/states.ts#EventKind",
+      "ExtractInput": "packages/dispatch-protocol/src/adapter.ts#ExtractInput",
+      "Extraction": "packages/dispatch-protocol/src/adapter.ts#Extraction",
+      "FieldDoc": "packages/dispatch-protocol/src/config-reference.ts#FieldDoc",
+      "Figure": "packages/dispatch-protocol/src/accounting.ts#Figure",
+      "GatewayAdminCommand": "packages/dispatch-protocol/src/gateway.ts#GatewayAdminCommand",
+      "GatewayAdminResult": "packages/dispatch-protocol/src/gateway.ts#GatewayAdminResult",
+      "GatewayKey": "packages/dispatch-protocol/src/gateway.ts#GatewayKey",
+      "GatewayKeyCreated": "packages/dispatch-protocol/src/gateway.ts#GatewayKeyCreated",
+      "GatewayUser": "packages/dispatch-protocol/src/gateway.ts#GatewayUser",
+      "Governed": "packages/dispatch-protocol/src/balance.ts#Governed",
+      "GradeAnswer": "packages/dispatch-protocol/src/ipc.ts#GradeAnswer",
+      "GradeParams": "packages/dispatch-protocol/src/ipc.ts#GradeParams",
+      "GradeReport": "packages/dispatch-protocol/src/ipc.ts#GradeReport",
+      "GradeReportRow": "packages/dispatch-protocol/src/ipc.ts#GradeReportRow",
+      "GraphLimits": "packages/dispatch-protocol/src/rules.ts#GraphLimits",
+      "Headroom": "packages/dispatch-protocol/src/pace.ts#Headroom",
+      "JobEvent": "packages/dispatch-protocol/src/spec.ts#JobEvent",
+      "JobRecord": "packages/dispatch-protocol/src/spec.ts#JobRecord",
+      "JobRequest": "packages/dispatch-protocol/src/spec.ts#JobRequest",
+      "JobState": "packages/dispatch-protocol/src/states.ts#JobState",
+      "JobsLiveRow": "packages/dispatch-protocol/src/job-ledger.ts#JobsLiveRow",
+      "JobsLiveSnapshot": "packages/dispatch-protocol/src/job-ledger.ts#JobsLiveSnapshot",
+      "LaunchPlan": "packages/dispatch-protocol/src/adapter.ts#LaunchPlan",
+      "LedgerAlert": "packages/dispatch-protocol/src/job-ledger.ts#LedgerAlert",
+      "LedgerAlertSettings": "packages/dispatch-protocol/src/job-ledger.ts#LedgerAlertSettings",
+      "LedgerAttribution": "packages/dispatch-protocol/src/job-ledger.ts#LedgerAttribution",
+      "LedgerChain": "packages/dispatch-protocol/src/job-ledger.ts#LedgerChain",
+      "LedgerChange": "packages/dispatch-protocol/src/job-ledger.ts#LedgerChange",
+      "LedgerChannel": "packages/dispatch-protocol/src/job-ledger.ts#LedgerChannel",
+      "LedgerDeliveryState": "packages/dispatch-protocol/src/job-ledger.ts#LedgerDeliveryState",
+      "LedgerFilters": "packages/dispatch-protocol/src/ledger-query.ts#LedgerFilters",
+      "LedgerGap": "packages/dispatch-protocol/src/job-ledger.ts#LedgerGap",
+      "LedgerJob": "packages/dispatch-protocol/src/job-ledger.ts#LedgerJob",
+      "LedgerKind": "packages/dispatch-protocol/src/job-ledger.ts#LedgerKind",
+      "LedgerMetadata": "packages/dispatch-protocol/src/job-ledger.ts#LedgerMetadata",
+      "LedgerNode": "packages/dispatch-protocol/src/job-ledger.ts#LedgerNode",
+      "LedgerPage": "packages/dispatch-protocol/src/job-ledger.ts#LedgerPage",
+      "LedgerQuery": "packages/dispatch-protocol/src/job-ledger.ts#LedgerQuery",
+      "LedgerSession": "packages/dispatch-protocol/src/job-ledger.ts#LedgerSession",
+      "LedgerState": "packages/dispatch-protocol/src/job-ledger.ts#LedgerState",
+      "LedgerWatchEvent": "packages/dispatch-protocol/src/job-ledger.ts#LedgerWatchEvent",
+      "LedgerWatchPage": "packages/dispatch-protocol/src/job-ledger.ts#LedgerWatchPage",
+      "LedgerWebhookFormat": "packages/dispatch-protocol/src/job-ledger.ts#LedgerWebhookFormat",
+      "Lineage": "packages/dispatch-protocol/src/spec.ts#Lineage",
+      "LocalReading": "packages/dispatch-protocol/src/fleet-pick.ts#LocalReading",
+      "McpServer": "packages/dispatch-protocol/src/adapter.ts#McpServer",
+      "MethodName": "packages/dispatch-protocol/src/ipc.ts#MethodName",
+      "Methods": "packages/dispatch-protocol/src/ipc.ts#Methods",
+      "MixLine": "packages/dispatch-protocol/src/balance-report.ts#MixLine",
+      "ModelRef": "packages/dispatch-protocol/src/balance.ts#ModelRef",
+      "ModelTier": "packages/dispatch-protocol/src/balance.ts#ModelTier",
+      "NamedCheck": "packages/dispatch-protocol/src/pick.ts#NamedCheck",
+      "NodeJobEvent": "packages/dispatch-protocol/src/job-ledger.ts#NodeJobEvent",
+      "NodeJobPage": "packages/dispatch-protocol/src/job-ledger.ts#NodeJobPage",
+      "OptionSpec": "packages/dispatch-protocol/src/adapter-info.ts#OptionSpec",
+      "OriginKind": "packages/dispatch-protocol/src/job-ledger.ts#OriginKind",
+      "PROTOCOL_VERSION": "packages/dispatch-protocol/src/ipc.ts#PROTOCOL_VERSION",
+      "PaceLine": "packages/dispatch-protocol/src/balance-report.ts#PaceLine",
+      "PaceRules": "packages/dispatch-protocol/src/balance.ts#PaceRules",
+      "PaceState": "packages/dispatch-protocol/src/balance.ts#PaceState",
+      "PaceTrack": "packages/dispatch-protocol/src/balance.ts#PaceTrack",
+      "PickAnswer": "packages/dispatch-protocol/src/ipc.ts#PickAnswer",
+      "PickCheck": "packages/dispatch-protocol/src/pick.ts#PickCheck",
+      "PickParams": "packages/dispatch-protocol/src/ipc.ts#PickParams",
+      "PickRecord": "packages/dispatch-protocol/src/pick.ts#PickRecord",
+      "PickRequest": "packages/dispatch-protocol/src/pick.ts#PickRequest",
+      "PickResult": "packages/dispatch-protocol/src/pick.ts#PickResult",
+      "PickSummary": "packages/dispatch-protocol/src/balance-report.ts#PickSummary",
+      "PlanContext": "packages/dispatch-protocol/src/adapter.ts#PlanContext",
+      "PlannedRouteAdd": "packages/dispatch-protocol/src/route-add.ts#PlannedRouteAdd",
+      "Profile": "packages/dispatch-protocol/src/balance.ts#Profile",
+      "PromptRecord": "packages/dispatch-protocol/src/pick.ts#PromptRecord",
+      "Proposal": "packages/dispatch-protocol/src/pick-training.ts#Proposal",
+      "ProseAddParams": "packages/dispatch-protocol/src/ipc.ts#ProseAddParams",
+      "ProseItem": "packages/dispatch-protocol/src/ipc.ts#ProseItem",
+      "ProseQueueStatus": "packages/dispatch-protocol/src/ipc.ts#ProseQueueStatus",
+      "ProseStatus": "packages/dispatch-protocol/src/ipc.ts#ProseStatus",
+      "ProseSwitch": "packages/dispatch-protocol/src/balance.ts#ProseSwitch",
+      "Provenance": "packages/dispatch-protocol/src/accounting.ts#Provenance",
+      "ProviderKind": "packages/dispatch-protocol/src/route-add.ts#ProviderKind",
+      "ProviderLine": "packages/dispatch-protocol/src/balance-report.ts#ProviderLine",
+      "Ranked": "packages/dispatch-protocol/src/pick.ts#Ranked",
+      "Rate": "packages/dispatch-protocol/src/accounting.ts#Rate",
+      "RateCard": "packages/dispatch-protocol/src/accounting.ts#RateCard",
+      "Rejection": "packages/dispatch-protocol/src/spec.ts#Rejection",
+      "RejectionCode": "packages/dispatch-protocol/src/spec.ts#RejectionCode",
+      "ReportSection": "packages/dispatch-protocol/src/balance-report.ts#ReportSection",
+      "ResetAction": "packages/dispatch-protocol/src/resets.ts#ResetAction",
+      "ResetLedger": "packages/dispatch-protocol/src/resets.ts#ResetLedger",
+      "ResetQuery": "packages/dispatch-protocol/src/resets.ts#ResetQuery",
+      "ResolvedAttachment": "packages/dispatch-protocol/src/spec.ts#ResolvedAttachment",
+      "RouteAddAnswer": "packages/dispatch-protocol/src/route-add.ts#RouteAddAnswer",
+      "RouteAddContext": "packages/dispatch-protocol/src/route-add.ts#RouteAddContext",
+      "RouteAddParams": "packages/dispatch-protocol/src/route-add.ts#RouteAddParams",
+      "RouteBudget": "packages/dispatch-protocol/src/adapter.ts#RouteBudget",
+      "RouteCalibration": "packages/dispatch-protocol/src/accounting.ts#RouteCalibration",
+      "RouteCap": "packages/dispatch-protocol/src/balance.ts#RouteCap",
+      "RouteCapabilities": "packages/dispatch-protocol/src/adapter.ts#RouteCapabilities",
+      "RouteConfig": "packages/dispatch-protocol/src/adapter.ts#RouteConfig",
+      "RpcRequest": "packages/dispatch-protocol/src/ipc.ts#RpcRequest",
+      "RpcResponse": "packages/dispatch-protocol/src/ipc.ts#RpcResponse",
+      "RuleInput": "packages/dispatch-protocol/src/rules.ts#RuleInput",
+      "Seat": "packages/dispatch-protocol/src/seats.ts#Seat",
+      "Seats": "packages/dispatch-protocol/src/seats.ts#Seats",
+      "Served": "packages/dispatch-protocol/src/spec.ts#Served",
+      "ShareChanges": "packages/dispatch-protocol/src/share.ts#ShareChanges",
+      "ShareCommand": "packages/dispatch-protocol/src/share.ts#ShareCommand",
+      "ShareGrant": "packages/dispatch-protocol/src/share.ts#ShareGrant",
+      "ShareRequest": "packages/dispatch-protocol/src/share.ts#ShareRequest",
+      "ShareResult": "packages/dispatch-protocol/src/share.ts#ShareResult",
+      "ShareStatus": "packages/dispatch-protocol/src/share.ts#ShareStatus",
+      "SmokeOverhead": "packages/dispatch-protocol/src/job-ledger.ts#SmokeOverhead",
+      "SmokeResult": "packages/dispatch-protocol/src/job-ledger.ts#SmokeResult",
+      "Stamp": "packages/dispatch-protocol/src/job-ledger.ts#Stamp",
+      "Stance": "packages/dispatch-protocol/src/balance-report.ts#Stance",
+      "ToolTier": "packages/dispatch-protocol/src/spec.ts#ToolTier",
+      "Toolkit": "packages/dispatch-protocol/src/adapter.ts#Toolkit",
+      "Totals": "packages/dispatch-protocol/src/accounting.ts#Totals",
+      "TrainingRules": "packages/dispatch-protocol/src/balance.ts#TrainingRules",
+      "Transport": "packages/dispatch-protocol/src/adapter.ts#Transport",
+      "UsageMeter": "packages/dispatch-protocol/src/pace.ts#UsageMeter",
+      "UsageProvider": "packages/dispatch-protocol/src/pace.ts#UsageProvider",
+      "UsageReport": "packages/dispatch-protocol/src/spec.ts#UsageReport",
+      "UsageSnapshot": "packages/dispatch-protocol/src/pace.ts#UsageSnapshot",
+      "ViewCapability": "packages/dispatch-protocol/src/ipc.ts#ViewCapability",
+      "ViewHello": "packages/dispatch-protocol/src/ipc.ts#ViewHello",
+      "ViewInfo": "packages/dispatch-protocol/src/ipc.ts#ViewInfo",
+      "ViewReply": "packages/dispatch-protocol/src/ipc.ts#ViewReply",
+      "WebSeat": "packages/dispatch-protocol/src/seats.ts#WebSeat"
+    },
+    "methods": {
+      "accounting": "e20a21339ec2cc71753b59e54788f6eaae177dd626eb251cd9e385a79ba0a3df",
+      "alias_refresh": "53ae17d43313aade6fd19e4def1fb48badac16b45b9d3dfe5b8b12094911f88d",
+      "apply": "547dcba45714cc5ff6661dfceb0f55acc5fa3b1183c275abd6374134808f5654",
+      "backlog_add": "4d4f6da0e06bcc1a2b7b45a47d7458c900481b62ccaf2a799f082e07f0fee5dc",
+      "backlog_approve": "0ed92e8ab6782edf1e1c78e66078d084c9fec392f16007fb34692f7f21c88613",
+      "backlog_drop": "9452d2e279d6fb1b86d283a0fe034d312e07563f86dabb1d4dade8663a3b834a",
+      "backlog_list": "84dc2668c6bebab4dcb7c4cebd0a64695bb5fafa8428d21383ba44c3a218315f",
+      "backlog_run": "38b5c10445b24ab9fe795109bff7d7133a757671c6980ec0d0bfa26cccec43e1",
+      "backlog_status": "6f6bc5829801ed2945b6702f91ab535f4df5df24f2411237e9e3b1d1ccf6244b",
+      "balance": "c1eea724c7c75aadd652c5cd347d99cef6dc5669c61a7802173e67caaa17ebf8",
+      "cancel": "3c27193956fcf0d4e280e6306cb74abdc151e6e50dcfcac39b8398db3b9068db",
+      "code": "048c7eedb467f52a3382fbc9cc865a37bc6f4f4827ecb3f68ff7ffd221e97d8f",
+      "conversations": "5713a8de3b590e006a90e1af9a9d0e29b74ca59554d601cc367c35cffea3c7dc",
+      "engine_call": "2e66fcdc33abd6b1502c0e9f8ab79b3fda856919b21b35faec4ee13f2ef724c0",
+      "engine_state": "41efedd4c0d2291b9911fbcd8913b06c0b6357dd09a7571834d1bbc01139b543",
+      "engine_watch": "837915609dd729231d8328d7abb5e7289941a2f0569d70441de1c3af0ed9e165",
+      "events": "dc8a4c1d3413eeed655ade7be1e26f640a151decf12c99dac45ac9de8c81bd7c",
+      "fleet_accept": "46381289831076f1304cbb8ec3ddcbec7b9f04e9c689e8d17d4baa775be578de",
+      "forget_conversation": "b09d9429a55caff77d2cd6531535659bdbb7200aac5318d98d4fe4545561a4f1",
+      "gate_record": "205f9eed75ae1bebc0475ecf9470f58321e17461c23223c3c6688ae3c1f17524",
+      "gate_report": "30d4941581c2c29f09ee96b75c7d8ff773cccc4f1f36df5c492f4f59e916a484",
+      "gate_status": "f9802e196436ee7634fa82d330ff520af6dca15acbb2bba6c087a5949cc02bcf",
+      "gateway_admin": "28c62f2ddcbe58fa44ec3dddb4ee8a339d53497aa146f0ecf72a6185277a1cc0",
+      "grade": "740fb61f1350266749f76e182c677926da838b253099a02089f96de6fa0256f4",
+      "grade_label": "b65b8b19c21e48d39f24a4f37f304005032898acde320ed0e99d6bdfabab0c5d",
+      "grade_report": "24120411648ebb0f156b8fe4e7654efc6f27665aac55fdbc3fec706bf6e747e8",
+      "human_prompt": "284c01f2b66fd115e796f906965c6b3a5deac0f558fce6da266f0da01a12928c",
+      "label": "985f4b9fb99a4db510d0078b85d02c30fc34854bf2095571e3c580e1af6ec29a",
+      "ledger_alerts": "d230fbf9776dc01f211c3fcb6bb32399043001243ea6285e782b5ce790e23f70",
+      "ledger_changes": "8644886da89c04770d46627d20163586b5d74d22c91c768e56f2e83acf345a2c",
+      "ledger_counts": "bb5b158ddf4d413ac257d6e9d81b22d0d9be033547df1268445400ff04e3fb45",
+      "ledger_delivery": "41daa075cb48105e00210df14f0becf16a1ac380761bfcf6db916aed0b35bf1b",
+      "ledger_get": "a28f3caad2303d2722d9acab23d86839dbf40a88526d6552607e39fc2873b693",
+      "ledger_list": "19e18215acd357b0b090f3300a962f818f5c43533d79aa279663bdefd35b0cf3",
+      "ledger_nodes": "9faab598fcda27c857aa76f39226d986edc5d436d6332e1c523c325e35a070fa",
+      "ledger_refresh": "6fda75d5833660d7dbf6eaf4829371288807f19132116be9cf349b834c87f9ec",
+      "ledger_settings": "d1812c3292254c44b0cd92ead24e6d545439d749b8c72ee522aa915c5c3859e1",
+      "ledger_settings_set": "fea06d0d6812ff8331a79b944abaf81d7052190037b4f1f21e039f6cbd2e4d32",
+      "ledger_smoke_latest": "34a55c776713653e13a411396d53aa48e9ccda42ba5501ecd92acf4c5676d679",
+      "ledger_watch": "bd8a3a8f9f541cc73d55126d496d9a0738dc9be12f38385234d452588ae8e5da",
+      "list": "3799b5ef7bcff5f8bfd64c8ce820fc8881238e87153eb1e105115cc17e5e1f32",
+      "logs": "38852721f0c8fbf19aaa21a53c47e795bc011561ec80fc97aa5842e1bdb75ac0",
+      "pick": "2d5c86adc6e7bf24fafb3ce48fdf6c45d166ff7376573e9f194483f6eccee578",
+      "pick_answer": "35fda58bf9b150d65ffbb2ed9779ce69a19b23a0c6028a046d1177041f711af0",
+      "ping": "e7f884eeb0d0c7bd0df589fd98dd2dd5060f7945940ed5fa8418ec1d38d1bc26",
+      "pressure": "c7920a47d100ec1da8c1839d1c2110daefd77615da2aad1285f35d4121e5c98c",
+      "prose_add": "72bc5c80b650d0b0964e3ebc108d062da112b2867d08b3667f565f507324deac",
+      "prose_approve": "e061e4bd73e4d431471d100eb911fba7c2d3dbaf3522e271410e27d3b1f14b9e",
+      "prose_list": "9e962230eac860a45c4c6a465d2256135755bbd8263a21896f83808f1b76bb69",
+      "prose_run": "7b202126a63a14084fb30dd937ad88d5f85044e84b7ffe48d1696f2ae78ca268",
+      "prose_status": "9d5bab59e43f1221465a62174b0160475d3fca1cb95d051bf65f15d59d3c6383",
+      "replay": "7583db222e9a658b45c38019e9aeab47ea2930da11a7ef68c5bc4eccf43dddcd",
+      "reset_plan": "9572447774da7fdc2dbc577d230a05b499308dfa28782583b99102f7e705b481",
+      "resets": "9907365e127a40002c208503c21eeb28a5a73d08cbe5950b86ec012ebe5e7f2e",
+      "result": "48479a2328210d26a98aa01948f57e884afaca257f3c5b4dd07802dcce334c57",
+      "route_add": "0416f7207caef163bc9e7b2c92d39e785444cf6f5fe7d8ee7396adf478058658",
+      "routes": "ce03e5300888aed13077f0c0e6fa05b9c3dcaed0767ff5af18bfef10f0694cb1",
+      "share": "7a0eec31c018dd67f78452777bdc912a0c4451be968699edc12981d98dec75c0",
+      "smoke": "2bc1257c727000fd7658da7f3db6e14132a36627531dfa1ddc2b6a02f36b5824",
+      "status": "3bc9405c64c8b3757e2fd119d652f4b6ae1beb7b034fd287d7d34a312db8440d",
+      "submit": "c4522dd35827a608f7d5fd95c34c53e42eea57bb408f5ef7b0b3b01a68331591"
+    },
+    "tools": {
+      "alias_list": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {},
+        "type": "object"
+      },
+      "augur_alerts": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "since": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "augur_backlog_add": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "item": {
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "type": "object"
+      },
+      "augur_backlog_list": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "status": {
+            "enum": [
+              "awaiting-approval",
+              "cancelled",
+              "done",
+              "expired",
+              "failed",
+              "queued",
+              "running"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "augur_backlog_status": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {},
+        "type": "object"
+      },
+      "augur_balance": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "days": {
+            "maximum": 90,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "type": "object"
+      },
+      "augur_cancel": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "augur_code": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "cwd": {
+            "type": "string"
+          },
+          "data_tier": {
+            "enum": [
+              "internal",
+              "public",
+              "regulated",
+              "sensitive"
+            ],
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "prompt": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "wait_s": {
+            "maximum": 900,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "data_tier",
+          "prompt"
+        ],
+        "type": "object"
+      },
+      "augur_job": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "type": "object"
+      },
+      "augur_job_counts": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "all": {
+            "type": "boolean"
+          },
+          "from": {
+            "type": "string"
+          },
+          "kind": {
+            "items": {
+              "enum": [
+                "augur-job",
+                "download",
+                "install",
+                "llm-request",
+                "media-job",
+                "model-evict",
+                "model-load"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "limit": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "node": {
+            "type": "string"
+          },
+          "origin": {
+            "enum": [
+              "claude-code",
+              "cli",
+              "hermes",
+              "mcp",
+              "other",
+              "scheduled-task",
+              "service"
+            ],
+            "type": "string"
+          },
+          "page": {
+            "type": "string"
+          },
+          "root": {
+            "type": "string"
+          },
+          "route": {
+            "type": "string"
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "session": {
+            "type": "string"
+          },
+          "state": {
+            "items": {
+              "enum": [
+                "artifact_validation_failed",
+                "cancel_requested",
+                "canceled",
+                "cancelled",
+                "completed",
+                "done",
+                "failed",
+                "killed",
+                "lost",
+                "needs_approval",
+                "node-lost",
+                "queued",
+                "running",
+                "stalled"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "text": {
+            "type": "string"
+          },
+          "until": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "augur_jobs": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "all": {
+            "type": "boolean"
+          },
+          "from": {
+            "type": "string"
+          },
+          "kind": {
+            "items": {
+              "enum": [
+                "augur-job",
+                "download",
+                "install",
+                "llm-request",
+                "media-job",
+                "model-evict",
+                "model-load"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "limit": {
+            "maximum": 1000,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "node": {
+            "type": "string"
+          },
+          "origin": {
+            "enum": [
+              "claude-code",
+              "cli",
+              "hermes",
+              "mcp",
+              "other",
+              "scheduled-task",
+              "service"
+            ],
+            "type": "string"
+          },
+          "page": {
+            "type": "string"
+          },
+          "root": {
+            "type": "string"
+          },
+          "route": {
+            "type": "string"
+          },
+          "running": {
+            "type": "boolean"
+          },
+          "session": {
+            "type": "string"
+          },
+          "since": {
+            "pattern": "^(0|[1-9][0-9]{0,19})$",
+            "type": "string"
+          },
+          "state": {
+            "items": {
+              "enum": [
+                "artifact_validation_failed",
+                "cancel_requested",
+                "canceled",
+                "cancelled",
+                "completed",
+                "done",
+                "failed",
+                "killed",
+                "lost",
+                "needs_approval",
+                "node-lost",
+                "queued",
+                "running",
+                "stalled"
+              ],
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "text": {
+            "type": "string"
+          },
+          "until": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "augur_models": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {},
+        "type": "object"
+      },
+      "augur_nodes": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {},
+        "type": "object"
+      },
+      "augur_pick": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "activity": {
+            "enum": [
+              "bulk_tagging",
+              "draft_prose",
+              "embed",
+              "generate_images",
+              "generate_video",
+              "image_to_image",
+              "long_context",
+              "moderate",
+              "read_images",
+              "reason_critique",
+              "research",
+              "reverse_engineering",
+              "review_code",
+              "speech",
+              "summarize_extract",
+              "transcribe",
+              "translate",
+              "typed_decisions",
+              "write_code"
+            ],
+            "type": "string"
+          },
+          "best_only": {
+            "type": "boolean"
+          },
+          "data_tier": {
+            "enum": [
+              "internal",
+              "public",
+              "regulated",
+              "sensitive"
+            ],
+            "type": "string"
+          },
+          "depth": {
+            "enum": [
+              "core",
+              "deep",
+              "everyday",
+              "routine"
+            ],
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "role": {
+            "type": "string"
+          },
+          "snippet": {
+            "type": "boolean"
+          },
+          "task": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "augur_pick_preview": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "activity": {
+            "enum": [
+              "bulk_tagging",
+              "draft_prose",
+              "embed",
+              "generate_images",
+              "generate_video",
+              "image_to_image",
+              "long_context",
+              "moderate",
+              "read_images",
+              "reason_critique",
+              "research",
+              "reverse_engineering",
+              "review_code",
+              "speech",
+              "summarize_extract",
+              "transcribe",
+              "translate",
+              "typed_decisions",
+              "write_code"
+            ],
+            "type": "string"
+          },
+          "best_only": {
+            "type": "boolean"
+          },
+          "data_tier": {
+            "enum": [
+              "internal",
+              "public",
+              "regulated",
+              "sensitive"
+            ],
+            "type": "string"
+          },
+          "edits": {
+            "items": {
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "model": {
+                  "type": "string"
+                },
+                "path": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "provider": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "value": {}
+              },
+              "required": [
+                "field",
+                "value"
+              ],
+              "type": "object"
+            },
+            "maxItems": 20,
+            "type": "array"
+          },
+          "include_pending": {
+            "type": "boolean"
+          },
+          "snippet": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "activity",
+          "data_tier"
+        ],
+        "type": "object"
+      },
+      "augur_policy": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {},
+        "type": "object"
+      },
+      "augur_policy_edit": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "edits": {
+            "items": {
+              "properties": {
+                "field": {
+                  "type": "string"
+                },
+                "model": {
+                  "type": "string"
+                },
+                "path": {
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                "provider": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                },
+                "value": {}
+              },
+              "required": [
+                "field",
+                "value"
+              ],
+              "type": "object"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "type": "array"
+          }
+        },
+        "required": [
+          "edits"
+        ],
+        "type": "object"
+      },
+      "augur_pressure": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {},
+        "type": "object"
+      },
+      "augur_prose_add": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "item": {
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "item"
+        ],
+        "type": "object"
+      },
+      "augur_prose_list": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "status": {
+            "enum": [
+              "awaiting-approval",
+              "drafted",
+              "failed",
+              "queued",
+              "running"
+            ],
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "augur_prose_status": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {},
+        "type": "object"
+      },
+      "augur_replay": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "job": {
+            "type": "string"
+          },
+          "route": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "job",
+          "route"
+        ],
+        "type": "object"
+      },
+      "augur_reset_plan": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "action": {
+            "enum": [
+              "margin",
+              "set",
+              "status",
+              "week"
+            ],
+            "type": "string"
+          },
+          "days": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "entries": {
+            "items": {
+              "type": "string"
+            },
+            "minItems": 1,
+            "type": "array"
+          },
+          "on": {
+            "type": "boolean"
+          },
+          "provider": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "required": [
+          "action"
+        ],
+        "type": "object"
+      },
+      "augur_resets": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "limit": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "provider": {
+            "minLength": 1,
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "augur_route_add": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {
+          "adapter": {
+            "type": "string"
+          },
+          "balance_path": {
+            "type": "string"
+          },
+          "balance_url": {
+            "type": "string"
+          },
+          "model": {
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "label": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "id",
+              "label"
+            ],
+            "type": "object"
+          },
+          "name": {
+            "type": "string"
+          },
+          "options": {
+            "additionalProperties": {
+              "type": [
+                "string",
+                "number",
+                "boolean"
+              ]
+            },
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "provider": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "adapter",
+          "name",
+          "provider"
+        ],
+        "type": "object"
+      },
+      "augur_routes": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {},
+        "type": "object"
+      },
+      "augur_run": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": {},
+        "properties": {
+          "activity": {
+            "enum": [
+              "bulk_tagging",
+              "draft_prose",
+              "embed",
+              "generate_images",
+              "generate_video",
+              "image_to_image",
+              "long_context",
+              "moderate",
+              "read_images",
+              "reason_critique",
+              "research",
+              "reverse_engineering",
+              "review_code",
+              "speech",
+              "summarize_extract",
+              "transcribe",
+              "translate",
+              "typed_decisions",
+              "write_code"
+            ],
+            "type": "string"
+          },
+          "attachments": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 16,
+            "type": "array"
+          },
+          "conversation": {
+            "type": "string"
+          },
+          "cwd": {
+            "type": "string"
+          },
+          "data_tier": {
+            "enum": [
+              "internal",
+              "public",
+              "regulated",
+              "sensitive"
+            ],
+            "type": "string"
+          },
+          "effort": {
+            "pattern": "^[A-Za-z0-9-]{1,16}$",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "no_charter": {
+            "type": "boolean"
+          },
+          "output": {
+            "enum": [
+              "patch_only",
+              "text_only",
+              "write_files"
+            ],
+            "type": "string"
+          },
+          "packs": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "persistPrompt": {
+            "type": "boolean"
+          },
+          "prompt": {
+            "type": "string"
+          },
+          "route": {
+            "type": "string"
+          },
+          "schema": {
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            },
+            "type": "object"
+          },
+          "timeout_s": {
+            "exclusiveMinimum": 0,
+            "maximum": 9007199254740991,
+            "type": "integer"
+          },
+          "tools": {
+            "enum": [
+              "full",
+              "read",
+              "write"
+            ],
+            "type": "string"
+          },
+          "urgent": {
+            "type": "boolean"
+          },
+          "wait_s": {
+            "maximum": 900,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "activity",
+          "data_tier",
+          "prompt",
+          "route"
+        ],
+        "type": "object"
+      },
+      "augur_share": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "oneOf": [
+          {
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "enum": [
+                  "requests",
+                  "status",
+                  "sync"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "action"
+            ],
+            "type": "object"
+          },
+          {
+            "additionalProperties": false,
+            "properties": {
+              "action": {
+                "const": "request",
+                "type": "string"
+              },
+              "note": {
+                "type": "string"
+              },
+              "want": {
+                "minLength": 1,
+                "type": "string"
+              }
+            },
+            "required": [
+              "action",
+              "want"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "augur_smoke": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "additionalProperties": false,
+        "properties": {
+          "route": {
+            "pattern": "^[A-Za-z0-9._/-]{1,256}$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "route"
+        ],
+        "type": "object"
+      },
+      "gate_report": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {},
+        "type": "object"
+      },
+      "gate_status": {
+        "$schema": "https://json-schema.org/draft/2020-12/schema",
+        "properties": {},
+        "type": "object"
+      }
+    }
+  }
+}
