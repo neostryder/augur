@@ -96,7 +96,7 @@ async function launch(t: TestContext, upstream?: (req: IncomingMessage, res: Ser
     try { return read.prepare('SELECT * FROM gateway_requests ORDER BY id').all(); } finally { read.close(); }
   };
   /** A record is written after its response ends, so a test waits for the rows it expects instead of reading at once. */
-  const settled = async (count: number) => { for (let waited = 0; records().length < count && waited < 3000; waited += 20) await new Promise(resolve => setTimeout(resolve, 20)); return records(); };
+  const settled = async (ready: number | ((rows: ReturnType<typeof records>) => boolean)) => { const done = (): boolean => typeof ready === 'number' ? records().length >= ready : ready(records()); for (let waited = 0; !done() && waited < 3000; waited += 20) await new Promise(resolve => setTimeout(resolve, 20)); return records(); };
   return { key, store, users, request, records, settled, root, bound };
 }
 
@@ -164,7 +164,7 @@ test('listing hides disallowed models and refusals explain clearance and limits'
   const headers = { 'X-OpenWebUI-Message-Id': 'example-message' };
   for (let i = 0; i < 2; i++) assert.equal((await f.request(chatPath, { model: 'chat', messages }, headers)).status, 200);
   await jsonError(await f.request(chatPath, { model: 'chat', messages }), 429, 'daily_message_limit');
-  const recorded = await f.settled(5);
+  const recorded = await f.settled(rows => rows.length >= 5 && rows.filter(row => row.outcome === 'done' && row.route === 'chat').length >= 2);
   assert.equal(recorded.filter(row => row.outcome === 'done' && row.route === 'chat').length, 2);
   assert.ok(recorded.filter(row => row.person === 'person').every(row => row.tier === 'internal'));
   assert.equal((await f.request('/')).status, 404);
