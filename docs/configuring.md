@@ -61,6 +61,8 @@ The settings folder is `%APPDATA%\com.neostryder.augur` on Windows, `~/Library/A
 
 The `trayUpdatePulse` boolean in `config.json` defaults to `true`. "Pulse the tray arrow" under This computer in Settings changes it. The amber update arrow stays steady when the setting is `false`. The desktop also keeps it steady when the system requests reduced motion.
 
+The `chatUrl` field holds an http or https address that the Chat button opens in the system browser, such as an Open WebUI instance connected to the Augur gateway. The field appears in the "This computer" section of the desktop Settings page and the terminal app's matching section. When `chatUrl` is blank, the desktop app hides the Chat button, and pages served by the Augur service open the service's chat page at `chat/`.
+
 ### Limit reset settings
 
 Limit reset settings live under the provider's `settings` in `config.json`. Claude uses refill resets. Codex and other providers that report resets use restart resets. Each restart reset gives pacing a fresh weekly window. During a refill reset week, one unused reset gives pacing one additional window of weekly allowance. The weekly clock keeps its regular reset time. Outside that week, a refill reset adds no allowance.

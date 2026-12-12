@@ -1,7 +1,7 @@
 // The settings page lays out the window app's settings as a form and uses the same wording. Every change saves the whole config through the
 // service, so the window app, the phone and Claude Code pick it up at once. Signing in to a provider needs a web page and stays with the window
 // app, while custom provider definitions open in the person's own editor and a phone pairs from a code drawn in the terminal.
-import { ALERT_KINDS, DATA_TIERS, allPlugins, canPairPhone, type AppConfig, type DataTier, type Outlet, type ProviderPlugin } from '@augur/core';
+import { ALERT_KINDS, DATA_TIERS, allPlugins, canPairPhone, webAddress, type AppConfig, type DataTier, type Outlet, type ProviderPlugin } from '@augur/core';
 import { box, center, drawQr, inset, qrEncode, spans, wrap, type Key, type Rect, type Screen } from '@augur/terminal';
 import {
   ALERT_TEXT, CLAUDE_TEXT, COMPUTER_TEXT, CUSTOM_EXAMPLE, CUSTOM_TEXT, KIND_LABELS, PHONE_TEXT, PROVIDER_TEXT, REFRESH_CHOICES,
@@ -374,6 +374,12 @@ export class SettingsPage implements Page {
           catch (e) { ctx.flash((e as Error).message, true); }
         } });
     }
+    out.push({ kind: 'text', id: 'chat-url', label: COMPUTER_TEXT.chatUrl, desc: COMPUTER_TEXT.chatUrlHelp, value: config.chatUrl ?? '', placeholder: 'https://chat.example.com',
+      save: (v) => {
+        const address = webAddress(v.trim());
+        if (v.trim() && !address) { ctx.flash(COMPUTER_TEXT.chatUrlError, true); return; }
+        return this.save(ctx, (c) => { c.chatUrl = address; }, SETTINGS_TEXT.saved);
+      } });
     out.push({ kind: 'text', id: 'export', label: COMPUTER_TEXT.export, desc: COMPUTER_TEXT.exportHelp, value: config.exportPath ?? '', placeholder: '.augur/usage.json',
       save: (v) => this.save(ctx, (c) => { c.exportPath = v || null; }, SETTINGS_TEXT.saved) });
     return out;

@@ -7,6 +7,7 @@ import * as core from './core';
 import type { HistoryRow } from './core';
 import { renderDashboard, tightest, type DashboardModel } from './views/dashboard';
 import { BULK_FIELDS, RULES_TEXT, type AwaitingItem, dialEndChoices, heldRows, localPage, parseCustom, parsePercents, pauseResets, pauseValue, planDialBack, previewBulk, validModelId, type BulkPreview, type DialBackPlan } from '@augur/view-model';
+import { COMPUTER_TEXT } from '@augur/view-model';
 import { renderPair } from './views/pair';
 import { CUSTOM_EXAMPLE, PUSH_TEXT, WEB_SESSION_TEXT, renderSettings, type LoginUi, type SettingsModel } from './views/settings';
 import { addUnfound, applyDetection, fillRank, goStep, initialView, loadProfile, moveRank, noteAdded, openSetup, providerHasWindow, refreshPlan, renderSetup, runApply, selectStack, setConfirmed, setHold, setListAnswer, setPayAmount, setPayNone, setStrength, shiftStep, toggleListModel, togglePayProvider, useStrongFor, modelsOf, type SetupModel, type SetupTrack } from './views/setup';
@@ -27,7 +28,7 @@ import type { GatewayAdminCommand, GatewayAdminResult, JobRecord, LedgerAlertSet
 import { renderTrayIcon, trayPulseDelay, trayPulsePhase, trayTooltip } from './trayicon';
 import qrcode from 'qrcode-generator';
 import { attachPullToRefresh } from './pull-refresh';
-import { isApprovalLevel, acceptPairing, applySharedConfig, askDesktop, mergeSynced, pageOrigin, parsePairing, isNewerSnapshot, pullPhoneState, pullRules, pullSnapshot, pushPhoneState, pushRules, type PhoneState, FeedKeeper, type Raise, tooltip } from '@augur/core';
+import { isApprovalLevel, webAddress, acceptPairing, applySharedConfig, askDesktop, mergeSynced, pageOrigin, parsePairing, isNewerSnapshot, pullPhoneState, pullRules, pullSnapshot, pushPhoneState, pushRules, type PhoneState, FeedKeeper, type Raise, tooltip } from '@augur/core';
 import { acceptPairingFromUrl, pairingQuestion, replacesPairing } from './pairing';
 import { connectEngine } from './engine-link';
 import type { EngineApi, EngineKey, EngineState, UpdateState, AlertFeed } from '@augur/core';
@@ -127,6 +128,7 @@ export class App {
   private justPaired = false;
   private scanError = '';
   private hotkeyError = '';
+  private chatUrlError = '';
   private catalog: ModelCatalog = {};
   private listing = new Set<string>();
   private nodeState = initialNodeState();
@@ -544,7 +546,7 @@ export class App {
       firstRun: this.firstRun, savedFlash: this.savedFlash, webSessionNotice: this.webSessionNotice, canDispatch: !!(this.shell.dispatch || this.shell.ledgerCall), runJobs: this.config.dispatch?.runJobs === true,
       classifier: this.servicePage.lines?.find((l) => l.key === 'decision.backend')?.value ?? null,
       sync: this.sync, relay: this.relay(), pwaUrl: this.pwaUrl(), pairQr: this.pairQr, pairUrl: this.pairUrl,
-      scanError: this.scanError, iosInstallHint: iosInstallHint(), hotkeyError: this.hotkeyError, canHotkey: !!this.shell.setHotkey,
+      scanError: this.scanError, iosInstallHint: iosInstallHint(), hotkeyError: this.hotkeyError, chatUrlError: this.chatUrlError, canHotkey: !!this.shell.setHotkey,
       claude: this.engine ? { status: this.claude, error: this.claudeError } : null,
       signIn: this.engine ? { status: this.signIns, login: this.login } : null, served: this.shell.served === true,
       platform: this.shell.host.platform, push: this.shell.kind === 'pwa' ? { status: this.pushStatus, error: this.pushError, hasKey: !!this.pushKey } : null,
@@ -1007,6 +1009,7 @@ export class App {
     if (!this.strip) return;
     const html = renderStrip({ pinned: this.pinned, canPin: !!this.shell.setPopupPinned, alerts: feedFor(this.currentFeed(), 'augur'), open: this.alertsOpen,
       shell: { view: this.view, theme: this.config.layout.theme, pending: pendingCount(this.config), dispatch: !!(this.shell.dispatch || this.shell.ledgerCall), update: this.update, canInstall: !!this.shell.installUpdate, busy: this.busy, setup: this.firstRun,
+        chatUrl: this.config.chatUrl ?? null, served: this.shell.served === true,
         restart: this.view === 'dashboard' && this.shell.dispatch ? { busy: this.servicePage.busy, ...this.restartFeedback } : undefined } });
     this.strip.classList.toggle('pinned', this.pinned);
     if (html === this.stripHtml) return;
@@ -2634,6 +2637,12 @@ export class App {
       await this.saveConfig(); await this.render(); return;
     }
     if (t.matches('[data-hotkey]')) { this.config.hotkey = t.value.trim() || null; await this.applyHotkey(); await this.saveConfig(); await this.render(); return; }
+    if (t.matches('[data-chat-url]')) {
+      const typed = t.value.trim(), address = webAddress(typed);
+      this.chatUrlError = typed && !address ? COMPUTER_TEXT.chatUrlError : '';
+      if (!this.chatUrlError) { this.config.chatUrl = address; await this.saveConfig(); }
+      await this.render(); return;
+    }
     if (t.matches('[data-export]')) {
       this.config.exportPath = t.value.trim() || null;
       await this.saveConfig();

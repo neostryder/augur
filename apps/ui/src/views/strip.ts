@@ -10,6 +10,8 @@ export interface StripModel {
   open: boolean;
   now?: Date;
   shell?: { view: string; theme: AppConfig['layout']['theme']; pending: number; dispatch: boolean; update: UpdateState; canInstall?: boolean; busy: boolean; setup: boolean;
+    /** Where Chat opens. Null in the desktop app leaves the button out, and a page the service serves falls back to the service's own chat page. */
+    chatUrl?: string | null; served?: boolean;
     restart?: { busy: boolean; note?: string; error?: string } };
 }
 
@@ -29,16 +31,25 @@ export const DESTINATIONS = [
   { view: 'rules', label: 'Rules', action: 'rules' },
   { view: 'service', label: 'Service', action: 'dispatch-tab', value: 'service', dispatch: true },
   { view: 'local', label: 'Local', action: 'local' },
-  { view: 'chat', label: 'Chat', href: './chat/' },
+  { view: 'chat', label: 'Chat', chat: true },
   { view: 'settings', label: 'Settings', action: 'settings' },
 ] as const;
 
 const mark = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><circle cx="12" cy="12" r="9" stroke="currentColor" stroke-width="1.7"/><path d="M8 17c4-3 6-5 6-8 0-2-2-3-4-2" stroke="currentColor" stroke-width="1.7" stroke-linecap="round"/><circle cx="18.5" cy="5.5" r="1.8" fill="currentColor"/></svg>';
 
+/** The address the Chat button opens: the saved chat address, else the service's own chat page when this page is served by the service, else nothing, because a page in the desktop app has no service address of its own. */
+export function chatLink(shell: Pick<NonNullable<StripModel['shell']>, 'chatUrl' | 'served'>): string | null {
+  return shell.chatUrl || (shell.served ? './chat/' : null);
+}
+
 function navigation(shell: NonNullable<StripModel['shell']>): string {
   return `<nav class="shell-nav" aria-label="Main">${DESTINATIONS.map(d => {
     if ('dispatch' in d && !shell.dispatch) return '';
-    if ('href' in d) return `<a id="nav-${d.view}" href="${d.href}" target="_blank" rel="noopener">${d.label}</a>`;
+    if ('chat' in d) {
+      const href = chatLink(shell);
+      // An address with a host goes through the shell, which hands it to the system browser. The service's own relative page is an ordinary link.
+      return href ? `<a id="nav-${d.view}" href="${esc(href)}"${/^https?:/i.test(href) ? ` data-open="${esc(href)}"` : ''} target="_blank" rel="noopener">${d.label}</a>` : '';
+    }
     const badge = d.view === 'rules' && shell.pending ? ` <span class="chip caution" aria-label="${shell.pending} awaiting review">${shell.pending}</span>` : '';
     return `<button id="nav-${d.view}" data-action="${d.action}" ${'value' in d ? `data-value="${d.value}"` : ''} ${d.view === shell.view ? 'aria-current="page"' : ''}>${d.label}${badge}</button>`;
   }).join('')}</nav>`;

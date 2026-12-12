@@ -234,6 +234,8 @@ export interface AppConfig {
   alerts: AlertConfig;
   /** Where the desktop app writes the latest snapshot for other tools to read, relative to home. */
   exportPath?: string | null;
+  /** Where the Chat button in the desktop app opens, such as the address of an Open WebUI that the gateway serves. Null leaves the button out of the desktop app. */
+  chatUrl?: string | null;
   /** Desktop global shortcut that opens and closes the panel, such as Ctrl+Super+U. Null turns it off. */
   hotkey?: string | null;
   /** Install new desktop releases without asking. Defaults to on. */

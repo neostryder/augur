@@ -125,6 +125,9 @@ export const COMPUTER_TEXT = {
   exportFile: 'Usage data file',
   exportFileDesc: 'The file other tools read for your usage and limits.',
   export: 'Also save the latest numbers to this file',
+  chatUrl: 'Chat address',
+  chatUrlHelp: 'The Chat button in the top bar opens this web address in the system browser, such as an Open WebUI instance connected to the Augur gateway. When this field is blank, the desktop app hides the Chat button.',
+  chatUrlError: 'The chat address must be a web address that starts with http:// or https://.',
   exportHelp: 'After each refresh, Augur writes the latest numbers to this file in your home folder, so scripts and coding assistants can read them. Leave blank to turn this off.',
 };
 

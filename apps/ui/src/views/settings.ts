@@ -41,6 +41,7 @@ export interface SettingsModel {
   pairUrl: string | null;
   scanError: string;
   hotkeyError: string;
+  chatUrlError: string;
   canHotkey: boolean;
   /** iPhone or iPad Safari, not yet on the home screen: it has no install prompt of its own. */
   iosInstallHint: boolean;
@@ -289,6 +290,8 @@ export function renderSettings(m: SettingsModel): string {
       ${m.config.exportPath ? `<div class="row"><label class="name">${COMPUTER_TEXT.exportFile}<span class="desc">${COMPUTER_TEXT.exportFileDesc}</span></label><button class="btn small" data-action="open-export">Open</button></div>` : ''}
       ${m.canHotkey ? `<div class="field"><label for="hotkey">Keyboard shortcut</label><input type="text" id="hotkey" data-hotkey value="${esc(c.hotkey ?? '')}" placeholder="Ctrl+Super+U" spellcheck="false" autocomplete="off">
       <span class="help">Opens and closes the panel from anywhere. Super is the Windows key, or Command on a Mac. Leave blank to turn it off.</span>${m.hotkeyError ? `<span class="bad-json">${esc(m.hotkeyError)}</span>` : ''}</div>` : ''}
+      <div class="field"><label for="chat-url">${COMPUTER_TEXT.chatUrl}</label><input type="text" id="chat-url" data-chat-url value="${esc(c.chatUrl ?? '')}" placeholder="https://chat.example.com" spellcheck="false" autocomplete="off">
+      <span class="help">${COMPUTER_TEXT.chatUrlHelp}</span>${m.chatUrlError ? `<span class="bad-json">${esc(m.chatUrlError)}</span>` : ''}</div>
       <div class="field"><label for="export">${COMPUTER_TEXT.export}</label><input type="text" id="export" data-export value="${esc(c.exportPath ?? '')}" placeholder=".augur/usage.json">
       <span class="help">${COMPUTER_TEXT.exportHelp}</span></div></div>`;
   }
