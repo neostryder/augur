@@ -36,4 +36,4 @@ RestartSec=5
 WantedBy=default.target
 UNIT
 }
-sha256sums=('be2af939cab758d13aebdc66a634850a506b9fb8aec7bb119e10fdddbc058971')
+sha256sums=('2c3a0a802083b553f25ffdfa99fb9f08943774034b0400b9998a9341b977a3d9')
