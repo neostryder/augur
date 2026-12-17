@@ -4,11 +4,6 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ## [Unreleased]
 
-### Fixed
-
-- [Visible] [Platform] **A Windows update no longer ends the MCP servers of open chats.** The installer now ends only the Augur service, so jobs, their runners, and every chat's MCP server keep going while the new service takes over. `augur service stop --keep-jobs` no longer lists ended process ids in `killedPids`.
-- [Visible] [Platform] A tool call from an MCP server waits out a service restart instead of failing. Reads, such as a job's result or status, ask again for up to 90 seconds. A call that starts or changes something asks again only when the connection was never made, so a job is never started twice.
-
 ## [1.25.0] - 2026-12-17
 
 ### Added
@@ -25,6 +20,8 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ### Fixed
 
+- [Visible] [Platform] **A Windows update no longer ends the MCP servers of open chats.** The installer now ends only the Augur service, so jobs, their runners, and every chat's MCP server keep going while the new service takes over. `augur service stop --keep-jobs` no longer lists ended process ids in `killedPids`.
+- [Visible] [Platform] A tool call from an MCP server waits out a service restart instead of failing. Reads, such as a job's result or status, ask again for up to 90 seconds. A call that starts or changes something asks again only when the connection was never made, so a job is never started twice.
 - [Visible] [UI] The Chat button in the desktop app now opens the address saved in the chat address setting in the system browser, and the desktop app hides the button when no address is set, instead of passing a broken relative link to the browser.
 - [Visible] [Alerts] After the desktop accepts a job alert, the event webhook makes at most one more attempt with a "Late delivery: " title prefix. The local outbox still retries failed writes.
 - [Internal] [Security] Vitest and its mocking package use version 5.1.2 to address two advisories.
