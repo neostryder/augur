@@ -50,7 +50,6 @@ export const ADAPTER_INFO: readonly AdapterInfo[] = [
     options: [model('The Anthropic model id.', 'claude-opus-5-5'),
       { key: 'effort', label: 'Reasoning effort', kind: 'choice', choices: ['low', 'medium', 'high', 'xhigh', 'max'], help: 'The request effort overrides this route setting. Leave empty for the harness default.' }, command,
       { key: 'maxTurns', label: 'Turn count per job', kind: 'number', help: 'A whole number from 1 to 500. Defaults to 40 and is always passed to the harness.' },
-      { key: 'maxBudgetUsd', label: 'Dollar cap per job', kind: 'number', help: 'A number above 0 and at most 50. Defaults to 2 and is always passed to the harness.' },
       { key: 'keySource', label: 'Key kept in', kind: 'choice', choices: ['store', 'env'], help: 'store, the default, reads the route key and falls back to the Anthropic provider key saved in Settings. env reads the variable named by apiKeyEnv.' },
       { key: 'apiKeyEnv', label: 'Key variable', kind: 'text', help: 'The environment variable name, required when keySource is env. The value must be an Anthropic API key starting with sk-ant-.' },
       { key: 'ambient', label: 'Harness context', kind: 'choice', choices: ['keep', 'trim'], help: 'The route overrides the service setting. With neither set, trim adds --bare. keep loads profile instructions, hooks, plugins, and settings on every turn.' },

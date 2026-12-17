@@ -26,6 +26,7 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ### Removed
 
+- [Visible] [Platform] **Claude API code routes no longer stop a job at a dollar amount.** A job on a `claude-exec` route runs until it finishes or reaches its turn limit instead of ending at a hidden 2 dollar cap with nothing written. The `maxBudgetUsd` route option is gone, and a route that still sets it is refused. Usage meter, pressure, and alert views are unchanged.
 - [Visible] [Sync] **The built-in relay and phone app addresses are removed.** Saved addresses and pairing keys stay in place. If either address was supplied by the old default, enter it in Settings under Phone. If you switch to a new phone app address, open that address on the phone and pair there.
 - [Visible] [Platform] Laya's second-machine settings are named for their role. `LAYA_SYNC_HOST` and `LAYA_SYNC_HOME` replace `LAYA_BILBO` and `LAYA_BILBO_HOME`, and `python deploy.py --sync` replaces `--bilbo`. The old names still work, and the new variable wins when both are set.
 - [Internal] [Docs] Test fixtures and examples use neutral machine names, so nothing in the repository names a particular person's computers.

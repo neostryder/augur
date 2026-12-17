@@ -423,7 +423,6 @@ Runs Claude Code with an Anthropic API key. Read jobs restrict built-in tools to
 | `effort` | low, medium, high, xhigh, max | The request effort overrides this route setting. Leave empty for the harness default. |
 | `command` | text | Full path to the harness, for when it is not on the search path. |
 | `maxTurns` | number | A whole number from 1 to 500. Defaults to 40 and is always passed to the harness. |
-| `maxBudgetUsd` | number | A number above 0 and at most 50. Defaults to 2 and is always passed to the harness. |
 | `keySource` | store, env | store, the default, reads the route key and falls back to the Anthropic provider key saved in Settings. env reads the variable named by apiKeyEnv. |
 | `apiKeyEnv` | text | The environment variable name, required when keySource is env. The value must be an Anthropic API key starting with sk-ant-. |
 | `ambient` | keep, trim | The route overrides the service setting. With neither set, trim adds --bare. keep loads profile instructions, hooks, plugins, and settings on every turn. |

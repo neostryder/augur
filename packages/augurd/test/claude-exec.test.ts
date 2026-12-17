@@ -43,9 +43,9 @@ describe('claude result extraction', () => {
     for (const text of ['null', '[]']) expect(claudeExec.extract(input(text))).toEqual({ answer: text, usage: null });
   });
 
-  it.each(['error_max_turns', 'error_max_budget_usd'])('%s does not hold or fail over the route', subtype => {
-    const result = claudeExec.extract(input(JSON.stringify({ subtype, is_error: true, errors: ['limit reached'] })));
-    expect(result.failure).toContain(subtype === 'error_max_turns' ? 'turn count' : 'per-job dollar cap');
+  it('error_max_turns does not hold or fail over the route', () => {
+    const result = claudeExec.extract(input(JSON.stringify({ subtype: 'error_max_turns', is_error: true, errors: ['limit reached'] })));
+    expect(result.failure).toContain('turn count');
     expect(isUsageLimit(result.failure!)).toBe(false);
     expect(classifyFailure({ failure: result.failure, tools: 'read' })).toEqual({ retry: false, why: 'not retryable' });
   });
@@ -65,7 +65,8 @@ describe('claude launch plans', () => {
   it.each(['none', 'read', 'write', 'full'] as const)('restricts the %s tier and applies default caps', tools => {
     const plan = claudeExec.plan(req({ tools }), route(), ctx()), args = claudeArgs(plan.args);
     expect(plan).toMatchObject({ command: process.execPath, cwd: process.cwd(), env: {}, files: [] });
-    expect(args.slice(0, 9)).toEqual(['-p', '--output-format', 'json', '--model', 'claude-fixture', '--max-turns', '40', '--max-budget-usd', '2']);
+    expect(args.slice(0, 7)).toEqual(['-p', '--output-format', 'json', '--model', 'claude-fixture', '--max-turns', '40']);
+    expect(args.join(' ')).not.toMatch(/budget/i);
     expect(args).toContain('--bare');
     expect(args).toContain('--no-session-persistence');
     expect(value(args, '--permission-mode')).toBe(tools === 'none' || tools === 'read' ? 'dontAsk' : 'bypassPermissions');
@@ -87,9 +88,9 @@ describe('claude launch plans', () => {
   });
 
   it('applies route caps, effort precedence, and ambient precedence', () => {
-    const r = route({ maxTurns: 7, maxBudgetUsd: 0.5, effort: 'low', ambient: 'keep' });
+    const r = route({ maxTurns: 7, effort: 'low', ambient: 'keep' });
     const args = claudeArgs(claudeExec.plan(req({ effort: 'max' }), r, ctx({ ambient: 'trim' })).args);
-    expect(value(args, '--max-turns')).toBe('7'); expect(value(args, '--max-budget-usd')).toBe('0.5');
+    expect(value(args, '--max-turns')).toBe('7');
     expect(value(args, '--effort')).toBe('max'); expect(args).not.toContain('--bare');
     expect(value(claudeArgs(claudeExec.plan(req(), r, ctx()).args), '--effort')).toBe('low');
     expect(claudeExec.plan(req(), route(), ctx({ ambient: 'keep' })).args).not.toContain('--bare');
@@ -154,9 +155,23 @@ describe('claude launch plans', () => {
   });
 });
 
+describe('claude never carries a per-job dollar cap', () => {
+  it.each(['none', 'read', 'write', 'full'] as const)('the %s tier sends no budget argument for any route', tools => {
+    for (const options of [{}, { maxTurns: 500, effort: 'max', ambient: 'keep', allowWeb: true }] as Record<string, string | number | boolean>[]) {
+      const plan = claudeExec.plan(req({ tools }), route(options), ctx());
+      expect(plan.args.some(a => /budget/i.test(a))).toBe(false);
+    }
+  });
+  it('refuses a route that sets a dollar cap, so a saved setting cannot bring one back', () => {
+    const r = route({ maxBudgetUsd: 2 });
+    expect(claudeExec.validate(r)).toContain('not supported');
+    expect(() => claudeExec.plan(req(), r, ctx())).toThrow('not supported');
+  });
+});
+
 describe('claude route validation', () => {
   it.each([
-    ['model', ['', ' ', false]], ['maxTurns', [0, 501, 1.5, '40', NaN]], ['maxBudgetUsd', [0, -1, 51, '2', NaN, Infinity]],
+    ['model', ['', ' ', false]], ['maxTurns', [0, 501, 1.5, '40', NaN]], ['maxBudgetUsd', [0.5, 2, 50, 0, -1, '2', NaN]],
     ['effort', ['wrong', false]], ['keySource', ['other', false]], ['apiKeyEnv', ['', false]], ['ambient', ['other', false]],
     ['allowWeb', ['true', 1]], ['command', ['', false]], ['envAllow', [true, 'ANTHROPIC_API_KEY', 'X, anthropic_base_url', 'CLAUDE_CODE_OAUTH_TOKEN', 'CLAUDE_CODE_USE_BEDROCK']],
   ] as const)('rejects invalid %s values', (key, values) => {
@@ -169,9 +184,9 @@ describe('claude route validation', () => {
 
   it('accepts valid options and requires a variable for env keys', () => {
     for (const effort of ['low', 'medium', 'high', 'xhigh', 'max']) for (const ambient of ['keep', 'trim']) {
-      expect(claudeExec.validate(route({ effort, ambient, maxTurns: 500, maxBudgetUsd: 50, keySource: 'env', apiKeyEnv: 'TEST_KEY', allowWeb: true, envAllow: 'HTTP_PROXY, CUSTOM' }))).toBeNull();
+      expect(claudeExec.validate(route({ effort, ambient, maxTurns: 500, keySource: 'env', apiKeyEnv: 'TEST_KEY', allowWeb: true, envAllow: 'HTTP_PROXY, CUSTOM' }))).toBeNull();
     }
-    expect(claudeExec.validate(route({ maxTurns: 1, maxBudgetUsd: 0.01, keySource: 'store', allowWeb: false }))).toBeNull();
+    expect(claudeExec.validate(route({ maxTurns: 1, keySource: 'store', allowWeb: false }))).toBeNull();
     expect(claudeExec.validate(route({ keySource: 'env' }))).toContain('apiKeyEnv');
     expect(claudeExec.envAllow.some(n => /^(ANTHROPIC_|CLAUDE_CODE_OAUTH_TOKEN)/.test(n))).toBe(false);
   });
