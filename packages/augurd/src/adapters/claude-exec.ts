@@ -19,9 +19,9 @@ function command(route: RouteConfig): { command: string; prefix: string[] } | nu
 function optionProblem(route: RouteConfig): string | null {
   const o = route.options;
   if (!optStr(o, 'model')?.trim()) return 'route option model is required';
-  const turns = o?.maxTurns, budget = o?.maxBudgetUsd;
+  const turns = o?.maxTurns;
   if (turns !== undefined && !(typeof turns === 'number' && Number.isInteger(turns) && turns >= 1 && turns <= 500)) return 'maxTurns must be a whole number from 1 to 500';
-  if (budget !== undefined && !(typeof budget === 'number' && budget > 0 && budget <= 50)) return 'maxBudgetUsd must be a number above 0 and at most 50';
+  if (o && 'maxBudgetUsd' in o) return 'maxBudgetUsd is not supported: a Claude job is never stopped at a dollar amount, so remove the option';
   if (o?.effort !== undefined && !EFFORTS.includes(String(o.effort))) return `effort must be one of ${EFFORTS.join(', ')}`;
   if (o?.keySource !== undefined && o.keySource !== 'store' && o.keySource !== 'env') return 'keySource must be store or env';
   if (o?.apiKeyEnv !== undefined && !optStr(o, 'apiKeyEnv')?.trim()) return 'apiKeyEnv must be an environment variable name';
@@ -50,7 +50,7 @@ interface ClaudeEnvelope {
 /**
  * Claude Code reads a prompt on standard input and returns one JSON result. The wrapper reads the Anthropic API key outside the service.
  * Route options: `model` (required), `effort` (low, medium, high, xhigh, or max; the request wins), and `command` (full path, otherwise PATH).
- * `maxTurns` is a whole number from 1 to 500, default 40. `maxBudgetUsd` is above 0 and at most 50, default 2. Both caps apply to every job.
+ * `maxTurns` is a whole number from 1 to 500, default 40. There is no dollar cap: the wrapper never passes a budget flag, and a route that sets `maxBudgetUsd` is refused.
  * `keySource` is store by default, or env with `apiKeyEnv` naming the key variable. Store falls back to the provider key claude-api.apiKey.
  * `ambient` is keep or trim, default trim when no service setting is supplied. Trim adds --bare to skip profile context and subscription credentials.
  * `allowWeb` defaults to false and adds WebSearch and WebFetch to read jobs. `envAllow` is a comma list without ANTHROPIC_ or CLAUDE_CODE_ names.
@@ -69,7 +69,7 @@ export const claudeExec: Adapter = {
     if (!exe) throw new Error('claude was not found on PATH; set the command route option');
     const o = route.options, effort = request.effort ?? optStr(o, 'effort');
     if (effort !== undefined && !EFFORTS.includes(effort)) throw new Error(`effort must be one of ${EFFORTS.join(', ')}`);
-    const args = ['-p', '--output-format', 'json', '--model', optStr(o, 'model') as string, '--max-turns', String(optNum(o, 'maxTurns') ?? 40), '--max-budget-usd', String(optNum(o, 'maxBudgetUsd') ?? 2)];
+    const args = ['-p', '--output-format', 'json', '--model', optStr(o, 'model') as string, '--max-turns', String(optNum(o, 'maxTurns') ?? 40)];
     if (resolveAmbient(o?.ambient, ctx.ambient ?? 'trim') === 'trim') args.push('--bare');
     if (request.tools === 'none') args.push('--tools', '', '--permission-mode', 'dontAsk');
     else if (request.tools === 'read') args.push('--tools', `Read,Grep,Glob${o?.allowWeb ? ',WebSearch,WebFetch' : ''}`, '--permission-mode', 'dontAsk', '--disallowedTools', 'Edit,Write,NotebookEdit,Bash,PowerShell');
@@ -99,7 +99,6 @@ export const claudeExec: Adapter = {
     let failure: string | undefined;
     if (env.is_error || env.subtype !== 'success') {
       if (env.subtype === 'error_max_turns') failure = 'claude stopped because the job reached its turn count';
-      else if (env.subtype === 'error_max_budget_usd') failure = 'claude stopped because the job reached its per-job dollar cap';
       else {
         const detail = [env.result, ...(env.errors ?? [])].filter(s => typeof s === 'string' && s.trim()).join('; ');
         failure = env.api_error_status === 429 ? `claude provider usage limit (HTTP 429)${detail ? `: ${detail}` : ''}`
