@@ -4,6 +4,11 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ## [Unreleased]
 
+### Fixed
+
+- [Visible] [Platform] **A Windows update no longer ends the MCP servers of open chats.** The installer now ends only the Augur service, so jobs, their runners, and every chat's MCP server keep going while the new service takes over. `augur service stop --keep-jobs` no longer lists ended process ids in `killedPids`.
+- [Visible] [Platform] A tool call from an MCP server waits out a service restart instead of failing. Reads, such as a job's result or status, ask again for up to 90 seconds. A call that starts or changes something asks again only when the connection was never made, so a job is never started twice.
+
 ## [1.25.0] - 2026-12-17
 
 ### Added

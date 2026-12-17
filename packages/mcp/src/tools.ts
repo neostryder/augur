@@ -10,6 +10,7 @@ import { SMOKE_EVAL_TIMEOUT_S, ledgerDate, ledgerDetail, ledgerPage, ledgerQuery
 import type { LedgerFilters, LedgerJob, LedgerQuery } from '@augur/dispatch-protocol';
 import type { JobRecord, JobRequest, Methods, ProseAddParams, ProseQueueStatus, ProseStatus, ResetAction, ShareCommand, ToolTier, UsageSnapshot } from '@augur/dispatch-protocol';
 import { callSession } from './call-session.js';
+import { withServiceRetry } from './retry.js';
 
 export interface ToolResult { text: string; isError?: boolean; data?: Record<string, unknown> }
 
@@ -43,6 +44,8 @@ export interface McpDeps {
   cwd: string;
   stamp?: import('@augur/dispatch-protocol').Stamp;
   sleep?: (ms: number) => Promise<void>;
+  /** Sends every call straight to `call`, with no waiting out of a service restart. For tests of the call itself. */
+  noRetry?: boolean;
 }
 
 /** `field: 'balance'` with a `path` edits a balance setting, one name per level; the route labels in it stay whole. */
@@ -80,7 +83,9 @@ async function guarded<T>(work: () => Promise<T>, then: (v: T) => ToolResult): P
   try { return then(await work()); } catch (e) { return fail(e instanceof Error ? e.message : String(e)); }
 }
 
-export function createTools(d: McpDeps) {
+export function createTools(deps: McpDeps) {
+  const sleepFor = deps.sleep ?? ((ms: number) => new Promise<void>(r => setTimeout(r, ms)));
+  const d: McpDeps = { ...deps, call: deps.noRetry ? deps.call : withServiceRetry(deps.call, sleepFor) };
   const sessionNow = () => callSession.getStore() ?? d.stamp?.sessionId ?? d.session;
   const sleep = d.sleep ?? ((ms: number) => new Promise<void>(r => setTimeout(r, ms)));
 

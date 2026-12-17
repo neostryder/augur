@@ -18,7 +18,7 @@ import { SERVICE_VERSION, ServiceError, call, configLines, dataDir, disableLogin
 import { appendPolicyEdits, augurHome, readAliasFlags, readAliasOffers, settleAliasOffer } from '@augur/augurd';
 import { subagentHook } from './claude-hook.js';
 import { KEY_HELP, keyCmd } from './key.js';
-import { SERVICE_STOP_TEXT, stopMcpServers } from './keep-jobs.js';
+import { SERVICE_STOP_TEXT } from './keep-jobs.js';
 import { LOGIN_HELP, loginCmd } from './signin.js';
 import { GATEWAY_HELP, WEB_HELP, gatewayCmd, webCmd } from './web.js';
 import { PROFILE_HELP, profileCmd } from './profile.js';
@@ -1030,9 +1030,8 @@ async function service(action: string | undefined, io: Io, opts: Opts, json: boo
       } else process.kill(r.pid);
       stopping = true;
     } catch (e) { if (keepJobs && servicePid !== undefined) throw e; }
-    const killedPids = keepJobs ? stopMcpServers(servicePid) : undefined;
-    if (stopping) say('Stopping augurd. Running jobs keep going.', { stopping: true, ...(keepJobs ? { killedPids } : {}) });
-    else say('augurd is not running.', { running: false, ...(keepJobs ? { killedPids } : {}) });
+    if (stopping) say('Stopping augurd. Running jobs and MCP servers keep going.', { stopping: true });
+    else say('augurd is not running.', { running: false });
     return 0;
   }
   io.err('Use: augur service status | start | stop | enable | disable\n'); return EXIT_CODES.usage;

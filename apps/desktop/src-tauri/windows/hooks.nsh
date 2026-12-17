@@ -31,7 +31,12 @@
 !macro AugurStopService
   !insertmacro AugurTrace "AugurStopService start"
   IfFileExists "$INSTDIR\service\augur.cmd" 0 augur_skip_stop
-    DetailPrint "Stopping the Augur service. Running jobs keep running."
+    DetailPrint "Stopping the Augur service. Running jobs and open chats keep running."
+    ; End only the service, found by its script name. The installed command may be older than this installer, and an older one also ended the MCP server of every open chat.
+    nsExec::ExecToStack `powershell.exe -NoProfile -NonInteractive -Command "Get-CimInstance Win32_Process | Where-Object { $$_.Name -eq 'augur-node.exe' -and $$_.CommandLine -match 'augurd\.mjs' } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction Stop }"`
+    Pop $0
+    Pop $1
+    StrCmp $0 "0" augur_kept 0
     nsExec::ExecToStack '"$INSTDIR\service\augur.cmd" service stop --keep-jobs'
     Pop $0
     Pop $1
