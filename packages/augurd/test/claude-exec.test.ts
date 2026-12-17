@@ -65,7 +65,7 @@ describe('claude launch plans', () => {
   it.each(['none', 'read', 'write', 'full'] as const)('restricts the %s tier and applies default caps', tools => {
     const plan = claudeExec.plan(req({ tools }), route(), ctx()), args = claudeArgs(plan.args);
     expect(plan).toMatchObject({ command: process.execPath, cwd: process.cwd(), env: {}, files: [] });
-    expect(args.slice(0, 7)).toEqual(['-p', '--output-format', 'json', '--model', 'claude-fixture', '--max-turns', '40']);
+    expect(args.slice(0, 7)).toEqual(['-p', '--output-format', 'json', '--model', 'claude-fixture', '--max-turns', '400']);
     expect(args.join(' ')).not.toMatch(/budget/i);
     expect(args).toContain('--bare');
     expect(args).toContain('--no-session-persistence');

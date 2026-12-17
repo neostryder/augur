@@ -12,6 +12,7 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ### Changed
 
+- [Visible] [Platform] The turn limit on `claude-exec` routes defaults to 400 instead of 40, so it only stops a runaway loop. Set `maxTurns` on a route to use a different limit from 1 to 500.
 - [Visible] [Docs] Augur is distributed under the Apache License, Version 2.0.
 - [Visible] [Platform] Laya sync reads the host list from `LAYA_SYNC_HOST` and the remote folder from `LAYA_SYNC_HOME`. `deploy.py` accepts `--remote`.
 - [Visible] [Docs] The phone app docs say that you enter the relay address and the phone app address in settings. The relay and phone app fields say the same, and their placeholders are example addresses.
