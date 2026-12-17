@@ -1,6 +1,6 @@
 
 pkgname=augur-bin
-pkgver=1.24.0
+pkgver=1.25.0
 pkgrel=1
 pkgdesc="Tray app and background service for AI plan usage, alerts, model rules and jobs (the release's .deb, repackaged)"
 arch=('x86_64')

@@ -4,6 +4,8 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ## [Unreleased]
 
+## [1.25.0] - 2026-12-17
+
 ### Added
 
 - [Visible] [Platform] [Security] The gateway serves OpenAI-compatible API requests on a separate listener and applies per-person route, data, and message limits. The CLI, window app, and terminal app can mint, rotate, and revoke gateway keys. See [Gateway](docs/gateway.md).
