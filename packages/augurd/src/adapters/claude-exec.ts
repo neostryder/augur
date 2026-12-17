@@ -50,7 +50,7 @@ interface ClaudeEnvelope {
 /**
  * Claude Code reads a prompt on standard input and returns one JSON result. The wrapper reads the Anthropic API key outside the service.
  * Route options: `model` (required), `effort` (low, medium, high, xhigh, or max; the request wins), and `command` (full path, otherwise PATH).
- * `maxTurns` is a whole number from 1 to 500, default 40. There is no dollar cap: the wrapper never passes a budget flag, and a route that sets `maxBudgetUsd` is refused.
+ * `maxTurns` is a whole number from 1 to 500, default 400, a guard against a runaway loop rather than a working limit. There is no dollar cap: the wrapper never passes a budget flag, and a route that sets `maxBudgetUsd` is refused.
  * `keySource` is store by default, or env with `apiKeyEnv` naming the key variable. Store falls back to the provider key claude-api.apiKey.
  * `ambient` is keep or trim, default trim when no service setting is supplied. Trim adds --bare to skip profile context and subscription credentials.
  * `allowWeb` defaults to false and adds WebSearch and WebFetch to read jobs. `envAllow` is a comma list without ANTHROPIC_ or CLAUDE_CODE_ names.
@@ -69,7 +69,7 @@ export const claudeExec: Adapter = {
     if (!exe) throw new Error('claude was not found on PATH; set the command route option');
     const o = route.options, effort = request.effort ?? optStr(o, 'effort');
     if (effort !== undefined && !EFFORTS.includes(effort)) throw new Error(`effort must be one of ${EFFORTS.join(', ')}`);
-    const args = ['-p', '--output-format', 'json', '--model', optStr(o, 'model') as string, '--max-turns', String(optNum(o, 'maxTurns') ?? 40)];
+    const args = ['-p', '--output-format', 'json', '--model', optStr(o, 'model') as string, '--max-turns', String(optNum(o, 'maxTurns') ?? 400)];
     if (resolveAmbient(o?.ambient, ctx.ambient ?? 'trim') === 'trim') args.push('--bare');
     if (request.tools === 'none') args.push('--tools', '', '--permission-mode', 'dontAsk');
     else if (request.tools === 'read') args.push('--tools', `Read,Grep,Glob${o?.allowWeb ? ',WebSearch,WebFetch' : ''}`, '--permission-mode', 'dontAsk', '--disallowedTools', 'Edit,Write,NotebookEdit,Bash,PowerShell');
