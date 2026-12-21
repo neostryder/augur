@@ -47,7 +47,7 @@ export const ADAPTER_INFO: readonly AdapterInfo[] = [
     options: [model('The Copilot model id, for example claude-opus-5.5.', 'claude-opus-5.5'), command, effort, envAllow, ambient] },
   { id: 'claude-exec', label: 'Claude Code on the API key', summary: 'Runs Claude Code with an Anthropic API key. Read jobs restrict built-in tools to Read, Grep, and Glob. Write and full jobs approve every tool.',
     notes: 'With no route or service setting, ambient defaults to trim. Trim adds --bare, which skips hooks, plugins, auto-memory, keychain reads, and CLAUDE.md discovery. keep loads profile context and bills it on each turn. Every job sets maxTurns and maxBudgetUsd, defaulting to 40 turns and 2 dollars. The wrapper reads the key from the key store, so the stored key never reaches the service or a job file. An environment source is also available.',
-    options: [model('The Anthropic model id.', 'claude-opus-5-5'),
+    options: [model('The Anthropic model id.', 'claude-opus-5-6'),
       { key: 'effort', label: 'Reasoning effort', kind: 'choice', choices: ['low', 'medium', 'high', 'xhigh', 'max'], help: 'The request effort overrides this route setting. Leave empty for the harness default.' }, command,
       { key: 'maxTurns', label: 'Turn count per job', kind: 'number', help: 'A whole number from 1 to 500. Defaults to 400, a guard against a runaway loop, and is always passed to the harness.' },
       { key: 'keySource', label: 'Key kept in', kind: 'choice', choices: ['store', 'env'], help: 'store, the default, reads the route key and falls back to the Anthropic provider key saved in Settings. env reads the variable named by apiKeyEnv.' },

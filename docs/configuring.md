@@ -36,7 +36,7 @@ The window app's Usage top bar has a Restart button beside Update when an update
 
 On the Usage page, each provider card shows notes about usage and availability, such as reset counts and sign-in prompts, directly on the card, and keeps background notes, such as the models a gate holds back or a provider's refill rule, behind a small info mark that shows them on hover or keyboard focus. The terminal screen prints every note.
 
-On Anthropic-style routes, a prompt may hold one `<!-- augur:cache-break -->` line, and the text above it becomes a cached system block while the text below it plus any attachments becomes the user message. A prompt with no line, or with the line at the very end, is sent as one user message. Only Anthropic-style routes act on the line, and the route option `cacheTtl` accepts `5m` (default) or `1h` and is rejected on an OpenAI-style route. Cached reads cost a small fraction of the input price, and writes cost 1.25 times the input price with `5m` or 2 times with `1h`. On Opus 5.5, Sonnet 5.5, and Haiku 5.5, nothing is cached unless the text above the line reaches 512 tokens, and usage reports list cache reads and cache writes separately.
+On Anthropic-style routes, a prompt may hold one `<!-- augur:cache-break -->` line, and the text above it becomes a cached system block while the text below it plus any attachments becomes the user message. A prompt with no line, or with the line at the very end, is sent as one user message. Only Anthropic-style routes act on the line, and the route option `cacheTtl` accepts `5m` (default) or `1h` and is rejected on an OpenAI-style route. Cached reads cost a small fraction of the input price, and writes cost 1.25 times the input price with `5m` or 2 times with `1h`. Caching starts when the text above the line meets the model's [minimum cacheable length](https://platform.claude.com/docs/en/build-with-claude/prompt-caching#cache-limitations). Usage reports list cache reads and cache writes separately.
 
 ## Where the settings live
 
@@ -169,7 +169,7 @@ For a confirmed Cogitator entry, a seeded activity strength fills only an activi
 
 ## Models and route labels
 
-Every model has a route label of the form `<provider>/<model>`, such as `codex/sol` or `claude/claude-sonnet-5-5`. The rules, the balance and `routes.json` all refer to models by label. A label also holds the model id the provider expects, so the label itself can be shorter or friendlier than the id.
+Every model has a route label of the form `<provider>/<model>`, such as `codex/sol` or `claude/sonnet`. The rules, the balance and `routes.json` all refer to models by label. A label also holds the model id the provider expects, so the label itself can be shorter or friendlier than the id.
 
 A model also has a standard name, its provider id and model id joined by a slash, such as `codex/gpt-6.1-sol`. Wherever the balance names a model (tiers, preferences, the prose models, the backup lists and the seats), it accepts either the label or the standard name. A `*` in a name matches any text, so `claude/*opus*` covers every Opus a Claude provider lists. A rule written against a label takes precedence over one written against the standard name, and a standard name takes precedence over a pattern. A label is only your own name for a model, so rules written with standard names work on an install whose labels differ from yours.
 
@@ -240,7 +240,7 @@ The service setting `aliasRefreshHours` sets how many hours pass between schedul
 
 A refresh never changes a model. If the newest matching id differs from the model's current id, it records an offer to move the label to the newer id. An `embed` series gets a notice in place of an offer, since switching embedding models means rebuilding every stored vector. The notice is written to `alias-flags.json` and added as an alert in `alerts.json`.
 
-Refresh depends on each provider's model listing. OpenRouter's public listing has each model's listing date, the input kinds it accepts and the providers that serve it. For Codex the listing is the local `models_cache.json`, which has no dates or endpoint data, so a Codex series never yields an offer and a Codex pin cannot be checked. Copilot and the remaining providers have no listing at all. The refresh result names the providers that had no listing, and a listing that fails to load is skipped without stopping the refresh.
+Refresh depends on each provider's model listing. OpenRouter's public listing has each model's listing date, the input kinds it accepts and the providers that serve it. For Codex the listing is the local `models_cache.json`, which has no dates or endpoint data, so a Codex series never yields an offer and a Codex pin cannot be checked. The Claude API uses the configured provider key to list models and their release dates. Copilot and the remaining providers have no listing. The refresh result names the providers that had no listing, and a listing that fails to load is skipped without stopping the refresh.
 
 ### Checking an offer
 
@@ -286,7 +286,7 @@ Augur writes each of these to a temporary file and renames it over the old one w
 A role names the models allowed to take one activity. Roles are stored under `roles` in the rules, keyed by name:
 
 ```json
-"roles": { "reviewer": { "activity": "review_code", "candidates": ["claude/claude-sonnet-5-5", "openrouter/deepseek-flash"], "callerChooses": false } }
+"roles": { "reviewer": { "activity": "review_code", "candidates": ["claude/sonnet", "openrouter/deepseek-flash"], "callerChooses": false } }
 ```
 
 Every candidate must be a model label in the rules, or the edit is refused. A pick with `--role <name>` ranks only the candidates and lists every other model as blocked with `not a candidate for role <name>`. Pauses, ask-first, data tiers, weights and the balance apply to the candidates as usual. A role pick still needs `--activity` and `--data`, or `--task`, and with `--task` the activity comes from the role. `augur roles` lists each role along with every candidate's data tier, pause and ask-first setting. `augur roles set <name> --activity <activity> --candidates <labels> [--caller-chooses]` adds or replaces a role, and `augur roles remove <name>` removes one.

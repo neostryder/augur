@@ -3,7 +3,7 @@ import { appendFileSync, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { LayaBackend, ServerPool, ShadowBackend, createBackend, DEFAULT_SERVERS } from '@augur/decision';
 import type { DecisionBackend } from '@augur/decision';
-import { ACTIVITIES, UsageEngine, registerBalanceSave } from '@augur/core';
+import { ACTIVITIES, UsageEngine, claudeApi, registerBalanceSave } from '@augur/core';
 import { createKeyStore, GATEWAY_IDENTITY_SECRET, setGatewayIdentitySecret } from './keystore.js';
 import type { KeyStore } from './keystore.js';
 import { CogitatorShare, withSharePolicy } from './share.js';
@@ -21,7 +21,7 @@ import type { AliasSmoke } from './alias-files.js';
 import { openRouterEndpoints, providerListings } from './alias-listings.js';
 import { DecisionLog } from './decisions.js';
 import { createEngineShell } from './engine-shell.js';
-import type { EngineShellOptions } from './engine-shell.js';
+import type { NodeEngineShell } from './engine-shell.js';
 import { usageLedger } from './usage-ledger.js';
 import { routeFile } from './home-files.js';
 import { IpcServer, ensureToken, webToken } from './ipc.js';
@@ -104,10 +104,9 @@ export function createAliasSmoke(deps: {
 }
 
 /** Starts the usage engine and hands it to the control endpoint. A failure is logged and leaves the dispatch side running. */
-async function startEngine(server: IpcServer, log: (msg: string) => void, jobUsage: EngineShellOptions['jobUsage']): Promise<UsageEngine | null> {
+async function startEngine(server: IpcServer, log: (msg: string) => void, shell: NodeEngineShell, views: ViewHub): Promise<UsageEngine | null> {
   try {
-    const views = new ViewHub();
-    const api = new UsageEngine(createEngineShell({ views, log, jobUsage }));
+    const api = new UsageEngine(shell);
     await api.start();
     server.attachEngine({ api, views });
     log('usage engine started');
@@ -149,7 +148,10 @@ export async function startService(opts: ServiceOptions = {}) {
   const supervisor = new Supervisor({ summarizer: new LocalJobSummarizer('http://127.0.0.1:8470', fetch, cogitatorKey), rates, store, config, dir, home, adapters: enabledAdapters(config.adapters, local.adapters), ...(decision ? { decision } : {}), decisions,
     routes: routesNow, policy: policyNow, usage: () => usage.read(), jobsOff, syncShare });
   const smokeAlias = createAliasSmoke({ home, routes: routesNow, policy: () => policy.read(), submit: (request, route) => supervisor.submit(request, route), getJob: id => store.get(id) });
-  const runAliasRefresh = singleFlight(async (label?: string) => refreshAliasFiles(home, providerListings, label, new Date(), smokeAlias, (provider, modelId) => provider === 'openrouter' ? openRouterEndpoints(modelId) : Promise.resolve(null)));
+  const views = new ViewHub();
+  const shell = createEngineShell({ views, log, jobUsage: async since => [...usageLedger(store.list({ since, limit: 2147483647 }), routesNow(), policyNow(), rates(), dir), ...gatewayStore?.usage(since) ?? []] });
+  const listings = { ...providerListings, 'claude-api': async () => (await claudeApi.listModels?.(shell.host, {})) ?? [] };
+  const runAliasRefresh = singleFlight(async (label?: string) => refreshAliasFiles(home, listings, label, new Date(), smokeAlias, (provider, modelId) => provider === 'openrouter' ? openRouterEndpoints(modelId) : Promise.resolve(null)));
   const server = new IpcServer(supervisor, store, token, routesNow, rates, registry, agentToken, runAliasRefresh, input => share.command(input));
   const gatewayPath = join(dir, 'gateway.db');
   let users: UserStore | null = null;
@@ -178,7 +180,7 @@ export async function startService(opts: ServiceOptions = {}) {
   };
   // The engine is ready before the endpoint opens, so no caller ever finds the service half started.
   const override = process.env.AUGURD_ENGINE === '0' ? false : process.env.AUGURD_ENGINE === '1' ? true : undefined;
-  engine = (opts.engine ?? override ?? config.engine) ? await startEngine(server, log, async since => [...usageLedger(store.list({ since, limit: 2147483647 }), routesNow(), policyNow(), rates(), dir), ...gatewayStore?.usage(since) ?? []]) : null;
+  engine = (opts.engine ?? override ?? config.engine) ? await startEngine(server, log, shell, views) : null;
   try { await server.start(opts.pipe ?? pipeName(dir)); }
   catch (e) { engine?.stop(); await engine?.flush(); gatewayStore?.close(); store.close(); throw e; }
   // The web app listens only when the owner turned it on. A port that is taken is logged and leaves the rest of the service running.

@@ -50,7 +50,7 @@ describe('model catalog', () => {
   it('moves each earlier model to its new label, keeping its rules and recording the old label as an alias', () => {
     const policy = before();
     const result = applyCatalog(policy);
-    expect(policy.providers.claude!.models['claude/sonnet']).toMatchObject({ id: 'claude-sonnet-5-5', name: 'Sonnet', status: 'confirmed', aliases: ['claude/claude-sonnet-5-5'], rule: { cost: 'moderate' } });
+    expect(policy.providers.claude!.models['claude/sonnet']).toMatchObject({ id: 'claude-sonnet-5-6', name: 'Sonnet', status: 'confirmed', aliases: ['claude/claude-sonnet-5-5'], rule: { cost: 'moderate' } });
     expect(policy.providers.claude!.models['claude/opus']!.rule.activities).toEqual({ write_code: 'preferred' });
     expect(policy.providers.claude!.models['claude/claude-sonnet-5-5']).toBeUndefined();
     expect(policy.providers.minimax!.models['minimax/minimax']).toMatchObject({ id: 'MiniMax-M3.1-Flash', name: 'MiniMax', aliases: ['minimax/MiniMax-M3.1-Flash'] });
