@@ -34,11 +34,11 @@ const llm = (pattern: string) => ({ kind: 'llm' as const, pattern });
 
 export const CATALOG: CatalogModel[] = [
   { provider: 'claude', label: 'claude/haiku', name: 'Haiku', id: 'claude-haiku-5-5', series: llm('claude-haiku-*'), aliases: ['claude/claude-haiku-5-5'] },
-  { provider: 'claude', label: 'claude/sonnet', name: 'Sonnet', id: 'claude-sonnet-5-5', series: llm('claude-sonnet-*'), aliases: ['claude/claude-sonnet-5-5'] },
-  { provider: 'claude', label: 'claude/opus', name: 'Opus', id: 'claude-opus-5-5', series: llm('claude-opus-*'), aliases: ['claude/live'] },
+  { provider: 'claude', label: 'claude/sonnet', name: 'Sonnet', id: 'claude-sonnet-5-6', series: llm('claude-sonnet-*'), aliases: ['claude/claude-sonnet-5-5'] },
+  { provider: 'claude', label: 'claude/opus', name: 'Opus', id: 'claude-opus-5-6', series: llm('claude-opus-*'), aliases: ['claude/live'] },
   { provider: 'claude-api', label: 'claude-api/haiku', name: 'Haiku', id: 'claude-haiku-5-5', series: llm('claude-haiku-*'), aliases: [] },
-  { provider: 'claude-api', label: 'claude-api/sonnet', name: 'Sonnet', id: 'claude-sonnet-5-5', series: llm('claude-sonnet-*'), aliases: [] },
-  { provider: 'claude-api', label: 'claude-api/opus', name: 'Opus', id: 'claude-opus-5-5', series: llm('claude-opus-*'), aliases: [] },
+  { provider: 'claude-api', label: 'claude-api/sonnet', name: 'Sonnet', id: 'claude-sonnet-5-6', series: llm('claude-sonnet-*'), aliases: [] },
+  { provider: 'claude-api', label: 'claude-api/opus', name: 'Opus', id: 'claude-opus-5-6', series: llm('claude-opus-*'), aliases: [] },
   { provider: 'codex', label: 'codex/luna', name: 'Luna', id: 'gpt-6-luna', series: llm('gpt-*-luna'), aliases: [] },
   { provider: 'codex', label: 'codex/terra', name: 'Terra', id: 'gpt-6.1-terra', series: llm('gpt-*-terra'), aliases: [] },
   { provider: 'codex', label: 'codex/sol', name: 'Sol', id: 'gpt-6.1-sol', series: llm('gpt-*-sol'), aliases: [] },

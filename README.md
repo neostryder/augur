@@ -389,7 +389,7 @@ augur alias set openrouter/deepseek-flash --kind llm --pattern "deepseek/deepsee
 augur alias refresh
 augur alias list
 augur alias accept <offer id>
-augur roles set reviewer --activity review_code --candidates claude/claude-sonnet-5-5,openrouter/deepseek-flash --caller-chooses
+augur roles set reviewer --activity review_code --candidates claude/sonnet,openrouter/deepseek-flash --caller-chooses
 augur pick --role reviewer --activity review_code --data internal
 augur pick --role reviewer --model openrouter/deepseek-flash --activity review_code --data internal
 ```
