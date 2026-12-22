@@ -30,6 +30,26 @@ const credits = {
 describe('Claude Console credit reader', () => {
   afterEach(() => { vi.useRealTimers(); });
 
+  it.each([
+    ['2026-11-25T10:27:18-07:00', '2026-11-25T17:27:18.000Z'],
+    [null, '2026-11-27T00:00:00.000Z'],
+    ['invalid', '2026-11-27T00:00:00.000Z'],
+  ] as const)('shown_expires_at = %s', async (shown, expected) => {
+    vi.useFakeTimers();
+    const grant = { ...credits.promo_tranches[0]!, shown_expires_at: shown };
+    const r = await read({
+      '/api/organizations': { ok: true, body: [{ uuid: 'org-1' }] },
+      '/api/organizations/org-1/prepaid/credits': { ok: true, body: { ...credits, promo_tranches: [grant] } },
+    });
+    const end = Date.parse(expected);
+    const before = consoleReading(r?.accounts, new Date(end - 1));
+    expect(before.meters[0]).toMatchObject({
+      resetsAt: expected, windowSeconds: Math.round((end - Date.parse(grant.granted_at)) / 1000),
+      detail: '456.27 of 500 left',
+    });
+    expect(consoleReading(r?.accounts, new Date(end)).meters).toEqual([]);
+  });
+
   it('reports the credit, each promotional grant and the month so far for an organization, and only the fields Augur uses', async () => {
     vi.useFakeTimers();
     const r = await read({
