@@ -6,6 +6,9 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ### Fixed
 
+- [Visible] [Platform] Added optional authenticated GitHub updates through the signed-in GitHub CLI.
+- [Visible] [Platform] Public desktop release downloads now go through the normal public release links, which avoids the anonymous asset API quota.
+- [Visible] [UI] The top bar now shows Retry instead of Update after a failed install, and clicking Retry starts the installation again, while package manager installs still show instructions.
 - [Visible] [UI] A paired phone or browser now keeps showing its desktop-only readings after a reload or periodic refresh, even when the relay is offline or has no newer update.
 - [Visible] [Providers] The Monthly credit bar could show a deadline later than the expiration on the Console billing page in some cases, and it now uses the billing page date when present.
 

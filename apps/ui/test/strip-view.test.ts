@@ -8,6 +8,17 @@ const alert = (id: string, severity: FeedAlert['severity'] = 'warn'): FeedAlert 
 const base = { pinned: false, canPin: true, alerts: [] as FeedAlert[], open: false, now };
 
 describe('the title strip', () => {
+  it('offers a direct retry after a failed install only when the app can install it', () => {
+    const render = (canInstall: boolean, managedBy?: string) => renderStrip({
+      ...base, shell: { view: 'dashboard', theme: 'dark', pending: 0, dispatch: false, busy: false, setup: false, canInstall,
+        update: { status: 'error', version: '1.0.0', available: { version: '1.0.1', managedBy }, changes: null } },
+    });
+    expect(render(true)).toContain('data-action="update-install" aria-label="Retry installing Augur 1.0.1"');
+    expect(render(true)).toContain('<span>Retry</span>');
+    expect(render(true, 'system')).toContain('data-action="open-updates"');
+    expect(render(false)).not.toContain('data-action="update-install"');
+  });
+
   it('offers to pin, with no drag hint, while unpinned', () => {
     const html = renderStrip(base);
     expect(html).toContain('data-action="pin"');

@@ -1,5 +1,6 @@
 mod commands;
 mod engine;
+mod github_update;
 mod websession;
 
 use std::sync::Mutex;

@@ -60,8 +60,12 @@ function shellActions(shell: NonNullable<StripModel['shell']>): string {
   const themeIcon = shell.theme === 'light' ? ICON.sun : shell.theme === 'dark' ? ICON.moon : ICON.auto;
   const version = shell.update.available?.version;
   const updating = shell.update.status === 'installing';
-  const direct = !!shell.canInstall && shell.update.status === 'available' && !shell.update.available?.managedBy;
-  const update = version && shell.update.status !== 'current' ? `<button class="update-pill" id="shell-update" data-action="${direct ? 'update-install' : 'open-updates'}" aria-label="${updating ? 'Installing' : direct ? 'Install and restart' : 'Update available for'} Augur ${esc(version)}">${ICON.update}<span>${updating ? 'Installing' : 'Update<span class="update-long"> available</span>'}</span></button>` : '';
+  const canInstall = !!shell.canInstall && !shell.update.available?.managedBy;
+  const retry = canInstall && shell.update.status === 'error';
+  const direct = retry || (canInstall && shell.update.status === 'available');
+  const action = updating ? 'Installing' : retry ? 'Retry installing' : direct ? 'Install and restart' : 'Update available for';
+  const label = updating ? 'Installing' : retry ? 'Retry' : 'Update<span class="update-long"> available</span>';
+  const update = version && shell.update.status !== 'current' ? `<button class="update-pill" id="shell-update" data-action="${direct ? 'update-install' : 'open-updates'}" aria-label="${action} Augur ${esc(version)}">${ICON.update}<span>${label}</span></button>` : '';
   const restart = shell.restart ? `<button class="strip-btn shell-restart" id="shell-restart" data-action="service-restart" aria-label="${shell.restart.busy ? 'Restarting service' : 'Restart service'}" aria-busy="${shell.restart.busy}"${shell.restart.busy ? ' disabled' : ''}>${shell.restart.busy ? 'Restarting' : 'Restart'}</button>` : '';
   return `<button class="strip-btn shell-search" id="shell-search" data-action="search" aria-keyshortcuts="Control+k Meta+k" aria-label="Search (Ctrl+K or Command+K)" title="Search (Ctrl+K or Command+K)">${ICON.search}<span>Search</span></button>${update}${restart}
     <button class="strip-btn" id="shell-theme" data-action="theme" title="${mode} theme. Change theme" aria-label="${mode} theme. Change theme">${themeIcon}</button>

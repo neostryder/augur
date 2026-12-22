@@ -1,7 +1,7 @@
 // Everything the usage engine needs from the computer, built from Node for the background service. It keeps the window app's files where the
 // window app keeps them, so moving the engine into the service carries every setting, reading and alert over unchanged.
 import { execFile } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, statSync } from 'node:fs';
 import { appendFile, mkdir } from 'node:fs/promises';
 import { homedir, userInfo } from 'node:os';
 import { join } from 'node:path';
@@ -17,6 +17,26 @@ import type { ViewHub } from './views.js';
 const execute = promisify(execFile);
 export const LATEST_URL = 'https://github.com/neostryder/augur/releases/latest/download/latest.json';
 export const EARLY_LATEST_URL = 'https://github.com/neostryder/augur/releases/download/edge-channel/latest.json';
+
+const CHANGELOG_ROOT = 'https://raw.githubusercontent.com/neostryder/augur/v';
+
+export async function releaseRequest(req: HttpRequest, required: boolean, run = runHelper, http = httpsRequest): Promise<HttpResponse> {
+  if (!required) return http(req);
+  let args: string[];
+  if (req.url === LATEST_URL || req.url === EARLY_LATEST_URL) {
+    args = ['release', 'download', ...(req.url === EARLY_LATEST_URL ? ['edge-channel'] : []),
+      '--repo', 'github.com/neostryder/augur', '--pattern', 'latest.json', '--output', '-'];
+  } else {
+    const version = req.url.startsWith(CHANGELOG_ROOT) && req.url.endsWith('/CHANGELOG.md')
+      ? req.url.slice(CHANGELOG_ROOT.length, -'/CHANGELOG.md'.length) : '';
+    if (!/^[0-9][0-9a-zA-Z.+-]*$/.test(version)) throw new Error('Invalid update channel');
+    args = ['api', '--hostname', 'github.com', '-H', 'Accept: application/vnd.github.raw+json',
+      'repos/neostryder/augur/contents/CHANGELOG.md?ref=v' + encodeURIComponent(version)];
+  }
+  const r = await run(program('gh'), args, undefined, 20000);
+  if (r.code !== 0 || !r.stdout) throw new Error('The local updater failed, so check your GitHub CLI sign-in and API quota.');
+  return { status: 200, headers: {}, body: r.stdout };
+}
 
 export function shouldOfferUpdate(channel: AppConfig['updateChannel'], version: string, installed: string, stableVersion?: string): boolean {
   if (channel === 'early' && stableVersion && compareVersions(version, stableVersion) <= 0) return false;
@@ -111,6 +131,7 @@ export function createEngineShell(opts: EngineShellOptions): NodeEngineShell {
   const views = opts.views, log = opts.log ?? (() => {});
   const claudePaths = () => (opts.claude ?? (exe => defaultClaudePaths(import.meta.url, exe, env)))(views.appExe());
   const file = (name: string) => join(dirs.config, name);
+  const requireGitHub = () => !!statSync(file('github-auth-required'), { throwIfNoEntry: false });
   const loadJson = async <T>(name: string): Promise<T | null> => { const t = readText(file(name)); return t === null ? null : JSON.parse(t) as T; };
   const saveJson = async (name: string, value: unknown) => atomicWrite(file(name), JSON.stringify(value));
   const exportPath = async () => ((await loadJson<AppConfig>('config.json'))?.exportPath ?? null);
@@ -132,7 +153,7 @@ export function createEngineShell(opts: EngineShellOptions): NodeEngineShell {
 
   const host: Host = {
     platform,
-    http: req => httpsRequest(req),
+    http: req => req.url.startsWith(CHANGELOG_ROOT) ? releaseRequest(req, requireGitHub()) : httpsRequest(req),
     secret: async name => (await keys.get(name).catch(() => null)) ?? bwsSecret(name).catch(() => null),
     saveSecret: (name, value) => keys.set(name, value),
     readHomeFile: async path => readText(resolveHomePath(home, path, await exportPath())),
@@ -236,12 +257,13 @@ export function createEngineShell(opts: EngineShellOptions): NodeEngineShell {
     appVersion: async () => opts.version ?? SERVICE_VERSION,
     async checkUpdate(channel: AppConfig['updateChannel'] = 'stable'): Promise<UpdateInfo | null> {
       const url = channel === 'early' ? EARLY_LATEST_URL : LATEST_URL;
-      const res = await httpsRequest({ url, headers: { Accept: 'application/json', 'User-Agent': 'augur' }, timeoutMs: 20000 });
+      const required = requireGitHub();
+      const res = await releaseRequest({ url, headers: { Accept: 'application/json', 'User-Agent': 'augur' }, timeoutMs: 20000 }, required);
       if (res.status !== 200) throw new Error(`The release list answered ${res.status}`);
       const latest = JSON.parse(res.body) as { version?: string; notes?: string; pub_date?: string };
       const version = String(latest.version ?? '').replace(/^v/, '');
       if (channel === 'early') {
-        const stable = await httpsRequest({ url: LATEST_URL, headers: { Accept: 'application/json', 'User-Agent': 'augur' }, timeoutMs: 20000 });
+        const stable = await releaseRequest({ url: LATEST_URL, headers: { Accept: 'application/json', 'User-Agent': 'augur' }, timeoutMs: 20000 }, required);
         if (stable.status !== 200) throw new Error(`The release list answered ${stable.status}`);
         const stableVersion = String((JSON.parse(stable.body) as { version?: string }).version ?? '').replace(/^v/, '');
         if (!shouldOfferUpdate(channel, version, opts.version ?? SERVICE_VERSION, stableVersion)) return null;
