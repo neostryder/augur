@@ -436,6 +436,8 @@ Readings that require a desktop sign-in come from your computer. The service upl
 
 Each update is tied to its pairing, and the phone applies it only if it is newer than the last one. If the computer's clock moves backward, the phone waits until an update is newer than the one it already has.
 
+Between updates, a paired phone or browser keeps the last desktop readings it accepted, with their original timestamps, until a newer desktop snapshot arrives, and any reading it can make locally takes priority.
+
 ## Web app on your own computer
 
 The Augur service can also serve this app to a browser on any device that can reach your computer. It works differently from the phone app above. With the relay, your computer pushes encrypted updates to a server elsewhere and the phone fetches them there. With the web app, the browser connects to your computer itself, like any service you host at home. Nothing passes through a server in between, your computer has to be on and reachable (on your home network, over a VPN, or through a tunnel you set up), and who can reach it depends on your network.

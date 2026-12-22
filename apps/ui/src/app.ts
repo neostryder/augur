@@ -412,11 +412,12 @@ export class App {
       this.lastRun = Date.now();
       const full = this.runConfig();
       const runConfig = only ? { ...full, providers: full.providers.map((p) => ({ ...p, enabled: p.enabled && only.includes(p.id) })) } : full;
-      const got = await core.collect(this.shell.host, runConfig, this.snapshot, force);
+      const previous = this.snapshot;
+      const got = await core.collect(this.shell.host, runConfig, previous, force);
       this.snapshot = only ? { ...got, providers: { ...this.snapshot?.providers, ...got.providers } } : got;
       this.history = core.appendHistory(this.history, this.snapshot);
       if (this.sync?.channel) {
-        await this.pullFromDesktop(full);
+        await this.pullFromDesktop(full, previous);
         const fromDesktop = this.config.providers.some((p) => p.enabled && !full.providers.find((r) => r.id === p.id)?.enabled);
         if (force && fromDesktop) void this.waitForDesktop();
       }
@@ -472,11 +473,19 @@ export class App {
     if (changed) await this.refreshSecrets();
   }
 
-  private async pullFromDesktop(runConfig: AppConfig): Promise<void> {
-    const pulled = await pullSnapshot(this.shell.host, this.sync!).catch(() => null);
-    if (!pulled || !this.snapshot) return;
+  private async pullFromDesktop(runConfig: AppConfig, previous: Snapshot | null): Promise<void> {
+    const pairing = this.sync!;
+    const pulled = await pullSnapshot(this.shell.host, pairing).catch(() => null);
+    if (!this.snapshot || this.sync !== pairing) return;
     // A relay can serve an old box again. Applying it would roll the desktop's reading, history and keys back, so only a newer snapshot goes in.
-    if (!isNewerSnapshot(this.sync?.seenAt, pulled.snapshot.generatedAt)) return;
+    if (!pulled || !isNewerSnapshot(pairing.seenAt, pulled.snapshot.generatedAt)) {
+      if (pairing.seenAt && previous && !this.justPaired) {
+        for (const [id, reading] of Object.entries(previous.providers)) {
+          if (reading.notes?.fromDesktop === true && !this.snapshot.providers[id]) this.snapshot.providers[id] = reading;
+        }
+      }
+      return;
+    }
     this.sync = { ...this.sync!, seenAt: pulled.snapshot.generatedAt };
     if (this.desktopAt !== pulled.snapshot.generatedAt && this.desktopWait === 'timeout') this.desktopWait = null;
     this.desktopAt = pulled.snapshot.generatedAt;

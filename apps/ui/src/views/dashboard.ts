@@ -193,7 +193,8 @@ function subLine(model: DashboardModel): string {
   if (model.desktopWait === 'waiting') return 'Waiting for a reading from your desktop.';
   if (model.desktopWait === 'timeout') return 'Your desktop sent nothing new in 4 minutes.';
   if (model.busy) return 'Refreshing usage';
-  return model.snapshot?.generatedAt ? `${model.paired ? 'Synced' : 'Refreshed'} ${ago(model.snapshot.generatedAt)}` : 'Waiting for the first reading';
+  const at = model.paired ? model.config.sync?.seenAt : model.snapshot?.generatedAt;
+  return at ? `${model.paired ? 'Synced' : 'Refreshed'} ${ago(at)}` : 'Waiting for the first reading';
 }
 
 export function renderDashboard(model: DashboardModel): string {
