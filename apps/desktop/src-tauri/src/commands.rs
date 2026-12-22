@@ -530,9 +530,21 @@ pub async fn install_update(
         crate::websession::trace_to(&app, "update.log", &format!("endpoint failed error={e}"));
         e.to_string()
     })?;
+    let config = app.path().app_config_dir().map_err(|e| e.to_string())?;
+    let authenticated = crate::github_update::required(&config)?;
+    let mut builder = app.updater_builder();
+    let endpoint = if authenticated {
+        let (url, bearer) = crate::github_update::manifest(&channel).await?;
+        builder = builder
+            .header("Authorization", bearer)
+            .and_then(|b| b.header("Accept", "application/octet-stream"))
+            .map_err(|e| e.to_string())?;
+        url
+    } else {
+        endpoint
+    };
     crate::websession::trace_to(&app, "update.log", &format!("endpoint={endpoint}"));
-    let updater = app
-        .updater_builder()
+    let updater = builder
         .endpoints(vec![endpoint])
         .map_err(|e| {
             crate::websession::trace_to(&app, "update.log", &format!("endpoints failed error={e}"));
@@ -543,7 +555,7 @@ pub async fn install_update(
             crate::websession::trace_to(&app, "update.log", &format!("builder failed error={e}"));
             e.to_string()
         })?;
-    let Some(update) = updater.check().await.map_err(|e| {
+    let Some(mut update) = updater.check().await.map_err(|e| {
         crate::websession::trace_to(&app, "update.log", &format!("check failed error={e}"));
         e.to_string()
     })?
@@ -559,6 +571,10 @@ pub async fn install_update(
             update.version, update.current_version
         ),
     );
+    if authenticated {
+        update.download_url =
+            crate::github_update::installer(&update.version, &update.download_url).await?;
+    }
     let bytes = update.download(|_, _| {}, || {}).await.map_err(|e| {
         crate::websession::trace_to(&app, "update.log", &format!("download failed error={e}"));
         e.to_string()

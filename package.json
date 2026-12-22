@@ -19,7 +19,7 @@
     "pack:terminal": "node scripts/pack-terminal.mjs",
     "docs:update": "node scripts/docs-update.mjs",
     "check:api-migrations": "node scripts/check-api-migrations.mjs",
-    "test": "pnpm check:api-migrations && node --test --test-isolation=none scripts/check-api-migrations.test.mjs && pnpm -r test",
+    "test": "pnpm check:api-migrations && node --test --test-isolation=none scripts/check-api-migrations.test.mjs scripts/updater-links.test.mjs && pnpm -r test",
     "typecheck": "node node_modules/typescript-parser/bin/tsc --strict --noUncheckedIndexedAccess --skipLibCheck --noEmit --allowJs --checkJs --allowImportingTsExtensions --module NodeNext --target ES2023 --typeRoots packages/dispatch-protocol/node_modules/@types --types node scripts/check-api-migrations.mjs && pnpm -r typecheck"
   },
   "devDependencies": {

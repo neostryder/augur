@@ -76,7 +76,7 @@ jobs:
         run: |
           version=$(node -p "require('./apps/desktop/src-tauri/tauri.conf.json').version")
           if git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null 2>&1; then
-            IFS=. read -r major minor patch <<< "$version"
+            IFS=. read -r major minor _ <<< "$version"
             version="$major.$((minor + 1)).0"
           fi
           edge="$version-edge.$GITHUB_RUN_NUMBER"
@@ -107,9 +107,44 @@ jobs:
           uploadUpdaterJson: true
           args: ${{ matrix.args }}
 
+  updater-links:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - name: Prepare direct installer links
+        id: release
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PRIVATE: ${{ github.event.repository.private }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            release="$GITHUB_REF_NAME"
+          else
+            release=$(gh release list --limit 100 --json tagName | jq -er --arg suffix "-edge.$GITHUB_RUN_NUMBER" '[.[] | select(.tagName | endswith($suffix)) | .tagName] | if length == 1 then .[0] else error("release") end')
+          fi
+          echo "tag=$release" >> "$GITHUB_OUTPUT"
+          if [ "$PRIVATE" != false ]; then exit 0; fi
+          mkdir updater
+          gh release download "$release" --pattern latest.json --dir updater
+          gh api "repos/$GH_REPO/releases/tags/$release" --jq '{html_url,tag_name,assets:[.assets[]|{url,browser_download_url}]}' > updater/release.json
+          node scripts/updater-links.mjs updater/latest.json updater/release.json
+          gh release upload "$release" updater/latest.json --clobber
+
   edge-pointer:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    needs: build
+    needs: updater-links
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -118,11 +153,10 @@ jobs:
         env:
           GH_REPO: ${{ github.repository }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ needs.updater-links.outputs.tag }}
         run: |
-          release=$(gh release list --limit 100 --json tagName | jq -r --arg suffix "-edge.$GITHUB_RUN_NUMBER" '.[] | select(.tagName | endswith($suffix)) | .tagName' | head -n 1)
-          test -n "$release"
           mkdir updater
-          gh release download "$release" --pattern latest.json --dir updater
+          gh release download "$RELEASE_TAG" --pattern latest.json --dir updater
           if ! gh release view edge-channel >/dev/null 2>&1; then
             gh release create edge-channel --prerelease --title "Augur Early channel" --notes "Points the Early channel at the newest edge build."
           fi
@@ -230,7 +264,7 @@ jobs:
   # Once every installer is on the release, attach a software bill of materials for the JavaScript and Rust dependencies and a checksum for each file.
   integrity:
     if: github.ref_type == 'tag'
-    needs: [build, terminal]
+    needs: [updater-links, terminal]
     runs-on: ubuntu-24.04
     # This job signs the checksum list with the updater key, which is kept in the release environment.
     environment: release
@@ -263,7 +297,7 @@ jobs:
           mkdir dl
           gh release download "$GITHUB_REF_NAME" --dir dl --clobber
           cp out/*.json dl/
-          (cd dl && sha256sum * > ../out/SHA256SUMS.txt)
+          (cd dl && sha256sum -- * > ../out/SHA256SUMS.txt)
           # The list is signed with the updater key, so an install script or `augur update` pointed at any origin can tell it from a forgery.
           pnpm --filter @augur/desktop exec tauri signer sign "$GITHUB_WORKSPACE/out/SHA256SUMS.txt"
           test -s out/SHA256SUMS.txt.sig
