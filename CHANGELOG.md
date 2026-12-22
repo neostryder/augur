@@ -6,6 +6,8 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ### Fixed
 
+- [Visible] [Platform] Augur now respects a Start at login entry that was removed or disabled outside the app instead of restoring it on launch.
+- [Internal] [Security] Tauri updates bring in zip 9.10.0 and glib 0.22.11 to address four dependency alerts.
 - [Visible] [Platform] Added optional authenticated GitHub updates through the signed-in GitHub CLI.
 - [Visible] [Platform] Public desktop release downloads now go through the normal public release links, which avoids the anonymous asset API quota.
 - [Visible] [UI] The top bar now shows Retry instead of Update after a failed install, and clicking Retry starts the installation again, while package manager installs still show instructions.

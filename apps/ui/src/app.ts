@@ -227,7 +227,7 @@ export class App {
       if (this.firstRun) await this.preselectDetected();
     }
     this.customDraft = JSON.stringify(this.config.custom ?? [], null, 2);
-    this.autostart = this.shell.getAutostart ? await this.shell.getAutostart().catch(() => null) : null;
+    await this.refreshAutostart();
     await this.applyHotkey();
     if (this.shell.kind === 'desktop' && this.shell.setPopupPinned) this.pinned = (await this.shell.popupPinned?.().catch(() => false)) ?? false;
     this.ensureStrip();
@@ -1093,6 +1093,7 @@ export class App {
     this.wireNodeView();
     this.root.addEventListener('click', (e) => void this.onClick(e));
     this.root.addEventListener('change', (e) => void this.onChange(e));
+    if (this.shell.getAutostart) window.addEventListener('focus', () => void this.refreshAutostart());
     this.root.addEventListener('input', (e) => {
       const t = e.target as HTMLElement;
       if (t.matches('[data-custom]')) this.customDraft = (t as HTMLTextAreaElement).value;
@@ -2039,6 +2040,15 @@ export class App {
     }
   }
 
+  private async refreshAutostart(): Promise<void> {
+    if (!this.shell.getAutostart) return;
+    const enabled = await this.shell.getAutostart().catch(() => null);
+    if (enabled == null) return;
+    this.autostart = enabled;
+    const toggle = this.root.querySelector<HTMLInputElement>('[data-toggle="autostart"]');
+    if (toggle) toggle.checked = enabled;
+  }
+
   private async autoInstall(): Promise<void> {
     if (this.update.status === 'available' && !this.update.available?.managedBy && this.config.autoUpdate !== false && document.visibilityState === 'hidden') await this.installUpdate();
   }
@@ -2612,7 +2622,12 @@ export class App {
       else if (kind === 'setting') this.provider(pid!).settings[key!] = t.checked;
       else if (kind === 'alerts') this.config.alerts.enabled = t.checked;
       else if (kind === 'push') { await this.togglePush(t.checked); return; }
-      else if (kind === 'autostart') { await this.shell.setAutostart?.(t.checked); this.autostart = t.checked; return; }
+      else if (kind === 'autostart') {
+        t.disabled = true;
+        try { await this.shell.setAutostart?.(t.checked); }
+        finally { await this.refreshAutostart(); t.disabled = false; }
+        return;
+      }
       else if (kind === 'claude-code' || kind === 'claude-desktop') { await this.engine?.setClaude(kind === 'claude-code' ? 'code' : 'desktop', t.checked); return; }
       else if (kind === 'sharekeys') { if (this.sync) this.sync = { ...this.sync, shareKeys: t.checked }; await this.saveConfig(); return; }
       else if (kind === 'openonlaunch') { this.config.openOnLaunch = t.checked; await this.saveConfig(); return; }

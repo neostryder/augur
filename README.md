@@ -119,6 +119,8 @@ The tray icon shows an amber up arrow inside the usage ring while an update is a
 
 The Release channel choice in Settings sets where Augur gets its updates, and Stable, the default, offers tagged releases only. Early gets a new build of the main branch after each merge for testing features before a release, and these builds can break. Moving from Early back to Stable keeps the installed version until a newer tagged release appears.
 
+Augur leaves the Start at login entry alone if you remove or disable it outside the app. To turn it back on after an outside change or a reinstall, use Start at login in the tray menu or in settings.
+
 The desktop app downloads public releases through the normal public release links and verifies the installer signature before it installs an update. If an install fails, the top bar shows a Retry action that starts the installation again.
 
 To use the signed-in GitHub CLI for release checks, installer downloads, and the changelog, create an empty file named `github-auth-required` in Augur's app config folder. While that file exists, Augur does not fall back to anonymous GitHub access if an authenticated request fails.
