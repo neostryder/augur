@@ -342,12 +342,15 @@ describe('cancel', () => {
 
   it('cancels a queued job before it launches, and refuses to cancel a finished one', async () => {
     const e = setup({ maxConcurrent: 1 });
-    const first = submitOk(e.sup, request({ text: 'SLEEP 2', cwd: e.root }));
-    const second = submitOk(e.sup, request({ text: 'SLEEP 0', cwd: e.root }));
-    expect(e.store.get(second)!.state).toBe('queued');
-    expect(e.sup.cancel(second)).toMatchObject({ ok: true, state: 'cancelled' });
-    await terminal(e.sup, e.store, first);
-    expect(e.sup.cancel(first)).toMatchObject({ ok: false, state: 'completed' });
+    const first = heldJob(e, 'first');
+    try {
+      await until(e.sup, first.ready);
+      const second = submitOk(e.sup, request({ text: 'SLEEP 0', cwd: e.root }));
+      expect(e.store.get(second)!.state).toBe('queued');
+      expect(e.sup.cancel(second)).toMatchObject({ ok: true, state: 'cancelled' });
+    } finally { first.release(); }
+    expect((await terminal(e.sup, e.store, first.id)).state).toBe('completed');
+    expect(e.sup.cancel(first.id)).toMatchObject({ ok: false, state: 'completed' });
   });
 });
 
@@ -552,6 +555,39 @@ describe('rules at submit', () => {
   });
 });
 
+function heldJob(e: Env, name: string, options: Parameters<typeof request>[0] = {}) {
+  const ready = name + '.ready', release = name + '.release';
+  const id = submitOk(e.sup, request({ ...options, text: `WRITE ${ready}\nWAIT-FOR ${release}\nSTDOUT-JSON {"ok":true}`, cwd: e.root }));
+  return {
+    id,
+    state: () => e.store.get(id)!.state,
+    ready: () => existsSync(join(e.root, ready)),
+    release: () => writeFileSync(join(e.root, release), ''),
+  };
+}
+
+type HeldJob = ReturnType<typeof heldJob>;
+
+async function checkSlots(e: Env, limited: HeldJob[], other?: HeldJob) {
+  const jobs = other ? [...limited, other] : limited;
+  try {
+    for (const [index, current] of limited.entries()) {
+      await until(e.sup, () => {
+        expect(limited.filter(j => j.state() === 'running').length).toBeLessThanOrEqual(1);
+        return current.ready() && (!other || other.ready());
+      });
+      expect(current.state()).toBe('running');
+      if (other) expect(other.state()).toBe('running');
+      for (const waiting of limited.slice(index + 1)) expect(waiting.state()).toBe('queued');
+      current.release();
+      expect((await terminal(e.sup, e.store, current.id)).state).toBe('completed');
+    }
+  } finally {
+    for (const job of jobs) job.release();
+  }
+  if (other) expect((await terminal(e.sup, e.store, other.id)).state).toBe('completed');
+}
+
 describe('concurrency', () => {
   it('never runs more jobs than the limit, and finishes them all', async () => {
     const e = setup({ maxConcurrent: 2 });
@@ -565,17 +601,8 @@ describe('concurrency', () => {
     QUICK_ADAPTERS.add('exec');
     try {
       const e = setup({ maxConcurrent: 3, quickSlots: 2 });
-      const long = Array.from({ length: 3 }, () => submitOk(e.sup, request({ text: 'SLEEP 1', cwd: e.root })));
-      const quick = submitOk(e.sup, request({ route: 'raw', text: 'SLEEP 1', cwd: e.root }));
-      let maxLong = 0, quickStartedWhileLongRan = false;
-      await until(e.sup, () => {
-        const running = long.filter(id => e.store.get(id)!.state === 'running').length;
-        maxLong = Math.max(maxLong, running);
-        if (running > 0 && e.store.get(quick)!.state === 'running') quickStartedWhileLongRan = true;
-        return long.every(id => e.store.get(id)!.state === 'completed') && ['completed', 'failed'].includes(e.store.get(quick)!.state);
-      });
-      expect(maxLong).toBe(1);
-      expect(quickStartedWhileLongRan).toBe(true);
+      const long = Array.from({ length: 3 }, (_, i) => heldJob(e, 'long-' + i));
+      await checkSlots(e, long, heldJob(e, 'quick', { route: 'raw' }));
     } finally { QUICK_ADAPTERS.delete('exec'); }
   });
 
@@ -583,17 +610,8 @@ describe('concurrency', () => {
     const e = setup({ maxConcurrent: 8 });
     const d = (e.sup as unknown as { d: { policy: () => Record<string, unknown> | null } }).d, base = d.policy() as Record<string, unknown>;
     d.policy = () => ({ ...base, balance: { caps: { 'test/fake': { parallel: 1 } } } });
-    const same = [submitOk(e.sup, request({ text: 'SLEEP 1', cwd: e.root })), submitOk(e.sup, request({ route: 'boss', text: 'SLEEP 1', cwd: e.root })), submitOk(e.sup, request({ text: 'SLEEP 1', cwd: e.root }))];
-    const other = submitOk(e.sup, request({ route: 'pub', dataTier: 'public', text: 'SLEEP 1', cwd: e.root }));
-    let max = 0, otherRanAlongside = false;
-    await until(e.sup, () => {
-      const running = same.filter(id => e.store.get(id)!.state === 'running').length;
-      max = Math.max(max, running);
-      if (running > 0 && e.store.get(other)!.state === 'running') otherRanAlongside = true;
-      return [...same, other].every(id => e.store.get(id)!.state === 'completed');
-    });
-    expect(max).toBe(1);
-    expect(otherRanAlongside).toBe(true);
+    const same = ['fake', 'boss', 'fake'].map((route, i) => heldJob(e, 'job-' + i, { route }));
+    await checkSlots(e, same, heldJob(e, 'other', { route: 'pub', dataTier: 'public' }));
   });
 });
 
@@ -604,10 +622,7 @@ describe('the parallel limit counts a model once however many labels name it', (
     const base = d.policy() as { providers: Record<string, { models: Record<string, unknown> }> }, baseRoutes = d.routes() as Record<string, unknown>;
     d.policy = () => ({ ...base, providers: { ...base.providers, test: { ...base.providers.test!, models: { ...base.providers.test!.models, 'test/fake-twin': base.providers.test!.models['test/fake'] } } }, balance: { caps: { 'test/fake-1': { parallel: 1 } } } });
     d.routes = () => ({ ...baseRoutes, twin: { ...(baseRoutes.fake as object), model: 'test/fake-twin' } });
-    const ids = [submitOk(e.sup, request({ text: 'SLEEP 1', cwd: e.root })), submitOk(e.sup, request({ route: 'twin', text: 'SLEEP 1', cwd: e.root }))];
-    let max = 0;
-    await until(e.sup, () => { max = Math.max(max, ids.filter(id => e.store.get(id)!.state === 'running').length); return ids.every(id => e.store.get(id)!.state === 'completed'); });
-    expect(max).toBe(1);
+    await checkSlots(e, [heldJob(e, 'original'), heldJob(e, 'twin', { route: 'twin' })]);
   });
 });
 

@@ -6,6 +6,7 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ### Fixed
 
+- [Internal] [Platform] Job overlap tests now hold each test job open until the test releases it, so slow submissions no longer cause missed overlaps.
 - [Visible] [Platform] Augur now respects a Start at login entry that was removed or disabled outside the app instead of restoring it on launch.
 - [Internal] [Security] Tauri updates bring in zip 9.10.0 and glib 0.22.11 to address four dependency alerts.
 - [Visible] [Platform] Added optional authenticated GitHub updates through the signed-in GitHub CLI.

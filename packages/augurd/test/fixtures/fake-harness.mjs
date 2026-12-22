@@ -1,9 +1,10 @@
 // Stands in for a harness in tests. Reads directives from standard input, one per line:
-//   SLEEP n | WRITE file | EXIT n | GRANDCHILD marker | ESCAPE marker | HANG | BUSY n | ENV NAME | FLOOD mb | STDOUT-JSON json | SUBMIT-CHILD
+//   SLEEP n | WRITE file | WAIT-FOR file | EXIT n | GRANDCHILD marker | ESCAPE marker | HANG | BUSY n | ENV NAME | FLOOD mb | STDOUT-JSON json | SUBMIT-CHILD
 // Understands the arguments `codex exec` gets: `-o <file>` receives the final message, and `--json` makes it print a turn.completed event.
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { dirname } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 
 const args = process.argv.slice(2);
 const outFile = args.includes('-o') ? args[args.indexOf('-o') + 1] : null;
@@ -16,13 +17,14 @@ process.stdin.on('end', run);
 setTimeout(() => { if (!input) run(); }, STDIN_FALLBACK_MS).unref?.();
 let started = false;
 
-function run() {
+async function run() {
   if (started) return; started = true;
   let sleep = 0, code = 0, hang = false;
   const echo = [];
   for (const line of input.split('\n')) {
     const [cmd, ...rest] = line.trim().split(/\s+/), arg = rest.join(' ');
     if (cmd === 'SLEEP') sleep = Number(arg);
+    else if (cmd === 'WAIT-FOR') { while (!existsSync(arg)) await delay(20); }
     else if (cmd === 'WRITE') writeFileSync(arg, 'artifact\n');
     else if (cmd === 'WRITE-JSON') { const [path, content] = JSON.parse(arg); mkdirSync(dirname(path), { recursive: true }); writeFileSync(path, content); }
     else if (cmd === 'ASSERT-NO-GIT' && existsSync('.git')) throw new Error('the workspace already has .git');
