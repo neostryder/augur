@@ -10,6 +10,10 @@
   const wait = (ms) => new Promise((r) => setTimeout(r, ms));
   const text = (v) => (typeof v === 'string' ? v.slice(0, 120) : null);
   const count = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+  const expiry = (grant) => {
+    const shown = text(grant?.shown_expires_at);
+    return shown && Number.isFinite(Date.parse(shown)) ? shown : text(grant?.expires_at);
+  };
   const get = async (path) => {
     try {
       const r = await fetch(path, { credentials: 'include' });
@@ -34,7 +38,7 @@
       const exponent = credits.balance && credits.balance.credits && count(credits.balance.credits.exponent) !== null ? credits.balance.credits.exponent : 2;
       const promos = Array.isArray(credits.promo_tranches) ? credits.promo_tranches.map((t) => ({
         name: text(t && t.name), remainingMinor: count(t && t.remaining_amount_minor_units), grantedMinor: count(t && t.granted_amount_minor_units),
-        expiresAt: text(t && t.expires_at), grantedAt: text(t && t.granted_at) })) : [];
+        expiresAt: expiry(t), grantedAt: text(t && t.granted_at) })) : [];
       accounts.push({ name: text(org.name), currency: text(credits.currency) || 'USD', exponent, balanceMinor: count(credits.amount), promos,
         spendMinor: spend ? count(spend.amount) : null, spendResetsAt: spend ? text(spend.resets_at) : null });
     }
