@@ -162,52 +162,8 @@ pub(crate) fn save_pin(app: &tauri::AppHandle) -> Result<(), String> {
     std::fs::rename(&temp, &path).map_err(|e| e.to_string())
 }
 
-fn autostart_path(app: &tauri::AppHandle) -> Option<std::path::PathBuf> {
-    app.path()
-        .app_config_dir()
-        .ok()
-        .map(|dir| dir.join("autostart"))
-}
-
-/// What the last Start at login choice was: Some(true) on, Some(false) off, None when it was never made.
-fn read_autostart_choice(path: &std::path::Path) -> Option<bool> {
-    match std::fs::read_to_string(path).ok()?.trim() {
-        "on" => Some(true),
-        "off" => Some(false),
-        _ => None,
-    }
-}
-
-fn write_autostart_choice(path: &std::path::Path, on: bool) -> Result<(), String> {
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    }
-    std::fs::write(path, if on { "on" } else { "off" }).map_err(|e| e.to_string())
-}
-
-/// Records the Start at login choice so a later launch can put the login entry back.
-pub(crate) fn remember_autostart(app: &tauri::AppHandle, on: bool) -> Result<(), String> {
-    let path = autostart_path(app).ok_or("Config folder unavailable")?;
-    write_autostart_choice(&path, on)
-}
-
-/// A reinstall that does not go through the updater removes the login entry (Windows reads the entry from the
-/// registry), so a launch with the choice on and no entry writes it again. A launch that finds the entry
-/// present and no recorded choice records it, so installs made before the choice was kept are covered too.
-fn restore_autostart(app: &tauri::AppHandle) {
-    let Some(path) = autostart_path(app) else {
-        return;
-    };
-    let enabled = app.autolaunch().is_enabled().unwrap_or(false);
-    match read_autostart_choice(&path) {
-        Some(true) if !enabled => {
-            let _ = app.autolaunch().enable();
-        }
-        None if enabled => {
-            let _ = write_autostart_choice(&path, true);
-        }
-        _ => {}
-    }
+fn autostart_change(enabled: bool, requested: Option<bool>) -> Option<bool> {
+    requested.filter(|&value| value != enabled)
 }
 
 /// Saves the dragged spot once the drag has been still for half a second.
@@ -530,7 +486,6 @@ pub fn run() {
             commands::install_update,
             commands::show_popup,
             commands::popup_pinned,
-            commands::remember_autostart,
             commands::set_popup_pinned,
             commands::start_popup_drag,
             commands::package_manager,
@@ -541,7 +496,6 @@ pub fn run() {
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
             load_pin(app.handle());
-            restore_autostart(app.handle());
             let autostart_item = CheckMenuItem::with_id(
                 app,
                 "autostart",
@@ -559,6 +513,7 @@ pub fn run() {
                 .separator()
                 .text("quit", "Quit Augur")
                 .build()?;
+            let startup_status = autostart_item.clone();
             TrayIconBuilder::with_id("main")
                 .icon(
                     app.default_window_icon()
@@ -585,20 +540,35 @@ pub fn run() {
                     }
                     "autostart" => {
                         if let Ok(enabled) = app.autolaunch().is_enabled() {
-                            let result = if enabled {
-                                app.autolaunch().disable()
-                            } else {
-                                app.autolaunch().enable()
-                            };
-                            let now = result.is_ok() != enabled;
+                            if let Some(on) =
+                                autostart_change(enabled, autostart_item.is_checked().ok())
+                            {
+                                let _ = if on {
+                                    app.autolaunch().enable()
+                                } else {
+                                    app.autolaunch().disable()
+                                };
+                            }
+                            let now = app.autolaunch().is_enabled().unwrap_or(enabled);
                             let _ = autostart_item.set_checked(now);
-                            let _ = remember_autostart(app, now);
                         }
                     }
                     "quit" => app.exit(0),
                     _ => {}
                 })
-                .on_tray_icon_event(|tray, event| {
+                .on_tray_icon_event(move |tray, event| {
+                    if matches!(
+                        &event,
+                        TrayIconEvent::Click {
+                            button: MouseButton::Right,
+                            button_state: MouseButtonState::Down,
+                            ..
+                        }
+                    ) {
+                        if let Ok(enabled) = tray.app_handle().autolaunch().is_enabled() {
+                            let _ = startup_status.set_checked(enabled);
+                        }
+                    }
                     if let TrayIconEvent::Click {
                         position,
                         rect,
@@ -688,7 +658,7 @@ pub fn run() {
 
 #[cfg(test)]
 mod tests {
-    use super::{clamp_into, read_autostart_choice, write_autostart_choice};
+    use super::{autostart_change, clamp_into};
 
     #[test]
     fn a_spot_on_screen_stays_put() {
@@ -723,16 +693,12 @@ mod tests {
     }
 
     #[test]
-    fn the_start_at_login_choice_is_kept_between_runs() {
-        let dir = std::env::temp_dir().join(format!("augur-autostart-{}", std::process::id()));
-        let file = dir.join("autostart");
-        assert_eq!(read_autostart_choice(&file), None);
-        write_autostart_choice(&file, true).unwrap();
-        assert_eq!(read_autostart_choice(&file), Some(true));
-        write_autostart_choice(&file, false).unwrap();
-        assert_eq!(read_autostart_choice(&file), Some(false));
-        std::fs::write(&file, "garbage").unwrap();
-        assert_eq!(read_autostart_choice(&file), None);
-        let _ = std::fs::remove_dir_all(&dir);
+    fn startup_changes_require_an_explicit_new_setting() {
+        assert_eq!(autostart_change(false, None), None);
+        assert_eq!(autostart_change(true, None), None);
+        assert_eq!(autostart_change(false, Some(false)), None);
+        assert_eq!(autostart_change(true, Some(true)), None);
+        assert_eq!(autostart_change(false, Some(true)), Some(true));
+        assert_eq!(autostart_change(true, Some(false)), Some(false));
     }
 }

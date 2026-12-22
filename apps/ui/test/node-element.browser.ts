@@ -331,6 +331,8 @@ export async function exerciseUsage(theme: 'dark' | 'light', kind: 'desktop' | '
   let finishStop!: () => void;
   const stopped = new Promise<void>(resolve => { finishStop = resolve; });
   const serviceCommands: string[] = [];
+  let startup = true;
+  const changes: boolean[] = [];
   let startCode = 0;
   const popup: number[][] = [];
   const shell = {
@@ -338,6 +340,8 @@ export async function exerciseUsage(theme: 'dark' | 'light', kind: 'desktop' | '
     async setSecret(name: string) { if (name === 'minimax.apiKey') saved++; },
     async saveConfig() {},
     ...(kind === 'desktop' ? { async setPopupPinned() {}, async installUpdate() {}, async maxPopupHeight() { return 560; }, async setPopupSize(...size: number[]) { popup.push(size); },
+      async getAutostart() { return startup; },
+      async setAutostart(on: boolean) { changes.push(on); startup = on; },
       async dispatch(args: string[]) {
         if (args[0] === 'service' && (args[1] === 'stop' || args[1] === 'start')) {
           serviceCommands.push(args.join(' '));
@@ -401,6 +405,18 @@ export async function exerciseUsage(theme: 'dark' | 'light', kind: 'desktop' | '
     const [width, height] = popup.at(-1) ?? [0, 0];
     check(q('#app').dataset.usageFit !== '1' ? width > 400 && height <= 560 : height <= 560, 'The popup must add a column before it scrolls.');
     check(q('#shell-update').dataset.action === 'update-install', 'The header update control must install in one click.');
+    const login = document.createElement('input');
+    login.type = 'checkbox';
+    login.dataset.toggle = 'autostart';
+    root.append(login);
+    window.dispatchEvent(new Event('focus')); await wait(0);
+    check(login.checked, 'The startup control must reflect the system setting.');
+    startup = false;
+    window.dispatchEvent(new Event('focus')); await wait(0);
+    check(!login.checked && changes.length === 0, 'An external change must not trigger a startup write.');
+    login.click(); await wait(0);
+    check(login.checked && changes.join() === 'true', 'Only an explicit click may enable startup.');
+    login.remove();
     const restart = q<HTMLButtonElement>('#shell-restart');
     check(restart.previousElementSibling === q('#shell-update') && restart.dataset.action === 'service-restart', 'Usage must place the service restart action beside Update.');
     check(restart.textContent === 'Restart' && restart.getAttribute('aria-label') === 'Restart service', 'Restart must have a visible and accessible label.');
