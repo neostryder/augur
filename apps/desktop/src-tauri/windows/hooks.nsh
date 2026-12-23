@@ -1,3 +1,5 @@
+Var AugurServiceWasInstalled
+
 !macro AugurTrace TEXT
   Push $R9
   ClearErrors
@@ -30,56 +32,33 @@
 
 !macro AugurStopService
   !insertmacro AugurTrace "AugurStopService start"
-  IfFileExists "$INSTDIR\service\augur.cmd" 0 augur_skip_stop
+  StrCpy $AugurServiceWasInstalled "0"
+  IfFileExists "$INSTDIR\service\augur.mjs" 0 augur_skip_stop
+    StrCpy $AugurServiceWasInstalled "1"
     DetailPrint "Stopping the Augur service. Running jobs and open chats keep running."
-    ; End only the service, found by its script name. The installed command may be older than this installer, and an older one also ended the MCP server of every open chat.
-    nsExec::ExecToStack `powershell.exe -NoProfile -NonInteractive -Command "Get-CimInstance Win32_Process | Where-Object { $$_.Name -eq 'augur-node.exe' -and $$_.CommandLine -match 'augurd\.mjs' } | ForEach-Object { Stop-Process -Id $$_.ProcessId -Force -ErrorAction Stop }"`
-    Pop $0
-    Pop $1
-    StrCmp $0 "0" augur_kept 0
-    nsExec::ExecToStack '"$INSTDIR\service\augur.cmd" service stop --keep-jobs'
-    Pop $0
-    Pop $1
-    StrCmp $0 "0" augur_kept 0
-    ; The installed command may be older than this installer and not know --keep-jobs. It stops the service the old way: wait for the jobs, then end every augur-node.exe.
-    DetailPrint "Waiting for running jobs to finish before updating Augur."
-    nsExec::ExecToStack '"$INSTDIR\service\augur.cmd" service stop --wait --timeout 7200'
+    nsExec::ExecToStack '"$INSTDIR\service\augur-node.exe" "$INSTDIR\service\augur.mjs" service stop --keep-jobs'
     Pop $0
     Pop $1
     StrCmp $0 "0" 0 augur_stop_failed
-    nsExec::ExecToStack 'taskkill /F /IM augur-node.exe'
-    Pop $0
-    Pop $1
-  augur_kept:
     Delete "$INSTDIR\service\augur-node.exe.old*"
     Delete "$INSTDIR\service\jobhost.exe.old*"
-    StrCpy $R2 0
-  augur_try_aside:
     StrCpy $R1 ""
     !insertmacro AugurAside "jobhost.exe" "host"
     !insertmacro AugurAside "augur-node.exe" "node"
     Goto augur_skip_stop
   augur_aside_failed:
-    ; Restore the host so the fallback service has both executable names available.
-    StrCmp $R1 "" augur_fallback
+    StrCmp $R1 "" augur_restore_service
     ClearErrors
     Rename "$R1" "$INSTDIR\service\jobhost.exe"
     IfErrors augur_stop_failed
-  augur_fallback:
-    StrCmp $R2 "1" augur_stop_failed
-    StrCpy $R2 1
-    ; The service was stopped above, so start it to re-adopt jobs before waiting.
-    nsExec::ExecToStack '"$INSTDIR\service\augur.cmd" service start'
+  augur_restore_service:
+    nsExec::ExecToStack '"$INSTDIR\service\augur-node.exe" "$INSTDIR\service\augur.mjs" service start'
     Pop $0
     Pop $1
-    StrCmp $0 "0" 0 augur_stop_failed
-    DetailPrint "Waiting for running jobs to finish before updating Augur."
-    nsExec::ExecToStack '"$INSTDIR\service\augur.cmd" service stop --wait --timeout 7200'
-    Pop $0
-    Pop $1
-    StrCmp $0 "0" augur_try_aside
   augur_stop_failed:
-    MessageBox MB_ICONEXCLAMATION|MB_OK "Update stopped and nothing changed. Run the installer again later."
+    !insertmacro AugurTrace "AugurStopService failed"
+    SetErrorLevel 1
+    MessageBox MB_ICONEXCLAMATION|MB_OK "Augur could not prepare the service upgrade. Running workers were left alone." /SD IDOK
     Abort
   augur_skip_stop:
 !macroend
@@ -92,6 +71,15 @@
 
 !macro NSIS_HOOK_POSTINSTALL
   !insertmacro AugurTrace "NSIS_HOOK_POSTINSTALL"
+  StrCmp $AugurServiceWasInstalled "1" 0 augur_no_service_restart
+    nsExec::ExecToStack '"$INSTDIR\service\augur-node.exe" "$INSTDIR\service\augur.mjs" service start'
+    Pop $0
+    Pop $1
+    StrCmp $0 "0" augur_no_service_restart
+    !insertmacro AugurTrace "Augur replacement service failed to start"
+    SetErrorLevel 1
+    MessageBox MB_ICONEXCLAMATION|MB_OK "Augur was installed. Open Augur to retry starting the service." /SD IDOK
+  augur_no_service_restart:
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
