@@ -71,7 +71,8 @@ export const claudeExec: Adapter = {
     const subscription = route.model.startsWith('claude/');
     if (effort !== undefined && !EFFORTS.includes(effort)) throw new Error(`effort must be one of ${EFFORTS.join(', ')}`);
     const args = ['-p', '--output-format', 'json', '--model', optStr(o, 'model') as string, '--max-turns', String(optNum(o, 'maxTurns') ?? 400)];
-    if (!subscription && resolveAmbient(o?.ambient, ctx.ambient ?? 'trim') === 'trim') args.push('--bare');
+    if (subscription) args.push('--setting-sources', '');
+    else if (resolveAmbient(o?.ambient, ctx.ambient ?? 'trim') === 'trim') args.push('--bare');
     if (request.tools === 'none') args.push('--tools', '', '--permission-mode', 'dontAsk');
     else if (request.tools === 'read') args.push('--tools', `Read,Grep,Glob${o?.allowWeb ? ',WebSearch,WebFetch' : ''}`, '--permission-mode', 'dontAsk', '--disallowedTools', 'Edit,Write,NotebookEdit,Bash,PowerShell');
     else args.push('--permission-mode', 'bypassPermissions');

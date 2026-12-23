@@ -18,7 +18,7 @@ let key: string | null = null;
 if (subscription) {
   let signedIn = false;
   try {
-    const status = JSON.parse(execFileSync(exe, [...prefix as string[], 'auth', 'status', '--json'], {
+    const status = JSON.parse(execFileSync(exe, [...prefix as string[], '--setting-sources', '', 'auth', 'status', '--json'], {
       env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 15_000, windowsHide: true,
     }));
     signedIn = status?.loggedIn === true && status.authMethod === 'claude.ai' && status.apiProvider === 'firstParty';
