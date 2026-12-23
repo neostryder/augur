@@ -6,6 +6,8 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ### Added
 
+- [Visible] [Platform] Added an opt-in standalone MCP server for handing off chat and research requests to Microsoft 365 Copilot through the signed-in browser. It runs only for the approved local work workspace, reserves a single Send per request, and stores neutral receipt metadata without prompts or results.
+
 - [Visible] [Platform] Adds an optional `request_id` to `augur_run` for safe retries and immediate receipts, plus `augur_result` to fetch progress or saved results by job ID or request UUID from any chat on the same local service.
 
 ### Fixed

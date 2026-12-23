@@ -93,6 +93,21 @@ A `conversation` name keeps one model session going across runs, so a follow-up 
 
 Before sending a job, a caller can see whether a route can take it. Augur reads each route's capabilities from its adapter and options and reports them in `augur_routes`, in `augur_models` beside each model's routes, in the `augur routes` command, and in the service's `routes` call. The text from `augur_routes` and `augur routes` boils them down to a phrase like `sees images` or `embeds text`. A route that takes no images or audio and does not embed reads `text prompts only`. The detail is in the `capabilities` object in `structuredContent`. Its `attachments` field lists the kinds of file the route accepts, out of `text`, `image` and `audio`. `vision` is true when the route reads images, `embed` when it turns text into vectors, and `transcribe` when it transcribes audio. Size caps show up only where they apply: `maxImageMb` on a route that takes images, `maxAudioMb` on one that takes audio, and `maxInput` when the route sets it. Embeddings routes add an `embedding` object that names the model they send. If the route sets the `dimensions` option, that object also gives the vector length, so a caller can notice when vectors it saved earlier no longer match.
 
+## Copilot browser handoff
+
+The Copilot handoff server is an opt-in standalone MCP server that coordinates browser handoffs from Codex to Microsoft 365 Copilot. Set AUGUR_COPILOT_WORKSPACE to the approved local work workspace and AUGUR_COPILOT_STATE to a dedicated location for receipt state. Register the server only in that workspace's local configuration, with its own state and cwd, rather than globally. The server stores neutral receipt metadata only. Prompts and results never pass through it, and full results stay in Copilot. Each claim reserves one browser Send, and a claimed request is never sent again automatically. The server does not grant access to Copilot or bypass any controls. Existing account permissions and organization policy still apply, so confirm that this use is allowed before enabling it.
+
+```toml
+[mcp_servers.augur_copilot_handoff]
+command = "/path/to/node"
+args = ["/path/to/augur-copilot-handoff.mjs"]
+cwd = "/path/to/work-workspace"
+
+[mcp_servers.augur_copilot_handoff.env]
+AUGUR_COPILOT_WORKSPACE = "/path/to/work-workspace"
+AUGUR_COPILOT_STATE = "/path/to/work-handoff-state"
+```
+
 ## Recovering a job
 
 To make an `augur_run` call recoverable after a lost reply, generate a UUID and save it before sending, then pass it as `request_id` with `wait_s=0` to get an immediate receipt. Next, call `augur_result` with `id` set to that UUID, or to the raw or qualified local job ID, to see progress or fetch the saved answer and patch metadata. Immediate receipt is already the default when `request_id` is supplied, and an explicit `wait_s` overrides it. Sending the same request ID with the same normalized inputs returns the original job, while changed inputs are refused. This mode keeps the named route and disables failover. If a reply is lost, acceptance is uncertain, so check `augur_result` by request ID before retrying. If the request ID has no match, no receipt is recorded, and you should wait or retry only with the original ID and inputs. A new chat on the same local service can fetch the result, but results can expire under normal job retention. Legacy `augur_run` behavior and `augur_job` metadata are unchanged.
