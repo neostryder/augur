@@ -23,7 +23,7 @@ function optionProblem(route: RouteConfig): string | null {
   if (turns !== undefined && !(typeof turns === 'number' && Number.isInteger(turns) && turns >= 1 && turns <= 500)) return 'maxTurns must be a whole number from 1 to 500';
   if (o && 'maxBudgetUsd' in o) return 'maxBudgetUsd is not supported: a Claude job is never stopped at a dollar amount, so remove the option';
   if (o?.effort !== undefined && !EFFORTS.includes(String(o.effort))) return `effort must be one of ${EFFORTS.join(', ')}`;
-  if (o?.keySource !== undefined && o.keySource !== 'store' && o.keySource !== 'env') return 'keySource must be store or env';
+  if (o?.keySource !== undefined && o.keySource !== 'store' && o.keySource !== 'env' && o.keySource !== 'runtime-peer') return 'keySource must be store, env, or runtime-peer';
   if (o?.apiKeyEnv !== undefined && !optStr(o, 'apiKeyEnv')?.trim()) return 'apiKeyEnv must be an environment variable name';
   if (o?.keySource === 'env' && !optStr(o, 'apiKeyEnv')?.trim()) return 'route option apiKeyEnv is required when keySource is env';
   if (o?.ambient !== undefined && o.ambient !== 'keep' && o.ambient !== 'trim') return 'ambient must be keep or trim';
@@ -95,9 +95,12 @@ export const claudeExec: Adapter = {
       args.push(ctx.resume.fresh ? '--session-id' : '--resume', ctx.resume.id);
     } else args.push('--no-session-persistence');
     if ([exe.command, ...exe.prefix, ...args].map(a => JSON.stringify(a)).join(' ').length > MAX_COMMAND_LINE) throw new Error('claude arguments exceed MAX_COMMAND_LINE; reduce the MCP configuration');
+    const keySource = optStr(o, 'keySource');
+    if (keySource === 'runtime-peer' && !ctx.runtimeKeyName) throw new Error("The paired credential source is missing or invalid. Check that both routes name each other in runtimePeer, share a policy model, and use the same provider, and that the direct official text route has keySource set to store.");
     const keyArgs = subscription ? ['--subscription']
-      : optStr(o, 'keySource') === 'env' ? ['--key-env', optStr(o, 'apiKeyEnv') as string]
-      : ['--key-name', routeSecretName(request.route), '--key-file', keyFilePath(), ...(keyFileOnly() ? ['--key-file-only'] : []), '--fallback-key-name', 'claude-api.apiKey'];
+      : keySource === 'env' ? ['--key-env', optStr(o, 'apiKeyEnv') as string]
+      : ['--key-name', ctx.runtimeKeyName ?? routeSecretName(request.route), '--key-file', keyFilePath(), ...(keyFileOnly() ? ['--key-file-only'] : []),
+        ...(ctx.runtimeKeyName ? [] : ['--fallback-key-name', 'claude-api.apiKey'])];
     const prompt = ctx.prompt.split('\n').filter(line => line.trim() !== CACHE_BREAK).join('\n');
     return { command: process.execPath, args: [SCRIPT, '--exe', exe.command, ...(exe.prefix.length ? ['--exe-prefix-json', JSON.stringify(exe.prefix)] : []), ...keyArgs, '--', ...args], cwd: request.cwd, env: {}, stdin: tierNote(request.tools, prompt), files: [] };
   },

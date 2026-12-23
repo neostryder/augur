@@ -13,7 +13,7 @@ import type { BriefResult, DecisionBackend, GradeVerdictLabel } from '@augur/dec
 import { BUDGET_WINDOW_MS, NAMED_PROMPT_WINDOW, PICK_WINDOW_MIN, TOOL_TIERS, account, agreement, attachmentKind, balanceReport, budgetStatus, calibrateRoutes, copilotSpend, checkLineage, routeSecretName, checkNamed, checkPick, evaluate, failureLine, isTerminal, learnedShares, learnedTilt, lookup, matchNamedModels, pressure, propose, rank, resolveBalance, resolveLabel, surplusWindowStatus, trainingKey, usageFactors, schemaPrompt, validateRunOptions, validateSchemaAnswer } from '@augur/dispatch-protocol';
 import type { Adapter, BalanceReport, BudgetStatus, Conversation, Depth, GradeAnswer, GradeParams, GradeReport, JobRecord, JobRequest, LaunchPlan, PickAnswer, PickParams, RateCard, Rejection, ResolvedAttachment, RouteCapabilities, RouteConfig, UsageSnapshot } from '@augur/dispatch-protocol';
 import { JOB_RUNTIMES } from '@augur/dispatch-protocol';
-import { routeRuntimes } from './route-runtimes.js';
+import { routeRuntimes, runtimeCredential, type RuntimeCredential } from './route-runtimes.js';
 import { openaiApi } from './adapters/api.js';
 import { MAX_COMMAND_LINE, optNum, optStr } from './adapters/util.js';
 import { atomicWrite } from './home-files.js';
@@ -274,11 +274,23 @@ export class Supervisor {
 
   /** Why a route cannot start a job right now, in the words a job would be refused with, or null when it can. */
   /** Why a route cannot run, or null. `name` is the route's name in routes.json; a route whose key is kept in the key store needs it to look the key up. */
-  routeProblem(route: RouteConfig, name?: string): string | null {
+  routeProblem(route: RouteConfig, name?: string, credentials = this.runtimeCredential(route, name)): string | null {
     if (route.model.startsWith('claude/') && route.adapter !== 'claude-exec') return 'Claude subscription routes require the claude-exec adapter. Set this route\'s adapter to claude-exec, or use a claude-api/* label with an Anthropic API key.';
     const adapter = this.adapterFor(route);
     if (!adapter) return `Adapter ${route.adapter} is not enabled.`;
-    return adapter.validate(route) ?? this.keyProblem(route, name);
+    if (credentials === null) return "The paired credential source is missing or invalid. Check that both routes name each other in runtimePeer, share a policy model, and use the same provider, and that the direct official text route has keySource set to store.";
+    const problem = adapter.validate(credentials ? this.withRuntimeModel(route, credentials) : route);
+    if (problem) return problem;
+    if (credentials) return hasStoredKey(credentials.keyName) ? null : "The paired API route has no stored key. Add the key to the official API route named in runtimePeer, then try again.";
+    return this.keyProblem(route, name);
+  }
+
+  private runtimeCredential(route: RouteConfig, name: string | undefined) {
+    return route.options?.keySource === 'runtime-peer' ? runtimeCredential(name, route, this.d.routes()) : undefined;
+  }
+
+  private withRuntimeModel(route: RouteConfig, credentials: RuntimeCredential): RouteConfig {
+    return { ...route, options: { ...route.options, model: credentials.model } };
   }
 
   /** What the route takes, from its adapter and options. A route whose adapter is not enabled takes nothing. */
@@ -615,7 +627,8 @@ export class Supervisor {
     }
     const adapter = this.adapterFor(route);
     if (!adapter) return reject('adapter_unavailable', `Adapter ${route.adapter} is not enabled.`);
-    const invalid = this.routeProblem(route, req.route);
+    const credentials = this.runtimeCredential(route, req.route);
+    const invalid = this.routeProblem(route, req.route, credentials);
     if (invalid) return reject('adapter_unavailable', `Route ${req.route}: ${invalid}`);
     const conv = this.conversationPlan(req, adapter);
     if ('rejected' in conv) return conv;
@@ -703,11 +716,12 @@ export class Supervisor {
     });
     const sent = schemaPrompt(charter?.text ? charter.text + prompt : prompt, req.schema, adapter.id);
     const inputFiles = req.persistPrompt ? attached.items.map((a, i) => `input-${i}-${basename(a.path)}`) : [];
-    const attachments = attached.items.map((a, i) => inputFiles[i] ? { ...a, path: join(dir, inputFiles[i]!) } : a);
+    const attachments = attached.items.map((a, i) => inputFiles[i] ? { ...a, path: join(dir, inputFiles[i]!), sourcePath: a.path } : a);
     let plan: LaunchPlan;
     const launchRequest = coding && workspace ? { ...req, cwd: workspace } : req;
-    const launchRoute = readSandbox ? { ...route, options: { ...route.options, sandbox: 'read-only' } } : route;
-    try { plan = adapter.plan(launchRequest, launchRoute, { jobDir: dir, prompt: sent, workspace, ambient: this.d.config.runner.ambient, ...(conv.resume ? { resume: conv.resume } : {}), ...(attachments.length ? { attachments } : {}), ...(!coding && kit && adapter.toolkit ? { toolkit: kit } : {}) }); } catch (e) { return reject('bad_request', `Route ${req.route}: ${(e as Error).message}`); }
+    const runtimeRoute = credentials ? this.withRuntimeModel(route, credentials) : route;
+    const launchRoute = readSandbox ? { ...runtimeRoute, options: { ...runtimeRoute.options, sandbox: 'read-only' } } : runtimeRoute;
+    try { plan = adapter.plan(launchRequest, launchRoute, { jobDir: dir, prompt: sent, workspace, ambient: this.d.config.runner.ambient, ...(credentials ? { runtimeKeyName: credentials.keyName } : {}), ...(conv.resume ? { resume: conv.resume } : {}), ...(attachments.length ? { attachments } : {}), ...(!coding && kit && adapter.toolkit ? { toolkit: kit } : {}) }); } catch (e) { return reject('bad_request', `Route ${req.route}: ${(e as Error).message}`); }
     if (req.schema && !plan.files?.some(f => f.name === 'output-schema.json')) plan.files = [...(plan.files ?? []), { name: 'output-schema.json', content: JSON.stringify(req.schema) }];
     if (process.platform === 'win32') {
       const len = plan.command.length + 1 + plan.args.reduce((n, a) => n + a.length + 3, 0);

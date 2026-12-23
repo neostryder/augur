@@ -76,6 +76,7 @@ export interface McpServer { command: string; args: string[]; env?: Record<strin
 export interface Toolkit { pack?: string; mcp: Record<string, McpServer> }
 
 export interface PlanContext {
+  runtimeKeyName?: string;
   jobDir: string;
   /** The prompt for this job. A charter, when one was built, is already prefixed. Adapters add framing their harness needs, such as `tierNote`. */
   prompt: string;
