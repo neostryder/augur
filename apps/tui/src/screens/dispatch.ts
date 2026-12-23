@@ -13,7 +13,7 @@ import {
   APPROVAL_LEVELS, APPROVAL_TEXT, CLASSIFIER_TEXT, DISPATCH_TEXT, MODE_TEXT, checkDraft, draftOf, emptyDraft,
   LedgerModel, LEDGER_STATE_LABELS, LEDGER_TEXT, ledgerFacts, ledgerTime, type LedgerTransport,
   JOBS_CARD_TEXT, jobsCards, ledgerJobsSnapshot,
-  parseRoutesText, writeRoute, type RouteDraft, type RoutesFile,
+  parseRoutesText, routeOptionSpecs, writeRoute, type RouteDraft, type RoutesFile,
   PROVIDER_CHOICES, PROVIDER_FORM_TEXT, applyProvider, emptyProviderForm, planOfForm, planRows, providerFields, routeEntryText, type ProviderFormState,
 } from '@augur/view-model';
 import { Form, type Row } from '../form.js';
@@ -445,7 +445,7 @@ export class DispatchPage implements Page {
     rows.push({ kind: 'text', id: 'rt-model', label: DISPATCH_TUI_TEXT.model, desc: DISPATCH_TUI_TEXT.modelHelp, value: d.model, placeholder: 'codex/luna', save: (v) => { d.model = v.trim(); } });
     rows.push({ kind: 'choice', id: 'rt-adapter', label: DISPATCH_TUI_TEXT.adapter, desc: info?.summary, value: d.adapter, options: ADAPTER_INFO.map((a) => [a.id, a.label] as const),
       set: (v) => { d.adapter = v; d.options = {}; page.formError = ''; } });
-    for (const spec of (info?.options ?? []).filter((s) => !(s.key === 'apiKeyEnv' && d.options.keySource === 'store'))) {
+    for (const spec of routeOptionSpecs(d)) {
       const value = d.options[spec.key] ?? '', label = `${spec.label}${spec.required ? ' (required)' : ''}`;
       if (spec.kind === 'choice') {
         rows.push({ kind: 'choice', id: `rt-opt-${spec.key}`, label, desc: spec.help, value, options: [['', DISPATCH_TUI_TEXT.default], ...(spec.choices ?? []).map((c) => [c, c] as const)],

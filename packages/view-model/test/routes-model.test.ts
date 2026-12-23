@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { checkDraft, draftOf, emptyDraft, parseRoutesText, writeRoute } from '../src/routes-model';
+import { checkDraft, draftOf, emptyDraft, parseRoutesText, routeOptionSpecs, writeRoute } from '../src/routes-model';
 
 const FILE = JSON.stringify({ note: 'kept', routes: { luna: { model: 'codex/luna', adapter: 'codex-exec', options: { effort: 'high' }, notes: 'fast', extra: 1 }, 'Bad Name': { model: 'x/y', adapter: 'exec' }, broken: { adapter: 'exec' } } });
 
@@ -29,6 +29,20 @@ describe('checking a route before it is saved', () => {
     expect(checkDraft(api, [], true)).toContain('Key variable');
     expect(checkDraft({ ...api, options: { ...api.options, keySource: 'store' } }, [], true)).toBeNull();
     expect(checkDraft({ ...api, options: { ...api.options, keySource: 'vault' } }, [], true)).toContain('one of env, store');
+  });
+
+  it('saves a Claude Code route with the paired model and key left to the API route', () => {
+    const parsed = parseRoutesText(JSON.stringify({ routes: { 'haiku-code': {
+      model: 'claude-api/haiku', adapter: 'claude-exec', runtimePeer: 'haiku', options: { keySource: 'runtime-peer' },
+    } } }));
+    if (!parsed.ok) throw new Error('fixture');
+    const route = draftOf(parsed.file.routes[0]!);
+    expect(checkDraft(route, ['haiku-code', 'haiku'], false)).toBeNull();
+    expect(routeOptionSpecs(route).map(spec => spec.key)).not.toContain('model');
+    expect(JSON.parse(writeRoute(parsed.file, route.name, route)).routes[route.name]).toMatchObject({
+      runtimePeer: 'haiku', options: { keySource: 'runtime-peer' },
+    });
+    expect(checkDraft({ ...route, options: { keySource: 'store' } }, [], false)).toContain('Model is required');
   });
 
   it('checks the budget and fallback fields, and writes them beside the route', () => {
