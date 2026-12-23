@@ -401,6 +401,16 @@ Runs codex exec. A read-only job is stated in the prompt, and Codex is not held 
 | `prefixArgsJson` | json | A JSON array of arguments placed before exec, for wrappers. |
 | `ambient` | keep, trim | Whether the harness loads its own extra instructions, tools and plugins on this route. trim turns them off, keep leaves them on, and Default follows the service's Harness context setting. |
 
+#### `codex-api-exec`: Codex CLI (OpenAI API)
+
+Runs Codex with the paired OpenAI API route's model and stored API key. Patch jobs edit an isolated copy.
+
+| Option | Value | What it does |
+| --- | --- | --- |
+| `keySource` (required) | text | Set to runtime-peer to use the stored key from the paired OpenAI API route. |
+| `command` | text | Full path to the harness, for when it is not on the search path. |
+| `effort` | text | Passed to the harness as its effort setting. Leave empty for its default. |
+
 #### `copilot-exec`: GitHub Copilot CLI
 
 Runs the Copilot CLI in prompt mode with all tools allowed, so a read-only job is stated in the prompt and not enforced.
@@ -423,7 +433,7 @@ Runs Claude models through the local Claude Code executable. Labels under claude
 | `effort` | low, medium, high, xhigh, max | The request effort overrides this route setting. Leave empty for the harness default. |
 | `command` | text | Full path to the harness, for when it is not on the search path. |
 | `maxTurns` | number | A whole number from 1 to 500. Defaults to 400, a guard against a runaway loop, and is always passed to the harness. |
-| `keySource` | store, env | claude/* labels use the claude.ai login in Claude Code and need no API key. claude-api/* labels read the Anthropic API key from the store or environment. |
+| `keySource` | store, env, runtime-peer | claude/* labels use the claude.ai login in Claude Code and need no API key. claude-api/* labels read the Anthropic API key from the store or environment, or from the paired API route with runtime-peer. |
 | `apiKeyEnv` | text | The environment variable name, required when keySource is env. The value must be an Anthropic API key starting with sk-ant-. |
 | `ambient` | keep, trim | Ambient trim applies to API-key runs only. Subscription runs use Claude Code's regular mode because bare mode skips subscription login. |
 | `allowWeb` | false, true | A boolean, false by default. true adds WebSearch and WebFetch to read jobs. A none job still has no built-in tools. |

@@ -12,7 +12,7 @@ export function validateRunOptions(request: { effort?: unknown; schema?: unknown
 }
 
 export function schemaPrompt(prompt: string, schema: Record<string, unknown> | undefined, adapter: string): string {
-  return schema && adapter !== 'codex-exec' && adapter !== 'grok-exec'
+  return schema && adapter !== 'codex-exec' && adapter !== 'codex-api-exec' && adapter !== 'grok-exec'
     ? prompt + '\n\nReply with only a JSON document that matches the schema below. Do not wrap it in a code fence.\n' + JSON.stringify(schema)
     : prompt;
 }

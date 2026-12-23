@@ -171,4 +171,4 @@ export function attachmentKind(path: string): AttachmentKind | null {
   return IMAGE_EXT.includes(ext) ? 'image' : AUDIO_EXT.includes(ext) ? 'audio' : TEXT_EXT.includes(ext) ? 'text' : null;
 }
 /** An attachment the supervisor has checked and resolved to an absolute path. */
-export interface ResolvedAttachment { path: string; kind: AttachmentKind; bytes: number }
+export interface ResolvedAttachment { path: string; kind: AttachmentKind; bytes: number; sourcePath?: string }
