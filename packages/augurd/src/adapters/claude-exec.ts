@@ -1,4 +1,6 @@
 import { execFileSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { extname } from 'node:path';
 import { routeSecretName, tierNote } from '@augur/dispatch-protocol';
 import type { Adapter, ExtractInput, Extraction, JobRequest, LaunchPlan, PlanContext, RouteConfig, Toolkit, UsageReport } from '@augur/dispatch-protocol';
 import { resolveAmbient } from '../charter.js';
@@ -10,6 +12,10 @@ const SCRIPT = scriptPath(import.meta.url, 'claude-call');
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 // api-call.ts uses the same marker for HTTP prompt caching; an exec prompt needs no cache boundary.
 const CACHE_BREAK = '<!-- augur:cache-break -->';
+const IMAGE_TYPES = new Map([
+  ['.png', 'image/png'], ['.jpg', 'image/jpeg'], ['.jpeg', 'image/jpeg'],
+  ['.gif', 'image/gif'], ['.webp', 'image/webp'],
+]);
 
 function command(route: RouteConfig): { command: string; prefix: string[] } | null {
   const c = optStr(route.options, 'command');
@@ -18,6 +24,7 @@ function command(route: RouteConfig): { command: string; prefix: string[] } | nu
 
 function optionProblem(route: RouteConfig): string | null {
   const o = route.options;
+  if (o?.transport !== undefined && o.transport !== 'exec' && o.transport !== 'stream-json') return 'transport must be exec or stream-json';
   if (!optStr(o, 'model')?.trim()) return 'route option model is required';
   const turns = o?.maxTurns;
   if (turns !== undefined && !(typeof turns === 'number' && Number.isInteger(turns) && turns >= 1 && turns <= 500)) return 'maxTurns must be a whole number from 1 to 500';
@@ -58,6 +65,9 @@ interface ClaudeEnvelope {
 export const claudeExec: Adapter = {
   id: 'claude-exec', charterEngine: 'claude', transport: 'exec', toolkit: 'inject',
   capabilities: { permissionRequests: false, sessions: true, reportsUsage: true, sandboxed: false, isolatesWorkspace: false, enforcesReadOnly: true },
+  attachmentKinds(route) {
+    return route.options?.vision === true ? ['image'] : [];
+  },
   envAllow: ['HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'SSL_CERT_FILE', 'CLAUDE_CODE_GIT_BASH_PATH'],
   validate(route: RouteConfig) {
     return optionProblem(route) ?? (command(route) ? null : 'claude was not found on PATH; set the command route option');
@@ -68,9 +78,17 @@ export const claudeExec: Adapter = {
     const exe = command(route);
     if (!exe) throw new Error('claude was not found on PATH; set the command route option');
     const o = route.options, effort = request.effort ?? optStr(o, 'effort');
+    const steerable = o?.transport === 'stream-json';
     const subscription = route.model.startsWith('claude/');
     if (effort !== undefined && !EFFORTS.includes(effort)) throw new Error(`effort must be one of ${EFFORTS.join(', ')}`);
-    const args = ['-p', '--output-format', 'json', '--model', optStr(o, 'model') as string, '--max-turns', String(optNum(o, 'maxTurns') ?? 400)];
+    const images = (ctx.attachments ?? []).map(({ path }) => {
+      const media_type = IMAGE_TYPES.get(extname(path).toLowerCase());
+      if (!media_type) throw new Error('Claude Code accepts PNG, JPEG, GIF, and WebP images.');
+      return { type: 'image', source: { type: 'base64', media_type, data: readFileSync(path).toString('base64') } };
+    });
+    const args = ['-p', '--output-format', steerable ? 'stream-json' : 'json', '--model', optStr(o, 'model') as string, '--max-turns', String(optNum(o, 'maxTurns') ?? 400)];
+    if (images.length || steerable) args.push('--input-format', 'stream-json');
+    if (steerable) args.push('--verbose', '--include-partial-messages');
     if (subscription) args.push('--setting-sources', '');
     else if (resolveAmbient(o?.ambient, ctx.ambient ?? 'trim') === 'trim') args.push('--bare');
     if (request.tools === 'none') args.push('--tools', '', '--permission-mode', 'dontAsk');
@@ -92,8 +110,15 @@ export const claudeExec: Adapter = {
     const keyArgs = subscription ? ['--subscription']
       : optStr(o, 'keySource') === 'env' ? ['--key-env', optStr(o, 'apiKeyEnv') as string]
       : ['--key-name', routeSecretName(request.route), '--key-file', keyFilePath(), ...(keyFileOnly() ? ['--key-file-only'] : []), '--fallback-key-name', 'claude-api.apiKey'];
-    const prompt = ctx.prompt.split('\n').filter(line => line.trim() !== CACHE_BREAK).join('\n');
-    return { command: process.execPath, args: [SCRIPT, '--exe', exe.command, ...(exe.prefix.length ? ['--exe-prefix-json', JSON.stringify(exe.prefix)] : []), ...keyArgs, '--', ...args], cwd: request.cwd, env: {}, stdin: tierNote(request.tools, prompt), files: [] };
+    const prompt = tierNote(request.tools, ctx.prompt.split('\n').filter(line => line.trim() !== CACHE_BREAK).join('\n'));
+    const stdin = images.length || steerable
+      ? JSON.stringify({ type: 'user', message: { role: 'user', content: [{ type: 'text', text: prompt }, ...images] }, parent_tool_use_id: null }) + '\n'
+      : prompt;
+    return {
+      command: process.execPath, args: [SCRIPT, '--exe', exe.command, ...(exe.prefix.length ? ['--exe-prefix-json', JSON.stringify(exe.prefix)] : []),
+        ...keyArgs, ...(steerable ? ['--steer-dir', ctx.jobDir] : []), '--', ...args],
+      cwd: request.cwd, env: {}, stdin, files: [], ...(steerable ? { doneMarker: 'result' } : {}),
+    };
   },
   extract(input: ExtractInput): Extraction {
     let env: ClaudeEnvelope | null = null;

@@ -291,7 +291,8 @@ export class Supervisor {
     return {
       attachments, vision: attachments.includes('image'), embed, transcribe: attachments.includes('audio'), ...(mode === 'moderation' ? { moderate: true } : {}),
       ...(adapter ? { outputs: [output] } : {}),
-      ...(adapter?.id === 'codex-exec' && route.options?.transport === 'app-server' ? { liveSteering: true } : {}),
+      ...((adapter?.id === 'codex-exec' && route.options?.transport === 'app-server') ||
+        (adapter?.id === 'claude-exec' && route.options?.transport === 'stream-json') ? { liveSteering: true } : {}),
       ...(attachments.includes('image') ? { maxImageMb: optMb(route, 'maxImageMb', 10) } : {}),
       ...(attachments.includes('audio') ? { maxAudioMb: optMb(route, 'maxAudioMb', 25) } : {}),
       ...(maxInput !== undefined ? { maxInput } : {}),
@@ -1873,14 +1874,14 @@ export class Supervisor {
 
   steerStatus({ id, requestId }: Methods['steer_status']['params']): Methods['steer_status']['result'] {
     const job = this.d.store.get(id);
-    if (!job || job.adapter !== 'codex-exec') return null;
+    if (!job || (job.adapter !== 'codex-exec' && job.adapter !== 'claude-exec')) return null;
     const dir = this.jobDir(id);
     return { activeTurnId: job.state === 'running' ? activeCodexTurn(dir) : null, receipt: requestId ? readSteer(dir, requestId) : null };
   }
 
   steer({ id, requestId, turnId, text, dataTier }: Methods['steer']['params']): Methods['steer']['result'] {
     const job = this.d.store.get(id);
-    if (!job || job.adapter !== 'codex-exec') return { rejected: { code: 'unknown_job', reason: 'No local Codex job matches this ID.' } };
+    if (!job || (job.adapter !== 'codex-exec' && job.adapter !== 'claude-exec')) return { rejected: { code: 'unknown_job', reason: 'No local steerable job matches this ID.' } };
     if (typeof requestId !== 'string' || !DURABLE_REQUEST_ID.test(requestId) || typeof turnId !== 'string' || !turnId ||
         typeof text !== 'string' || !text.trim() || text.length > 16000 || !DATA_TIERS.includes(dataTier)) {
       return { rejected: { code: 'bad_request', reason: 'Give a request UUID, active turn ID, data tier, and up to 16000 characters of steering text.' } };
@@ -1895,7 +1896,7 @@ export class Supervisor {
     const off = this.d.jobsOff?.();
     if (off) return { rejected: { code: 'jobs_off', reason: off } };
     if (job.state !== 'running' || activeCodexTurn(dir) !== turnId) {
-      return { rejected: { code: 'bad_request', reason: 'The requested Codex turn is no longer active.' } };
+      return { rejected: { code: 'bad_request', reason: 'The requested turn is no longer active.' } };
     }
     return queueSteer(dir, requestId, turnId, text);
   }

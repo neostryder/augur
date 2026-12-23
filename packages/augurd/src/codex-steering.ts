@@ -39,7 +39,7 @@ function mailbox(dir: string): string[] {
   return readdirSync(dir).filter(name => name.startsWith('steer-') && name.endsWith('.json') && durableId.test(name.slice(6, -5)));
 }
 
-export async function deliverSteer(dir: string, turnId: string, send: (input: string) => Promise<'applied' | 'refused'>): Promise<void> {
+export async function deliverSteer(dir: string, turnId: string, send: (input: string, requestId: string) => Promise<'applied' | 'refused' | 'unconfirmed'>): Promise<void> {
   for (const name of mailbox(dir)) {
     const path = join(dir, name), mail = read<Mail>(path);
     if (mail?.state !== 'queued') continue;
@@ -49,7 +49,7 @@ export async function deliverSteer(dir: string, turnId: string, send: (input: st
       continue;
     }
     atomicWrite(path, JSON.stringify({ ...receipt, state: 'sending' }));
-    try { receipt.state = await send(mail.text); } catch { receipt.state = 'unconfirmed'; }
+    try { receipt.state = await send(mail.text, mail.requestId); } catch { receipt.state = 'unconfirmed'; }
     atomicWrite(path, JSON.stringify(receipt));
   }
 }

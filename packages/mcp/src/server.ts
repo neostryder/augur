@@ -162,7 +162,7 @@ export function buildServer(tools: Tools, version: string, opts?: { sessionOf?: 
   }, async a => out(await tools.steerStatus(a)));
 
   server.registerTool('augur_steer', {
-    description: "Request additional text for the same active turn of a running codex-exec job that uses the app-server transport. Read activeTurnId with augur_steer_status first and pass it as turn_id. Give each request its own new UUID and set the minimum adequate data tier for the added text. A queued result is not applied until acknowledged, so check the receipt with augur_steer_status.",
+    description: "Send additional text to an active Codex App Server or Claude Code streaming turn. Read activeTurnId with augur_steer_status and pass it as turn_id. Give each request a new UUID and declare its data tier. Check the receipt with augur_steer_status to confirm the provider used the instruction.",
     inputSchema: { id: z.string().min(1), request_id: z.string().regex(DURABLE_REQUEST_ID), turn_id: z.string().min(1), text: z.string().min(1).max(16000), data_tier: z.enum(DATA_TIERS) },
   }, async a => out(await tools.steer(a)));
 

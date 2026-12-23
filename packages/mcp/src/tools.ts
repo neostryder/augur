@@ -339,7 +339,7 @@ export function createTools(deps: McpDeps) {
 
   async function steerStatus(a: { id: string; request_id?: string }): Promise<ToolResult> {
     return guarded(() => d.call('steer_status', { id: a.id, requestId: a.request_id }, d.opts), r =>
-      r ? { text: r.receipt?.state ?? r.activeTurnId ?? 'No active Codex turn.', data: r } : fail('No local Codex job matches this ID.'));
+      r ? { text: r.receipt?.state ?? r.activeTurnId ?? 'No active steerable turn.', data: r } : fail('No local steerable job matches this ID.'));
   }
 
   async function steer(a: { id: string; request_id: string; turn_id: string; text: string; data_tier: DataTier }): Promise<ToolResult> {

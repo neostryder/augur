@@ -6,6 +6,7 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ### Added
 
+- [Visible] [Platform] Claude Code routes can accept images and use streaming input for native steering. GitHub Copilot CLI routes can accept images when their selected model supports them.
 - [Visible] [Platform] Codex CLI routes now accept image attachments for first and resumed jobs. The opt-in App Server transport adds steering to the same active turn through MCP. Augur reports the output modality of its media routes.
 - [Visible] [Platform] Adds an optional `request_id` to `augur_run` for safe retries and immediate receipts, plus `augur_result` to fetch progress or saved results by job ID or request UUID from any chat on the same local service.
 
