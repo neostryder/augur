@@ -6,6 +6,7 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ### Added
 
+- [Visible] [Platform] Augur jobs can choose a harness or the bare model through the dispatch API, MCP, or CLI when the owner pairs two implementations of the same model.
 - [Visible] [Platform] Adds an optional `request_id` to `augur_run` for safe retries and immediate receipts, plus `augur_result` to fetch progress or saved results by job ID or request UUID from any chat on the same local service.
 
 ### Fixed

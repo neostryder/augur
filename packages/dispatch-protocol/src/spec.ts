@@ -4,6 +4,8 @@ import type { LedgerMetadata, Stamp } from './job-ledger.js';
 
 export type ToolTier = 'none' | 'read' | 'write' | 'full';
 export const TOOL_TIERS: readonly ToolTier[] = ['none', 'read', 'write', 'full'];
+export const JOB_RUNTIMES = ['harnessed', 'bare'] as const;
+export type JobRuntime = (typeof JOB_RUNTIMES)[number];
 
 export interface Caller {
   stamp?: Stamp;
@@ -22,6 +24,7 @@ export interface Lineage { jobId: string; rootJobId: string; depth: number }
 export interface JobRequest {
   stamp?: Stamp;
   route: string;
+  runtime?: JobRuntime;
   activity: ActivityId;
   /** The most sensitive class of data the prompt or its files carry. Checked against the route's rule. */
   dataTier: DataTier;

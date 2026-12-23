@@ -3,7 +3,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { ToolCallback } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { ACTIVITIES, DATA_TIERS, OUTPUT_MODES } from '@augur/core';
 import { z } from 'zod';
-import { DURABLE_REQUEST_ID, JOB_STATES, LEDGER_KINDS, LEDGER_STATES, ORIGIN_KINDS } from '@augur/dispatch-protocol';
+import { DURABLE_REQUEST_ID, JOB_RUNTIMES, JOB_STATES, LEDGER_KINDS, LEDGER_STATES, ORIGIN_KINDS } from '@augur/dispatch-protocol';
 import { callSession } from './call-session.js';
 import type { ToolResult, Tools } from './tools.js';
 import { REPLAY_TEXT, RESULT_TEXT } from './tools.js';
@@ -22,6 +22,7 @@ const runSchema = z.object({
   request_id: z.string().regex(DURABLE_REQUEST_ID).optional().describe(RESULT_TEXT.key),
   persistPrompt: z.boolean().optional().describe(REPLAY_TEXT.persistPrompt),
   route: z.string().describe('A route name from augur_pick or augur_models.'),
+  runtime: z.enum(JOB_RUNTIMES).optional().describe('Choose the harnessed or bare runtime. A paired route defaults to its harness. The call returns an error if the selected runtime is unavailable.'),
   prompt: z.string().describe('The full prompt for the model.'),
   name: z.string().optional().describe('Job name, limited to 10 words and 80 ASCII characters. Defaults to AUGUR_NAME.'),
   activity: z.enum(ACTIVITIES).describe('What the work is.'),
