@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import type { ChildProcessWithoutNullStreams } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { closeSteering, deliverSteer, setActiveCodexTurn } from '../codex-steering.js';
+import { closeSteering, deliverSteer, setActiveCodexTurn } from '../codex-steering.ts';
 
 type Frame = { type?: string; user_message_uuid?: string; user_message_uuids?: string[] };
 type Pending = { id: string; settle: (state: 'applied' | 'unconfirmed') => void };
