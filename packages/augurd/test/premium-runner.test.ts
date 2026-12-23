@@ -6,6 +6,7 @@ import { JOBHOST, ROUTES, makeEnv, request, terminal } from './harness.js';
 import { readGate } from '../src/balance-files.js';
 import { REJECTION_CATEGORIES } from '../src/supervisor.js';
 import { REJECTION_CODES } from '@augur/dispatch-protocol';
+import { genericExec } from '../src/adapters/index.js';
 import type { PremiumBacklog } from '../src/premium-backlog.js';
 import type { Env } from './harness.js';
 
@@ -152,13 +153,18 @@ describe('premium backlog release selection', () => {
   });
 
   it('uses resolved classic balance defaults when policy has no balance section', () => {
-    const e = setup(), policyPath = join(e.home, 'policy.json');
+    const e = makeEnv({ adapters: ['codex-exec', 'exec', 'claude-exec'] }, undefined, {
+      extra: [{ ...genericExec, id: 'claude-exec' }],
+    });
+    envs.push(e);
+    const policyPath = join(e.home, 'policy.json');
     const policy = JSON.parse(readFileSync(policyPath, 'utf8'));
     policy.providers.claude = { ...policy.providers.test, models: { 'claude/opus': { ...policy.providers.test.models['test/fake'], id: 'opus' } } };
     delete policy.balance;
     writeFileSync(policyPath, JSON.stringify(policy));
     const routes = JSON.parse(readFileSync(e.routesPath, 'utf8')).routes;
-    e.writeRoutes({ ...routes, fake: { ...routes.fake, model: 'claude/opus' } });
+    expect(e.sup.routeProblem({ ...routes.fake, model: 'claude/opus' })).toContain('require the claude-exec adapter');
+    e.writeRoutes({ ...routes, fake: { ...routes.raw, model: 'claude/opus', adapter: 'claude-exec' } });
     const now = Date.now();
     writeFileSync(join(e.home, 'usage.json'), JSON.stringify({ providers: { claude: { fetchedAt: new Date(now).toISOString(), meters: [{ id: 'weekly', windowKind: 'weekly', usedPct: 90, windowSeconds: 604800, resetsAt: new Date(now + 6 * 3600000).toISOString() }] } } }));
     e.sup.tick();
