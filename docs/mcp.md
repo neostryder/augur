@@ -95,6 +95,8 @@ Before sending a job, a caller can see whether a route can take it. Augur reads 
 
 ## Copilot browser handoff
 
+Use `copilot_handoff_routes` to discover `m365-gpt`, `m365-opus`, and `m365-auto`. GPT and Opus use the newest model visible to the signed-in account. Before claiming Send, confirm the work account, selected model and mode, Work IQ on, and Temporary Chat off. The MCP server checks the caller's confirmations. The browser operator checks the controls and submits the turn.
+
 The Copilot handoff server is an opt-in standalone MCP server that coordinates browser handoffs from Codex to Microsoft 365 Copilot. Set AUGUR_COPILOT_WORKSPACE to the approved local work workspace and AUGUR_COPILOT_STATE to a dedicated location for receipt state. Register the server only in that workspace's local configuration, with its own state and cwd, rather than globally. The server stores neutral receipt metadata only. Prompts and results never pass through it, and full results stay in Copilot. Each claim reserves one browser Send, and a claimed request is never sent again automatically. The server does not grant access to Copilot or bypass any controls. Existing account permissions and organization policy still apply, so confirm that this use is allowed before enabling it.
 
 ```toml

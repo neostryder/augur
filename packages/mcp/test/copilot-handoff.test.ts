@@ -30,17 +30,23 @@ it('reserves only one browser send and recovers both handoff receipts after rest
     close.push(stop);
     return {
       stop,
-      call: (method: string, args: Record<string, string>) => client.callTool({ name: 'copilot_handoff_' + method, arguments: { request_id, ...args } }),
+      call: (method: string, args: Record<string, unknown>) => client.callTool({ name: 'copilot_handoff_' + method, arguments: { request_id, ...args } }),
     };
   }
   try {
     const first = await connect(), second = await connect();
-    const args = { mode: 'research' };
+    const args = { mode: 'research', route: 'm365-opus' };
+    const browser = { work_account_verified: true, work_iq_enabled: true, temporary_chat: false, model_verified: true, mode_verified: true };
     expect((await first.call('prepare', { ...args, prompt: 'test content' })).isError).toBe(true);
     expect((await first.call('status', {})).isError).toBe(true);
     expect((await first.call('prepare', args)).structuredContent).toMatchObject({ state: 'prepared', mode: 'research' });
     expect((await second.call('prepare', { mode: 'chat' })).isError).toBe(true);
-    const claimed = await Promise.all([first.call('claim', { attempt_id }), second.call('claim', { attempt_id: secondAttempt })]);
+    expect((await first.call('claim', { attempt_id, route: args.route })).isError).toBe(true);
+    expect((await first.call('claim', { attempt_id, route: args.route, browser: { ...browser, work_iq_enabled: false } })).isError).toBe(true);
+    expect((await first.call('claim', { attempt_id, route: args.route, browser: { ...browser, temporary_chat: true } })).isError).toBe(true);
+    expect((await first.call('claim', { attempt_id, route: 'm365-auto', browser })).isError).toBe(true);
+    const claimArgs = { route: args.route, browser };
+    const claimed = await Promise.all([first.call('claim', { ...claimArgs, attempt_id }), second.call('claim', { ...claimArgs, attempt_id: secondAttempt })]);
     const permissions = claimed.map(({ structuredContent }) => (structuredContent as { maySubmit?: boolean } | undefined)?.maySubmit);
     const winning = permissions[0] ? attempt_id : secondAttempt;
     const losing = winning === attempt_id ? secondAttempt : attempt_id;
@@ -49,7 +55,7 @@ it('reserves only one browser send and recovers both handoff receipts after rest
     await second.stop();
     const fresh = await connect();
     expect((await fresh.call('status', {})).structuredContent).toMatchObject({ state: 'submission_unconfirmed', attemptId: winning });
-    expect((await fresh.call('claim', { attempt_id: winning })).structuredContent).toMatchObject({ maySubmit: false });
+    expect((await fresh.call('claim', { ...claimArgs, attempt_id: winning })).structuredContent).toMatchObject({ maySubmit: false });
     expect((await fresh.call('record', { attempt_id: losing, observed: 'submitted' })).isError).toBe(true);
     expect((await fresh.call('record', { attempt_id: winning, observed: 'completed' })).isError).toBe(true);
     expect((await fresh.call('record', { attempt_id: winning, observed: 'submitted' })).structuredContent).toMatchObject({ state: 'submitted' });
