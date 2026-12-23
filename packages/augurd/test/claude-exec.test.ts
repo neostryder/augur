@@ -62,6 +62,16 @@ describe('claude result extraction', () => {
 });
 
 describe('claude launch plans', () => {
+  it('uses the subscription for Claude provider routes even when the route has saved key settings', () => {
+    const subscription = { ...route({ ambient: 'trim', keySource: 'store' }), model: 'claude/opus' };
+    const plan = claudeExec.plan(req({ tools: 'read' }), subscription, ctx());
+    expect(plan.args).toContain('--subscription');
+    expect(plan.args).not.toContain('--key-name');
+    expect(plan.args).not.toContain('--fallback-key-name');
+    expect(plan.args).not.toContain('--bare');
+    expect(plan.args).toContain('--strict-mcp-config');
+    expect(value(plan.args, '--tools')).toBe('Read,Grep,Glob');
+  });
   it.each(['none', 'read', 'write', 'full'] as const)('restricts the %s tier and applies default caps', tools => {
     const plan = claudeExec.plan(req({ tools }), route(), ctx()), args = claudeArgs(plan.args);
     expect(plan).toMatchObject({ command: process.execPath, cwd: process.cwd(), env: {}, files: [] });
@@ -222,6 +232,38 @@ const fake = () => {
 };
 
 describe('claude key wrapper', () => {
+  it.each(['claude.ai', 'api_key', 'signed-out'])('uses only a first-party signed-in subscription (%s)', async authMethod => {
+    const file = join(temp(), 'subscription.cjs');
+    writeFileSync(file, `
+      if (process.argv[2] === 'auth') {
+        process.stdout.write(JSON.stringify({
+          loggedIn: process.env.AUTH_METHOD !== 'signed-out',
+          authMethod: process.env.AUTH_METHOD,
+          apiProvider: 'firstParty',
+          email: 'private@example.com',
+        }));
+      } else {
+        process.stdin.setEncoding('utf8');
+        let text = '';
+        process.stdin.on('data', chunk => text += chunk);
+        process.stdin.on('end', () => process.stdout.write(JSON.stringify({
+          text, key: Boolean(process.env.ANTHROPIC_API_KEY), cloud: Boolean(process.env.CLAUDE_CODE_USE_BEDROCK),
+        })));
+      }
+    `);
+    const r = await runCall(['--exe', process.execPath, '--exe-prefix-json', JSON.stringify([file]), '--subscription', '--', '-p'], {
+      AUTH_METHOD: authMethod, ANTHROPIC_API_KEY: SENTINEL, CLAUDE_CODE_USE_BEDROCK: '1',
+    });
+    if (authMethod === 'claude.ai') {
+      expect(r.code).toBe(0);
+      expect(JSON.parse(r.out)).toEqual({ text: 'whole prompt\nsecond line', key: false, cloud: false });
+    } else {
+      expect(r.code).toBe(65);
+      expect(r.out).toBe('');
+      expect(r.err).toContain('claude auth login');
+    }
+    expect(r.out + r.err).not.toContain('private@example.com');
+  });
   it('scrubs auth overrides and stderr while forwarding stdin, args, and exit status', async () => {
     const { file } = fake();
     const r = await runCall(['--exe', process.execPath, '--key-env', 'CLAUDE_TEST_KEY', '--', file, '-p', '--tools', '', '--key-env', 'unchanged'], {

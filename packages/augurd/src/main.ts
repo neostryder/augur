@@ -33,7 +33,7 @@ import { ChatService, type Caller } from './chat/service.js';
 import { UserStore } from './chat/users.js';
 import { writeDailyReport, writeLabels } from './balance-files.js';
 import { augurHome, dataDir, pipeName } from './paths.js';
-import { policySource, routeSource, usageSource, withCurrentLabels } from './sources.js';
+import { policySource, routeSource, usageSource, withClaudeSubscriptionRoutes, withCurrentLabels } from './sources.js';
 import { Store } from './store.js';
 import { Supervisor } from './supervisor.js';
 import { CancelRequests } from './cancel-requests.js';
@@ -131,7 +131,12 @@ export async function startService(opts: ServiceOptions = {}) {
     } catch { log('Cogitator share sync failed. Run augur share sync for details.'); }
   };
   await syncShare();
-  const routesNow = () => withCurrentLabels(routes.read(), policy.read());
+  const routesNow = () => {
+    const rules = policy.read();
+    const explicit = withCurrentLabels(routes.read(), rules);
+    if (!config.adapters.includes('claude-exec') || (explicit === null && existsSync(routesPath))) return explicit;
+    return withClaudeSubscriptionRoutes(explicit, rules);
+  };
   const policyNow = () => withSharePolicy(policy.read(), routes.read());
   const local = await loadLocalAdapters();
   if (local.error) log(`local adapters were not loaded: ${local.error}`);

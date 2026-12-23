@@ -273,6 +273,7 @@ export class Supervisor {
   /** Why a route cannot start a job right now, in the words a job would be refused with, or null when it can. */
   /** Why a route cannot run, or null. `name` is the route's name in routes.json; a route whose key is kept in the key store needs it to look the key up. */
   routeProblem(route: RouteConfig, name?: string): string | null {
+    if (route.model.startsWith('claude/') && route.adapter !== 'claude-exec') return 'Claude subscription routes require the claude-exec adapter. Set this route\'s adapter to claude-exec, or use a claude-api/* label with an Anthropic API key.';
     const adapter = this.adapterFor(route);
     if (!adapter) return `Adapter ${route.adapter} is not enabled.`;
     return adapter.validate(route) ?? this.keyProblem(route, name);
@@ -294,7 +295,7 @@ export class Supervisor {
   }
 
   private keyProblem(route: RouteConfig, name?: string): string | null {
-    if (route.share || route.options?.keySource !== 'store' || !name) return null;
+    if (route.share || route.model.startsWith('claude/') || route.options?.keySource !== 'store' || !name) return null;
     return hasStoredKey(routeSecretName(name)) ? null : 'No key is stored for this route. Add it on the Routes page.';
   }
 
@@ -644,7 +645,7 @@ export class Supervisor {
       catch (e) { return reject('bad_request', (e as Error).message); }
     }
     // The charter is prefixed before the adapter plans, so every transport receives it. The stored prompt length stays the caller's text.
-    const ambient = resolveAmbient(route.options?.ambient, this.d.config.runner.ambient);
+    const ambient = route.model.startsWith('claude/') ? 'keep' : resolveAmbient(route.options?.ambient, this.d.config.runner.ambient);
     // A resumed conversation already carries the charter from its first turn.
     const skipCharter = !!route.share || req.noCharter === true || adapter.charterEngine === null || conv.resume?.fresh === false;
     // The activity's toolkit adds its pack to the charter and its MCP servers to a harness that can carry them for one job.

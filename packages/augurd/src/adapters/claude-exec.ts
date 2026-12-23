@@ -68,13 +68,19 @@ export const claudeExec: Adapter = {
     const exe = command(route);
     if (!exe) throw new Error('claude was not found on PATH; set the command route option');
     const o = route.options, effort = request.effort ?? optStr(o, 'effort');
+    const subscription = route.model.startsWith('claude/');
     if (effort !== undefined && !EFFORTS.includes(effort)) throw new Error(`effort must be one of ${EFFORTS.join(', ')}`);
     const args = ['-p', '--output-format', 'json', '--model', optStr(o, 'model') as string, '--max-turns', String(optNum(o, 'maxTurns') ?? 400)];
-    if (resolveAmbient(o?.ambient, ctx.ambient ?? 'trim') === 'trim') args.push('--bare');
+    if (!subscription && resolveAmbient(o?.ambient, ctx.ambient ?? 'trim') === 'trim') args.push('--bare');
     if (request.tools === 'none') args.push('--tools', '', '--permission-mode', 'dontAsk');
     else if (request.tools === 'read') args.push('--tools', `Read,Grep,Glob${o?.allowWeb ? ',WebSearch,WebFetch' : ''}`, '--permission-mode', 'dontAsk', '--disallowedTools', 'Edit,Write,NotebookEdit,Bash,PowerShell');
     else args.push('--permission-mode', 'bypassPermissions');
-    args.push(...claudeToolkitArgs(ctx.toolkit));
+    const toolkitArgs = claudeToolkitArgs(ctx.toolkit);
+    args.push(...toolkitArgs);
+    if (subscription && !toolkitArgs.length) args.push('--strict-mcp-config');
+    if (subscription && (request.tools === 'none' || request.tools === 'read')) {
+      args.push('--settings', JSON.stringify({ disableAllHooks: true }));
+    }
     if (request.tools === 'none' || request.tools === 'read') for (const name of Object.keys(ctx.toolkit?.mcp ?? {})) args.push('--allowedTools', `mcp__${name}`);
     if (effort) args.push('--effort', effort);
     if (ctx.resume) {
@@ -82,7 +88,8 @@ export const claudeExec: Adapter = {
       args.push(ctx.resume.fresh ? '--session-id' : '--resume', ctx.resume.id);
     } else args.push('--no-session-persistence');
     if ([exe.command, ...exe.prefix, ...args].map(a => JSON.stringify(a)).join(' ').length > MAX_COMMAND_LINE) throw new Error('claude arguments exceed MAX_COMMAND_LINE; reduce the MCP configuration');
-    const keyArgs = optStr(o, 'keySource') === 'env' ? ['--key-env', optStr(o, 'apiKeyEnv') as string]
+    const keyArgs = subscription ? ['--subscription']
+      : optStr(o, 'keySource') === 'env' ? ['--key-env', optStr(o, 'apiKeyEnv') as string]
       : ['--key-name', routeSecretName(request.route), '--key-file', keyFilePath(), ...(keyFileOnly() ? ['--key-file-only'] : []), '--fallback-key-name', 'claude-api.apiKey'];
     const prompt = ctx.prompt.split('\n').filter(line => line.trim() !== CACHE_BREAK).join('\n');
     return { command: process.execPath, args: [SCRIPT, '--exe', exe.command, ...(exe.prefix.length ? ['--exe-prefix-json', JSON.stringify(exe.prefix)] : []), ...keyArgs, '--', ...args], cwd: request.cwd, env: {}, stdin: tierNote(request.tools, prompt), files: [] };

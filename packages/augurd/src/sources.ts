@@ -81,4 +81,17 @@ export function withCurrentLabels(routes: Record<string, RouteConfig> | null, po
   return out;
 }
 
+export function withClaudeSubscriptionRoutes(routes: Record<string, RouteConfig> | null, policy: PolicyFile | null): Record<string, RouteConfig> | null {
+  const models = policy?.providers.claude?.models;
+  if (!models) return routes;
+  const out: Record<string, RouteConfig> = Object.assign(Object.create(null), routes);
+  const explicit = new Set(Object.values(out).map(route => route.model));
+  for (const [label, model] of Object.entries(models)) {
+    if (model.status !== 'confirmed' || explicit.has(label) || !/^claude\/[a-z0-9_-]+$/.test(label)) continue;
+    const name = label.replace('/', '-');
+    if (!Object.hasOwn(out, name)) out[name] = { model: label, adapter: 'claude-exec', options: { model: model.id } };
+  }
+  return out;
+}
+
 export const routeSource = (path: string) => new JsonSource<Record<string, RouteConfig>>(path, parseRoutes);
