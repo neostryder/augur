@@ -33,6 +33,7 @@ export function call<M extends MethodName>(method: M, params?: Methods[M]['param
       if ('error' in res) reject(new ServiceError(res.error.code, res.error.message)); else resolve(res.result);
     });
     sock.on('error', e => { clearTimeout(timer); reject(new ServiceError('unreachable', `The service is not running (${(e as NodeJS.ErrnoException).code ?? e.message}).`)); });
+    sock.on('close', () => { clearTimeout(timer); reject(new ServiceError('closed', 'The service closed the connection.')); });
   });
 }
 

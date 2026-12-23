@@ -57,7 +57,10 @@ const conversationFrom = (r: ConversationSql): Conversation => ({
   turns: r.turns, createdAt: r.created_at, lastUsedAt: r.last_used_at,
 });
 
+export interface Submission { requestId: string; fingerprint: string }
+
 export interface NewJob {
+  submission?: Submission;
   id: string; route: string; adapter: string; activity: string; dataTier: string; tools: string; output: string; cwd: string; createdAt: number;
   rootJobId: string; parentJobId: string | null; depth: number; caller: JobRecord['caller']; named: boolean; expectFile: string | null; timeoutS: number | null;
   harnessVersion: string | null; workspace: string | null; conversation?: string | null; turn?: number | null; released?: boolean; replayOf?: string | null;
@@ -92,6 +95,10 @@ export class Store {
       if (!have.has(name)) this.db.exec(`alter table jobs add column ${name} ${type}`);
     }
     if (!have.has('replay_of')) this.db.exec('alter table jobs add column replay_of text');
+    for (const name of ['request_id', 'request_fingerprint']) {
+      if (!have.has(name)) this.db.exec(`alter table jobs add column ${name} text`);
+    }
+    this.db.exec('create unique index if not exists jobs_request_id on jobs(request_id) where request_id is not null');
     const pickCols = new Set((this.db.prepare('pragma table_info(picks)').all() as Array<{ name: string }>).map(c => c.name));
     for (const [name, type] of [['odds', 'real'], ['drawn', 'integer'], ['seed', 'text']] as const) {
       if (!pickCols.has(name)) this.db.exec(`alter table picks add column ${name} ${type}`);
@@ -102,9 +109,13 @@ export class Store {
   close(): void { this.ledger.close(); this.db.close(); }
 
   insert(j: NewJob): void {
-    this.db.prepare(`insert into jobs(id,state,route,adapter,activity,data_tier,tools,output,cwd,created_at,root_job_id,parent_job_id,depth,caller,named,harness_version,expect_file,timeout_s,workspace,conversation,conversation_turn,released,replay_of)
-      values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(j.id, 'queued', j.route, j.adapter, j.activity, j.dataTier, j.tools, j.output, j.cwd, j.createdAt, j.rootJobId,
-      j.parentJobId, j.depth, JSON.stringify({ kind: j.caller.kind, ...(j.caller.label !== undefined ? { label: j.caller.label } : {}), ...(j.caller.session !== undefined ? { session: j.caller.session } : {}), ...(j.caller.interactive !== undefined ? { interactive: j.caller.interactive } : {}), ...(j.caller.intent !== undefined ? { intent: j.caller.intent } : {}) }), j.named ? 1 : 0, j.harnessVersion, j.expectFile, j.timeoutS, j.workspace, j.conversation ?? null, j.turn ?? null, j.released ? 1 : 0, j.replayOf ?? null);
+    this.db.prepare(`insert into jobs(id,state,route,adapter,activity,data_tier,tools,output,cwd,created_at,root_job_id,parent_job_id,depth,caller,named,harness_version,expect_file,timeout_s,workspace,conversation,conversation_turn,released,replay_of,request_id,request_fingerprint)
+      values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(j.id, 'queued', j.route, j.adapter, j.activity, j.dataTier, j.tools, j.output, j.cwd, j.createdAt, j.rootJobId,
+      j.parentJobId, j.depth, JSON.stringify({ kind: j.caller.kind, ...(j.caller.label !== undefined ? { label: j.caller.label } : {}), ...(j.caller.session !== undefined ? { session: j.caller.session } : {}), ...(j.caller.interactive !== undefined ? { interactive: j.caller.interactive } : {}), ...(j.caller.intent !== undefined ? { intent: j.caller.intent } : {}) }), j.named ? 1 : 0, j.harnessVersion, j.expectFile, j.timeoutS, j.workspace, j.conversation ?? null, j.turn ?? null, j.released ? 1 : 0, j.replayOf ?? null, j.submission?.requestId ?? null, j.submission?.fingerprint ?? null);
+  }
+
+  submission(requestId: string): { id: string; fingerprint: string } | undefined {
+    return this.db.prepare('select id, request_fingerprint as fingerprint from jobs where request_id=?').get(requestId) as { id: string; fingerprint: string } | undefined;
   }
 
   private row(id: string): Row | undefined { return this.db.prepare('select * from jobs where id=?').get(id) as Row | undefined; }

@@ -4,6 +4,10 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ## [Unreleased]
 
+### Added
+
+- [Visible] [Platform] Adds an optional `request_id` to `augur_run` for safe retries and immediate receipts, plus `augur_result` to fetch progress or saved results by job ID or request UUID from any chat on the same local service.
+
 ### Fixed
 
 - [Visible] [Providers] Confirmed models on the Claude provider can now run through an existing Claude Code subscription login, while the Claude API provider still uses the configured API key.

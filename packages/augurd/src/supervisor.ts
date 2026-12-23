@@ -1,7 +1,7 @@
 // Accepts jobs, applies the rules, launches one runner per job and keeps the store true to what the runners leave on disk.
 import { spawn, spawnSync } from 'node:child_process';
 import { hostname, tmpdir } from 'node:os';
-import { randomBytes, randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { appendFileSync, closeSync, cpSync, existsSync, mkdtempSync, lstatSync, mkdirSync, opendirSync, openSync, readFileSync, readdirSync, readSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
@@ -18,7 +18,7 @@ import { atomicWrite } from './home-files.js';
 import { realInside, realInsideAny, realOf } from './real-paths.js';
 import type { ServiceConfig } from './config.js';
 import { buildEnv } from './env.js';
-import type { Store } from './store.js';
+import type { Store, Submission } from './store.js';
 import type { DecisionLog } from './decisions.js';
 import { buildCharter, resolveAmbient, resolveCharterDir } from './charter.js';
 
@@ -30,7 +30,7 @@ export const REJECTION_CATEGORIES = {
 import { loadToolkits } from './toolkits.js';
 import { fillJobName, fillJobSummary, type JobSummarizer } from './job-summary.js';
 import { inferStamp, type PeerInfo } from './job-stamp.js';
-import { validStamp } from '@augur/dispatch-protocol';
+import { DURABLE_TEXT, validStamp } from '@augur/dispatch-protocol';
 import { SMOKE_EVAL_TIMEOUT_S, looksLikeSecretValue, smokeOverhead } from '@augur/dispatch-protocol';
 import type { Extraction, Methods, SmokeResult } from '@augur/dispatch-protocol';
 import { SMOKE_EVAL_PROMPT, SMOKE_EVAL_VERSION, SMOKE_FILE, smokeFileProblem } from './smoke-eval.js';
@@ -100,7 +100,7 @@ export function systemdScopes(): boolean {
 }
 
 export type SubmitResult = { id: string; warnings: string[] } | { rejected: Rejection };
-type SubmitChain = { req: JobRequest; hops: string[]; resumes?: number; netTries?: number; coding?: CodingStep };
+type SubmitChain = { req: JobRequest; hops: string[]; resumes?: number; netTries?: number; coding?: CodingStep; durable?: boolean };
 
 const readJson = <T>(path: string): T | null => { try { return JSON.parse(readFileSync(path, 'utf8')) as T; } catch { return null; } };
 const alive = (pid: number | null | undefined): boolean => { if (!pid) return false; try { process.kill(pid, 0); return true; } catch { return false; } };
@@ -470,6 +470,25 @@ export class Supervisor {
     return first;
   }
 
+  submitDurable(requestId: string, input: JobRequest): SubmitResult {
+    const { caller, stamp, ...body } = input;
+    const request = { ...body, failover: false };
+    const fingerprint = createHash('sha256').update(JSON.stringify(request, (_key, value: unknown) => (
+      value && typeof value === 'object' && !Array.isArray(value)
+        ? Object.fromEntries(Object.entries(value).sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0))
+        : value
+    ))).digest('hex');
+    const existing = this.d.store.submission(requestId);
+    if (existing) {
+      if (existing.fingerprint !== fingerprint) return reject('bad_request', DURABLE_TEXT.conflict);
+      return { id: existing.id, warnings: this.d.store.get(existing.id)?.warnings ?? [] };
+    }
+    if (!validStamp(stamp ?? caller?.stamp ?? {})) return reject('bad_request', 'The job stamp is invalid.');
+    const off = this.d.jobsOff?.();
+    if (off) return reject('jobs_off', off);
+    return this.submitTo({ ...request, caller, stamp }, undefined, undefined, null, undefined, { requestId, fingerprint });
+  }
+
   async smoke({ route, caller, parent }: Methods['smoke']['params'], peer: PeerInfo = {}): Promise<SmokeResult> {
     const routes = this.d.routes(), config = routes && Object.hasOwn(routes, route) ? routes[route] : undefined;
     const cwd = mkdtempSync(join(tmpdir(), 'augur-smoke-'));
@@ -536,7 +555,7 @@ export class Supervisor {
     }, undefined, job);
   }
 
-  private submitTo(input: JobRequest, chain?: SubmitChain, routeOverride?: RouteConfig, replayOf: string | null = null, smokeVersion?: number): SubmitResult {
+  private submitTo(input: JobRequest, chain?: SubmitChain, routeOverride?: RouteConfig, replayOf: string | null = null, smokeVersion?: number, submission?: Submission): SubmitResult {
     let req = input;
     const coding = chain?.coding, codingParent = coding ? this.d.store.get(coding.parentId) : null;
     if (coding && (codingParent?.state !== 'running' || req.cwd !== codingParent.workspace)) return reject('bad_request', 'The coding workflow is no longer running.');
@@ -684,7 +703,7 @@ export class Supervisor {
     const createdAt = this.now();
     this.d.store.insert({ id, route: req.route, adapter: adapter.id, activity: req.activity, dataTier: req.dataTier, tools: req.tools, output: req.output, cwd: req.cwd,
       createdAt, rootJobId: root ?? id, parentJobId: parentId, replayOf, depth, caller: req.caller, named: !!req.named, expectFile: req.expectFile ?? null,
-      timeoutS: req.timeoutS ?? null, harnessVersion: null, workspace, conversation: req.conversation ?? null, turn: conv.turn ?? null, released: req.released === true });
+      timeoutS: req.timeoutS ?? null, harnessVersion: null, workspace, conversation: req.conversation ?? null, turn: conv.turn ?? null, released: req.released === true, submission });
     if (req.conversation && conv.resume) {
       if (!conv.existing) this.d.store.insertConversation({
         name: req.conversation, route: req.route, adapter: adapter.id, nativeId: conv.nativeId, cwd: req.cwd, tools: req.tools,
@@ -705,7 +724,7 @@ export class Supervisor {
       const ranked = rank(policy, usage, { activity: req.activity, dataTier: req.dataTier, caller: req.caller.intent, gateState: this.gateRead(), ...(req.named ? { named: route.model } : {}) }, new Date(this.now()));
       if (ranked.blocked.some(b => resolveBalance(policy.balance).gate.premium.includes(b.model) && /ask[- ]first/.test(b.why))) this.gateFallbackJobs.add(id);
     }
-    this.submitted.set(id, chain ?? { req, hops: [req.route] });
+    this.submitted.set(id, chain ?? { req, hops: [req.route], durable: !!submission });
     const stamp = req.stamp ?? req.caller.stamp ?? {};
     const { summary, name } = this.stampJob(id, stamp, route.model);
     if (this.d.summarizer && !coding && (!summary || !name)) {
@@ -1583,7 +1602,7 @@ export class Supervisor {
     const max = this.d.config.runner.networkRetries;
     const held = this.submitted.get(rec.id), done = this.d.store.get(rec.id);
     // A conversation turn is bound to its session, so it is not run again here.
-    if (max < 1 || !held || held.req.conversation || !done || (done.state !== 'failed' && done.state !== 'killed')) return false;
+    if (max < 1 || !held || held.durable || held.req.conversation || !done || (done.state !== 'failed' && done.state !== 'killed')) return false;
     // Only a job stopped for inactivity needs the connection test: a harness that waits in silence while the network is down never prints an error.
     const offline = res.killedBy === 'timeout' && (this.d.offline ?? internetDown)();
     const verdict = classifyNetworkFailure({
@@ -1617,7 +1636,7 @@ export class Supervisor {
    */
   private resumeUnfinished(rec: JobRecord, sessionId: string | null): void {
     const store = this.d.store, done = store.get(rec.id), held = this.submitted.get(rec.id);
-    if (!done || done.state !== 'artifact_validation_failed' || !sessionId || !RESUMABLE.has(rec.adapter) || !held?.req.expectFile || held.req.conversation) return;
+    if (!done || done.state !== 'artifact_validation_failed' || !sessionId || !RESUMABLE.has(rec.adapter) || !held?.req.expectFile || held.durable || held.req.conversation) return;
     const resumes = held.resumes ?? 0;
     if (resumes >= MAX_RESUMES) return;
     const name = `${RESUME_PREFIX}${rec.id}`, at = this.now();

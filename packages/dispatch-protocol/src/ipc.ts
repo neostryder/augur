@@ -16,7 +16,7 @@ import type { ShareCommand, ShareResult } from './share.js';
 import type { GatewayAdminCommand, GatewayAdminResult } from './gateway.js';
 
 export const PROTOCOL_VERSION = 1;
-export const AUGUR_API_VERSION = '0.4.0';
+export const AUGUR_API_VERSION = '0.5.0';
 
 /**
  * A task is given either as its activity and data tier, or as a `task` description that the decision backend classifies. `fits` are per-model
@@ -46,6 +46,12 @@ export type PickAnswer = (PickResult & {
 export interface RpcRequest { id: number; token: string; method: keyof Methods; params?: unknown; stamp?: Stamp }
 export type RpcResponse<T = unknown> = { id: number; result: T } | { id: number; error: { code: string; message: string } };
 
+export const DURABLE_REQUEST_ID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+export const DURABLE_TEXT = {
+  invalid: 'Invalid request_id. Provide a valid UUID.',
+  conflict: 'This request_id already names a submission with different inputs.',
+};
+
 export interface Methods {
   code: { params: Pick<JobRequest, 'cwd' | 'dataTier' | 'caller' | 'stamp' | 'parent'> & { prompt: string }; result: { id: string; warnings: string[] } | { rejected: Rejection } };
   ledger_list: { params: LedgerQuery | undefined; result: LedgerPage };
@@ -74,6 +80,8 @@ export interface Methods {
   reset_plan: { params: ResetAction; result: ResetStatus[] };
   ping: { params: undefined; result: { pid: number; version: number; startedAt: number; apiVersion?: string } };
   submit: { params: JobRequest; result: { id: string; warnings: string[] } | { rejected: Rejection } };
+  submit_durable: { params: { requestId: string; request: JobRequest }; result: Methods['submit']['result'] };
+  submission: { params: { requestId: string }; result: { id: string } | null };
   replay: { params: { job: string; route: string; caller: JobRequest['caller']; parent?: JobRequest['parent'] }; result: Methods['submit']['result'] };
   status: { params: { id: string }; result: JobRecord | null };
   list: { params: { state?: JobState; running?: boolean; root?: string; limit?: number }; result: JobRecord[] };

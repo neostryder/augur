@@ -1,7 +1,7 @@
 import type { call as serviceCall } from '@augur/augurd/client';
 
 /** Calls that only read, so asking again after a dropped connection cannot do anything twice. */
-const READS = new Set(['backlog_list', 'backlog_status', 'balance', 'events', 'gate_report', 'gate_status', 'ledger_alerts', 'ledger_changes', 'ledger_counts', 'ledger_get', 'ledger_list', 'ledger_nodes', 'pressure', 'prose_list', 'prose_status', 'resets', 'result', 'routes']);
+const READS = new Set(['backlog_list', 'backlog_status', 'balance', 'events', 'gate_report', 'gate_status', 'ledger_alerts', 'ledger_changes', 'ledger_counts', 'ledger_get', 'ledger_list', 'ledger_nodes', 'pressure', 'prose_list', 'prose_status', 'resets', 'result', 'routes', 'submission']);
 /** The ways a call fails when the service is down or restarting. */
 const DOWN = ['unreachable', 'closed', 'timeout'];
 const NEVER_CONNECTED = /\b(ENOENT|ECONNREFUSED)\b/;
@@ -19,7 +19,7 @@ export function withServiceRetry(inner: typeof serviceCall, sleep: (ms: number) 
     for (;;) {
       try { return await (inner as (m: string, p?: unknown, o?: unknown) => Promise<unknown>)(method, params, opts); } catch (e) {
         const code = (e as { code?: string }).code ?? '', message = e instanceof Error ? e.message : '';
-        const retryable = READS.has(method) ? DOWN.includes(code) : code === 'unreachable' && NEVER_CONNECTED.test(message);
+        const retryable = READS.has(method) || method === 'submit_durable' ? DOWN.includes(code) : code === 'unreachable' && NEVER_CONNECTED.test(message);
         if (!retryable || now() + wait > until) throw e;
         await sleep(wait);
         wait = Math.min(wait * 2, 5000);

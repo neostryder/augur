@@ -13,7 +13,7 @@ import { readFleet } from '@augur/core';
 import { call, openaiApi, startService } from '@augur/augurd';
 import type { KeyStore } from '@augur/augurd';
 import { fakeShareServer } from '../../augurd/test/fixtures/share-server.js';
-import { makeEnv } from '../../augurd/test/harness.js';
+import { JOBHOST, makeEnv } from '../../augurd/test/harness.js';
 
 const POLICY = JSON.stringify({ providers: { codex: { models: {
   'codex/luna': { status: 'confirmed', cost: 'cheap', dataTier: 'internal', activities: ['write_code'] },
@@ -46,6 +46,65 @@ describe('run attribution', () => {
     expect(calls.find(c => c.method === 'submit')?.params).toMatchObject({ stamp: { sessionId: 'host-session', sessionTitle: 'Review', summary: 'Read notes', origin: 'mcp', originLabel: 'augur-mcp' } });
   });
 });
+
+it('recovers one durable job after a lost receipt, new MCP session, and service restart', async () => {
+  const env = makeEnv();
+  const pipe = process.platform === 'win32' ? '\\\\.\\pipe\\augur-mcp-job-' + randomUUID() : join(env.root, 'mcp-job.sock');
+  const options = { dir: env.dir, pipe, role: 'agent' as const };
+  const boot = () => startService({ ...options, home: env.home, routesPath: env.routesPath, engine: false, scheduleAliasRefresh: false });
+  const requestId = randomUUID(), release = join(env.root, 'release');
+  const args = { route: 'fake', prompt: 'WAIT-FOR ' + release, activity: 'write_code', data_tier: 'public', tools: 'write', request_id: requestId, no_charter: true };
+  const connections: Array<() => Promise<void>> = [];
+  let service: Awaited<ReturnType<typeof startService>> | undefined;
+  async function connect(session: string, dropReceipt = false) {
+    const [left, right] = InMemoryTransport.createLinkedPair();
+    const rpc: typeof call = async (method, params, opts) => {
+      const reply = await call(method, params, opts);
+      if (dropReceipt && method === 'submit_durable') throw Object.assign(new Error('fixture response loss'), { code: 'closed' });
+      return reply;
+    };
+    const server = buildServer(createTools({ ...deps({}), call: rpc, cwd: env.root, opts: options, session, noRetry: true }), 'test');
+    const client = new Client({ name: 'test', version: '1' });
+    const close = async () => { await client.close(); await server.close(); };
+    connections.push(close);
+    await Promise.all([server.connect(left), client.connect(right)]);
+    return { client, close };
+  }
+  try {
+    writeFileSync(join(env.dir, 'config.json'), JSON.stringify({ requirePick: true, adapters: ['codex-exec'], ...(process.platform === 'win32' ? { jobhostPath: JOBHOST } : {}) }));
+    service = await boot();
+    const first = await connect('first', true);
+    env.store.addPick({ at: Date.now(), session: 'first', model: 'test/fake', activity: 'write_code', dataTier: 'public', named: null, cleared: [] });
+    const lost = await first.client.callTool({ name: 'augur_run', arguments: args });
+    expect(lost).toMatchObject({ isError: true, structuredContent: { requestId, state: 'unconfirmed' } });
+    await first.close();
+    await service.stop();
+    service = await boot();
+    const next = await connect('second');
+    const read = (id: string) => next.client.callTool({ name: 'augur_result', arguments: { id } });
+    const pending = await read(requestId);
+    expect(pending.structuredContent).toMatchObject({ id: expect.any(String), requestId, state: expect.stringMatching(/queued|running/) });
+    const { id } = pending.structuredContent as { id: string };
+    const duplicates = await Promise.all([args, { ...args, request_id: requestId.toUpperCase() }].map(arguments_ => next.client.callTool({ name: 'augur_run', arguments: arguments_ })));
+    expect(duplicates.map(reply => reply.structuredContent)).toMatchObject([{ id, state: 'accepted' }, { id, state: 'accepted' }]);
+    const conflict = await next.client.callTool({ name: 'augur_run', arguments: { ...args, prompt: 'SLEEP 0' } });
+    expect(conflict).toMatchObject({ isError: true, structuredContent: { requestId, rejected: { code: 'bad_request' } } });
+    const unpicked = await next.client.callTool({ name: 'augur_run', arguments: { ...args, request_id: randomUUID() } });
+    expect(unpicked).toMatchObject({ isError: true, structuredContent: { rejected: { code: 'not_picked' } } });
+    expect(service.store.list()).toMatchObject([{ id, caller: { session: 'first' } }]);
+    writeFileSync(release, '');
+    await vi.waitFor(async () => {
+      expect((await read(requestId)).structuredContent).toMatchObject({ id, requestId, state: 'completed', answer: 'final message' });
+    }, { timeout: 15000 });
+    expect((await read(`${service.store.ledger.node}:${id}`)).structuredContent).toMatchObject({ id, answer: 'final message' });
+    expect((await read(`other:${id}`)).isError).toBe(true);
+    expect((await read(randomUUID())).isError).toBe(true);
+  } finally {
+    for (const close of connections) await close();
+    await service?.stop();
+    env.dispose();
+  }
+}, 45000);
 
 it('offers only a route name for the fixed scratch task and returns its full result', async () => {
   const calls: Calls[] = [], [a, b] = InMemoryTransport.createLinkedPair();
@@ -509,7 +568,7 @@ describe('the server', () => {
     const client = new Client({ name: 'test', version: '1' });
     await Promise.all([server.connect(a), client.connect(b)]);
     const { tools } = await client.listTools();
-    expect(tools.map(t => t.name).sort()).toEqual(['alias_list', 'augur_alerts', 'augur_backlog_add', 'augur_backlog_list', 'augur_backlog_status', 'augur_balance', 'augur_cancel', 'augur_code', 'augur_job', 'augur_job_counts', 'augur_jobs', 'augur_models', 'augur_nodes', 'augur_pick', 'augur_pick_preview', 'augur_policy', 'augur_policy_edit', 'augur_pressure', 'augur_prose_add', 'augur_prose_list', 'augur_prose_status', 'augur_replay', 'augur_reset_plan', 'augur_resets', 'augur_route_add', 'augur_routes', 'augur_run', 'augur_share', 'augur_smoke', 'gate_report', 'gate_status']);
+    expect(tools.map(t => t.name).sort()).toEqual(['alias_list', 'augur_alerts', 'augur_backlog_add', 'augur_backlog_list', 'augur_backlog_status', 'augur_balance', 'augur_cancel', 'augur_code', 'augur_job', 'augur_job_counts', 'augur_jobs', 'augur_models', 'augur_nodes', 'augur_pick', 'augur_pick_preview', 'augur_policy', 'augur_policy_edit', 'augur_pressure', 'augur_prose_add', 'augur_prose_list', 'augur_prose_status', 'augur_replay', 'augur_reset_plan', 'augur_resets', 'augur_result', 'augur_route_add', 'augur_routes', 'augur_run', 'augur_share', 'augur_smoke', 'gate_report', 'gate_status']);
     expect(tools.map(t => t.name)).not.toContain('prose_approve');
     expect(tools.some(t => /alias_(accept|reject)/.test(t.name))).toBe(false);
     expect(tools.some(t => /backlog_(run|drop|release)/.test(t.name))).toBe(false);

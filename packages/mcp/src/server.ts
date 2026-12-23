@@ -3,10 +3,10 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { ToolCallback } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { ACTIVITIES, DATA_TIERS, OUTPUT_MODES } from '@augur/core';
 import { z } from 'zod';
-import { JOB_STATES, LEDGER_KINDS, LEDGER_STATES, ORIGIN_KINDS } from '@augur/dispatch-protocol';
+import { DURABLE_REQUEST_ID, JOB_STATES, LEDGER_KINDS, LEDGER_STATES, ORIGIN_KINDS } from '@augur/dispatch-protocol';
 import { callSession } from './call-session.js';
 import type { ToolResult, Tools } from './tools.js';
-import { REPLAY_TEXT } from './tools.js';
+import { REPLAY_TEXT, RESULT_TEXT } from './tools.js';
 
 export const INSTRUCTIONS = [
   'Augur runs work on other models under the rules its owner set. List the models, pick one for the task, then run it.',
@@ -19,6 +19,7 @@ export const INSTRUCTIONS = [
 
 const out = (r: ToolResult) => ({ content: [{ type: 'text' as const, text: r.text }], ...(r.data ? { structuredContent: r.data } : {}), ...(r.isError ? { isError: true } : {}) });
 const runSchema = z.object({
+  request_id: z.string().regex(DURABLE_REQUEST_ID).optional().describe(RESULT_TEXT.key),
   persistPrompt: z.boolean().optional().describe(REPLAY_TEXT.persistPrompt),
   route: z.string().describe('A route name from augur_pick or augur_models.'),
   prompt: z.string().describe('The full prompt for the model.'),
@@ -123,7 +124,7 @@ export function buildServer(tools: Tools, version: string, opts?: { sessionOf?: 
 
   server.registerTool('augur_run', {
     title: 'Run a job',
-    description: 'Runs a prompt on a route and returns the answer. It waits for the job up to wait_s seconds; a longer job keeps running and is read later with augur_job. Tools default to read only and output to text.',
+    description: 'Run a job and wait up to wait_s seconds (default 300) for the result. When request_id is supplied, the default is to return a receipt immediately. Use augur_result to recover the result. Defaults to read and text output.',
     inputSchema: runSchema,
   }, async (a) => out(await tools.run(a)));
 
@@ -149,6 +150,11 @@ export function buildServer(tools: Tools, version: string, opts?: { sessionOf?: 
     description: 'Returns the metadata, attribution, history, parent, children, and retries of a job, without prompt or answer text.',
     inputSchema: { id: z.string().describe('The job id.') },
   }, async (a) => out(await tools.job(a)));
+
+  server.registerTool('augur_result', {
+    annotations: readOnly, description: RESULT_TEXT.result,
+    inputSchema: { id: z.string().min(1).describe(RESULT_TEXT.id) },
+  }, async a => out(await tools.result(a)));
 
   server.registerTool('augur_jobs', {
     title: 'List jobs', annotations: readOnly,

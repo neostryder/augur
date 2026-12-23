@@ -6,7 +6,7 @@ import type { ClientOptions } from '@augur/augurd/client';
 import { ACTIVITIES, DATA_TIERS, OUTPUT_MODES, balanceField, balanceSegments, checkEdit, cogitatorEntry, editKind, fleetCatalog, fleetOf, fleetOffers, isBalanceField, parseEditState, parseInbox, previewEdits } from '@augur/core';
 import type { ActivityId, DataTier, OutputMode, PolicyEdit, PolicyFile, Snapshot } from '@augur/core';
 import { TOOL_TIERS, checkBalanceSetting, describeCapabilities, isTerminal, rank, renderReport, renderResets, renderResetStatus, routeAddShapeProblems, seatLines, validateRunOptions } from '@augur/dispatch-protocol';
-import { SMOKE_EVAL_TIMEOUT_S, ledgerDate, ledgerDetail, ledgerPage, ledgerQuery, ledgerTime, nameLine, smokeResultLine } from '@augur/dispatch-protocol';
+import { DURABLE_REQUEST_ID, DURABLE_TEXT, SMOKE_EVAL_TIMEOUT_S, ledgerDate, ledgerDetail, ledgerPage, ledgerQuery, ledgerTime, nameLine, smokeResultLine } from '@augur/dispatch-protocol';
 import type { LedgerFilters, LedgerJob, LedgerQuery } from '@augur/dispatch-protocol';
 import type { JobRecord, JobRequest, Methods, ProseAddParams, ProseQueueStatus, ProseStatus, ResetAction, ShareCommand, ToolTier, UsageSnapshot } from '@augur/dispatch-protocol';
 import { callSession } from './call-session.js';
@@ -23,6 +23,15 @@ export const REPLAY_TEXT = {
   started: (id: string) => `Replay started as job ${id}.`,
   rejected: (code: string, reason: string) => `Replay refused (${code}): ${reason}`,
   link: (id: string) => `Replay of ${id}.`,
+};
+
+export const RESULT_TEXT = {
+  key: 'Optional caller-generated UUID that identifies this request. Save it before sending. Repeating the same ID with the same normalized inputs returns the original job, and changed inputs are refused. When supplied, the call returns a receipt immediately unless wait_s is explicit. This mode keeps the named route and disables failover.',
+  result: 'Fetch the progress or saved result of an Augur job by local job ID or request UUID. Returns current progress while the job is running, or the saved answer and patch metadata when it is done. Any chat on the same local service can fetch it, including a new one. Results can expire under normal job retention.',
+  id: 'Local Augur job ID, raw or qualified, or the request UUID passed to augur_run as request_id.',
+  unknown: 'The local service has no receipt for this request_id.',
+  uncertain: 'The reply was lost, so it is not known whether the job was accepted. Call augur_result with the request ID, and keep the same ID and inputs if you retry.',
+  accepted: 'Augur job accepted with ID ',
 };
 
 export interface McpDeps {
@@ -66,6 +75,7 @@ export interface RouteAddArgs {
 }
 
 export interface RunArgs {
+  request_id?: string;
   route: string; prompt: string; activity: string; data_tier: string; tools?: string; output?: string; cwd?: string; timeout_s?: number; wait_s?: number;
   effort?: string; schema?: Record<string, unknown>; persistPrompt?: boolean; name?: string;
   packs?: string[]; no_charter?: boolean; conversation?: string; attachments?: string[]; urgent?: boolean;
@@ -161,6 +171,7 @@ export function createTools(deps: McpDeps) {
     const tools = oneOf(TOOL_TIERS, a.tools, 'read'), output = oneOf(OUTPUT_MODES, a.output, 'text_only');
     if (!activity || !dataTier || !tools || !output) return fail('An activity, a data tier, tools or output is not a known value. The data tier is never assumed: say how sensitive the task is.');
     if (!a.route || !a.prompt) return fail('A route and a prompt are required.');
+    if (a.request_id !== undefined && !DURABLE_REQUEST_ID.test(a.request_id)) return fail(DURABLE_TEXT.invalid);
     const badOptions = validateRunOptions(a);
     if (badOptions) return fail(badOptions);
     const stamp = { ...d.stamp, origin: 'mcp' as const, originLabel: 'augur-mcp', sessionId: sessionNow() };
@@ -171,6 +182,21 @@ export function createTools(deps: McpDeps) {
       prompt: { text: a.prompt }, ...(a.timeout_s ? { timeoutS: a.timeout_s } : {}), ...(a.packs ? { packs: a.packs } : {}), ...(a.no_charter ? { noCharter: true } : {}), ...(a.conversation ? { conversation: a.conversation } : {}),
       ...(a.attachments?.length ? { attach: a.attachments } : {}), ...(a.urgent ? { urgent: true } : {}),
       caller: { kind: 'mcp', label: 'augur-mcp', session: sessionNow(), intent: 'interactive' } };
+    if (a.request_id !== undefined) {
+      const requestId = a.request_id.toLowerCase();
+      try {
+        const receipt = await d.call('submit_durable', { requestId, request: req }, d.opts);
+        if ('id' in receipt && !a.wait_s) {
+          return { text: RESULT_TEXT.accepted + receipt.id, data: { ...receipt, requestId, state: 'accepted' } };
+        }
+        const result = await waitForSubmission(receipt, a.wait_s);
+        return { ...result, data: { ...result.data, requestId } };
+      } catch (e) {
+        const code = (e as { code?: string }).code;
+        if (code === 'unreachable' || code === 'closed' || code === 'timeout') return fail(RESULT_TEXT.uncertain, { requestId, state: 'unconfirmed' });
+        return fail(e instanceof Error ? e.message : String(e));
+      }
+    }
     let sub;
     try { sub = await d.call('submit', req, d.opts); } catch (e) { return fail(e instanceof Error ? e.message : String(e)); }
     return waitForSubmission(sub, a.wait_s);
@@ -273,6 +299,21 @@ export function createTools(deps: McpDeps) {
       const history = chain.job.kind === 'augur-job' ? (await d.call('events', { id: chain.job.localId }, d.opts)).map(({ at, kind }) => ({ at, kind })) : [];
       return { ...chain, history };
     }, r => r ? { text: `${ledgerDetail(r)}${r.history.length ? `\nHistory:\n${r.history.map(e => `${ledgerDate(e.at)}  ${e.kind}`).join('\n')}` : ''}`, data: r } : fail('No such job.'));
+  }
+
+  async function result(a: { id: string }): Promise<ToolResult> {
+    return guarded(async () => {
+      const requestId = DURABLE_REQUEST_ID.test(a.id) ? a.id.toLowerCase() : null;
+      const id = requestId ? (await d.call('submission', { requestId }, d.opts))?.id : a.id;
+      if (!id) return fail(RESULT_TEXT.unknown, { requestId });
+      const found = await followed(id);
+      if (!found) return fail('No such job.');
+      const { job, answer, chain, notes } = found;
+      const response = isTerminal(job.state)
+        ? describeResult(job, answer, [], notes, chain)
+        : { text: `${job.id}  ${job.state}`, data: { id: job.id, state: job.state } };
+      return { ...response, data: { ...response.data, ...(requestId ? { requestId } : {}) } };
+    }, response => response);
   }
 
   const query = (a: LedgerFilters): LedgerQuery => ledgerQuery(a, sessionNow());
@@ -524,7 +565,7 @@ export function createTools(deps: McpDeps) {
     return `${x.id}  ${x.author}  ${x.status}  ${x.route}  activity=${x.activity} requester=${x.requester} repo=${x.repo}  data=${x.data} tools=${x.tools} output=${x.output} cwd=${x.cwd} prompt=${source} estimate=${x.estimate ?? 1} deadline=${x.deadline ?? 'none'}  ${x.task}`;
   }
 
-  return { models, aliases, pick, run, code, smoke, share, replay, job, jobs, jobCounts, nodes, alerts, cancel, pressure, balance, resets, resetPlan, routes, routeAdd, policy, editPolicy, pickPreview, proseAdd, proseList, proseStatus, gateStatus, gateReport, backlogAdd, backlogList, backlogStatus };
+  return { models, aliases, pick, run, code, smoke, share, replay, job, result, jobs, jobCounts, nodes, alerts, cancel, pressure, balance, resets, resetPlan, routes, routeAdd, policy, editPolicy, pickPreview, proseAdd, proseList, proseStatus, gateStatus, gateReport, backlogAdd, backlogList, backlogStatus };
 }
 
 export type Tools = ReturnType<typeof createTools>;

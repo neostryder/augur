@@ -9,7 +9,7 @@ import { AUGUR_API_VERSION, PROTOCOL_VERSION, planRouteAdd, resetLedger, routeAd
 import type { EngineEvent, JobRequest, LedgerChannel, MethodName, Methods, RateCard, RouteAddAnswer, RouteConfig, RpcRequest, RpcResponse, ViewHello, ViewReply } from '@augur/dispatch-protocol';
 import { DEFAULT_APPROVAL, RULES_ONLY_PROVIDERS, allPlugins, callEngine, cogitatorBase, fleetOf, fleetOffers, parseResetEntries, providerResetStatus, regularReset, validResetDays, weeklyResetMeter, type EngineApi, type EngineKey, type EngineState, type ProviderAddition, type ResetStatus } from '@augur/core';
 import { pipePeer, readPipePeer, type PeerInfo } from './job-stamp.js';
-import { validStamp } from '@augur/dispatch-protocol';
+import { DURABLE_REQUEST_ID, DURABLE_TEXT, validStamp } from '@augur/dispatch-protocol';
 import { buildAccounting } from './accounting.js';
 import type { RouteFile } from './home-files.js';
 import type { Store } from './store.js';
@@ -69,7 +69,7 @@ export function rotateWebToken(dir: string): string {
 export type Role = 'owner' | 'agent';
 
 /** What an agent token may call. Everything else, including every request that records a person's word (a prompt, a pick answer, a grade label) and the engine's settings, is the owner's. */
-export const AGENT_METHODS: ReadonlySet<string> = new Set(['ledger_list', 'ledger_get', 'ledger_counts', 'ledger_changes', 'ledger_watch', 'ledger_nodes', 'ledger_refresh', 'ledger_alerts', 'ledger_smoke_latest', 'ping', 'submit', 'code', 'smoke', 'replay', 'status', 'list', 'events', 'logs', 'result', 'cancel', 'pick', 'pressure', 'balance', 'gate_status', 'gate_report', 'resets', 'reset_plan', 'routes', 'route_add', 'prose_add', 'prose_list', 'prose_status', 'backlog_add', 'backlog_list', 'backlog_status', 'share']);
+export const AGENT_METHODS: ReadonlySet<string> = new Set(['ledger_list', 'ledger_get', 'ledger_counts', 'ledger_changes', 'ledger_watch', 'ledger_nodes', 'ledger_refresh', 'ledger_alerts', 'ledger_smoke_latest', 'ping', 'submit', 'submit_durable', 'submission', 'code', 'smoke', 'replay', 'status', 'list', 'events', 'logs', 'result', 'cancel', 'pick', 'pressure', 'balance', 'gate_status', 'gate_report', 'resets', 'reset_plan', 'routes', 'route_add', 'prose_add', 'prose_list', 'prose_status', 'backlog_add', 'backlog_list', 'backlog_status', 'share']);
 
 /** A job request as an agent may make it: it cannot say a person is at the terminal or named the model, and it cannot waive the pick or quota checks. */
 export function attestAgentRequest(req: JobRequest): JobRequest {
@@ -81,6 +81,11 @@ export function attestAgentRequest(req: JobRequest): JobRequest {
 
 /** The web token can read and run jobs, change job alert settings, and read delivery health. Execution calls keep the agent restrictions. */
 export const HTTP_DISPATCH_METHODS: ReadonlySet<string> = new Set(['ledger_list', 'ledger_get', 'ledger_counts', 'ledger_changes', 'ledger_nodes', 'ledger_refresh', 'ledger_alerts', 'ledger_smoke_latest', 'ledger_settings', 'ledger_settings_set', 'ledger_delivery', 'gateway_admin', 'submit', 'code', 'replay', 'status', 'list', 'events', 'logs', 'result', 'cancel', 'pick', 'routes']);
+
+function durableRequestId(id: unknown): string {
+  if (typeof id !== 'string' || !DURABLE_REQUEST_ID.test(id)) throw new Error(DURABLE_TEXT.invalid);
+  return id.toLowerCase();
+}
 
 export class IpcServer {
   private server: net.Server | null = null;
@@ -147,12 +152,21 @@ export class IpcServer {
       case 'gateway_admin': return this.gatewayAdmin(params as Methods['gateway_admin']['params']);
       case 'ledger_refresh': return this.refreshLedger().then(() => this.store.ledger.nodes());
       case 'ping': return { pid: process.pid, version: PROTOCOL_VERSION, startedAt: this.startedAt, apiVersion: AUGUR_API_VERSION };
-      case 'submit': {
-        const request = params as JobRequest;
+      case 'submission': {
+        const row = this.store.submission(durableRequestId(p.requestId));
+        return row ? { id: row.id } : null;
+      }
+      case 'submit':
+      case 'submit_durable': {
+        const request = (method === 'submit_durable' ? p.request : params) as JobRequest;
+        if (!isObj(request)) throw new Error('Give a valid job request.');
+        const requestId = method === 'submit_durable' ? durableRequestId(p.requestId) : null;
+        const existing = requestId ? this.store.submission(requestId) : null;
         if (request?.released !== undefined) throw new Error('Only the service runner may set released.');
         if (role === 'agent' && request?.allow?.includes('unpicked')) throw new Error('An agent cannot skip the pick check.');
-        const result = this.sup.submit(role === 'agent' ? attestAgentRequest(request) : request);
-        if ('id' in result) this.sup.attributeJob(result.id, peer);
+        const attested = role === 'agent' ? attestAgentRequest(request) : request;
+        const result = requestId ? this.sup.submitDurable(requestId, attested) : this.sup.submit(attested);
+        if ('id' in result && !existing) this.sup.attributeJob(result.id, peer);
         return result;
       }
       case 'code': {
@@ -190,7 +204,11 @@ export class IpcServer {
       case 'forget_conversation': return this.sup.forgetConversation(String(p.name ?? ''));
       case 'events': return this.store.events(String(p.id), Number(p.since ?? 0));
       case 'logs': return this.sup.logs(String(p.id), p.stream === 'stderr' ? 'stderr' : 'stdout', Number(p.offset ?? 0), Number(p.limit ?? 65536));
-      case 'result': return this.sup.result(String(p.id));
+      case 'result': {
+        const id = String(p.id), split = id.indexOf(':');
+        if (split < 0) return this.sup.result(id);
+        return id.slice(0, split) === this.store.ledger.node ? this.sup.result(id.slice(split + 1)) : null;
+      }
       case 'cancel': return this.sup.cancel(String(p.id));
       case 'apply': return this.sup.apply(String(p.id), p.check === true);
       case 'pick': {
