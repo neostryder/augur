@@ -31,7 +31,7 @@ export const codexApiExec: Adapter = {
     if (!exe) throw new Error('codex was not found on PATH');
     const keyArgs = [KEY_READER, ctx.runtimeKeyName, keyFilePath(), ...(keyFileOnly() ? ['--file-only'] : [])];
     const config = [
-      '--ask-for-approval', 'never',
+      '-c', 'approval_policy="never"',
       '-c', 'model_provider="augur_openai_api"',
       '-c', `${PROVIDER}.name="OpenAI API"`,
       '-c', `${PROVIDER}.base_url="https://api.openai.com/v1"`,
