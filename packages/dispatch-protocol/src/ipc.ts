@@ -16,7 +16,7 @@ import type { ShareCommand, ShareResult } from './share.js';
 import type { GatewayAdminCommand, GatewayAdminResult } from './gateway.js';
 
 export const PROTOCOL_VERSION = 1;
-export const AUGUR_API_VERSION = '0.5.1';
+export const AUGUR_API_VERSION = '0.5.2';
 
 /**
  * A task is given either as its activity and data tier, or as a `task` description that the decision backend classifies. `fits` are per-model
