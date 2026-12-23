@@ -85,6 +85,7 @@ describe('claude launch plans', () => {
     if (tools === 'none') expect(value(args, '--tools')).toBe('');
     else if (tools === 'read') {
       expect(value(args, '--tools')).toBe('Read,Grep,Glob');
+      expect(args).not.toContain('--allowedTools');
       expect(value(args, '--disallowedTools')).toBe('Edit,Write,NotebookEdit,Bash,PowerShell');
     } else expect(args).not.toContain('--tools');
     expect(plan.stdin).toBe(tierNote(tools, 'hello'));
@@ -96,7 +97,11 @@ describe('claude launch plans', () => {
     for (const tools of ['read', 'none'] as const) {
       const args = claudeArgs(claudeExec.plan(req({ tools }), route({ allowWeb: true }), ctx()).args);
       expect(value(args, '--tools')).toBe(tools === 'read' ? 'Read,Grep,Glob,WebSearch,WebFetch' : '');
+      if (tools === 'read') expect(value(args, '--allowedTools')).toBe('WebSearch,WebFetch');
+      else expect(args).not.toContain('--allowedTools');
     }
+    const args = claudeArgs(claudeExec.plan(req({ tools: 'read' }), route({ allowWeb: true }), ctx({ toolkit })).args);
+    expect(value(args, '--allowedTools')).toBe('WebSearch,WebFetch,mcp__s,mcp__other');
   });
 
   it('applies route caps, effort precedence, and ambient precedence', () => {
@@ -124,7 +129,7 @@ describe('claude launch plans', () => {
     expect(args).toContain('--strict-mcp-config');
     expect(args.slice(args.indexOf('mcp__s__t') - 1, args.indexOf('mcp__s__t') + 1)).toEqual(['--disallowedTools', 'mcp__s__t']);
     if (tools === 'read' || tools === 'none') {
-      expect(value(args, '--allowedTools')).toBe('mcp__s'); expect(args).toContain('mcp__other');
+      expect(value(args, '--allowedTools')).toBe('mcp__s,mcp__other');
     } else expect(args).not.toContain('--allowedTools');
     expect(claudeToolkitArgs(undefined)).toEqual([]);
   });

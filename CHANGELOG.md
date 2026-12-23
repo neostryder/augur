@@ -10,6 +10,7 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ### Fixed
 
+- [Visible] [Providers] Claude Code read-only jobs can now run WebSearch and WebFetch when the route enables web access, while file edits and shell commands remain unavailable to that permission tier.
 - [Visible] [Providers] Confirmed models on the Claude provider can now run through an existing Claude Code subscription login, while the Claude API provider still uses the configured API key.
 - [Internal] [Platform] Job overlap tests now hold each test job open until the test releases it, so slow submissions no longer cause missed overlaps.
 - [Visible] [Platform] Augur now respects a Start at login entry that was removed or disabled outside the app instead of restoring it on launch.
