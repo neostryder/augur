@@ -1,9 +1,10 @@
 // The files in the user's home folder the engine may read and write, on the same terms as the window app: three login files, the Codex model
 // list, the export file named in settings (a .json file), the rule, edit and alert files beside it, and the dispatch routes file under it.
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, normalize, posix, sep } from 'node:path';
-import { randomUUID } from 'node:crypto';
+import { atomicWrite } from './atomic-file.js';
 import { withFileLock } from './file-lock.js';
+export { atomicWrite } from './atomic-file.js';
 
 const LOGIN_FILES = ['.claude/.credentials.json', '.codex/auth.json', '.grok/auth.json', '.codex/models_cache.json'];
 /** The login files that hold tokens: written readable by their owner only. */
@@ -68,20 +69,4 @@ export function routeFile(path: string): RouteFile {
       if (text !== null) atomicWrite(path, text);
     }, { timeoutMessage: 'The routes file is busy. Nothing was written. Try again.', keepLive: true }),
   };
-}
-
-/** Writes beside the target and renames over it, so a reader sees the old file or the new one and never half of one. */
-export function atomicWrite(path: string, text: string, mode?: number): void {
-  mkdirSync(dirname(path), mode === undefined ? { recursive: true } : { recursive: true, mode: 0o700 });
-  const tmp = join(dirname(path), `.augur-${randomUUID()}.tmp`);
-  writeFileSync(tmp, text, mode === undefined ? undefined : { mode });
-  // On Windows the rename fails while another program holds the target open for a moment, so it is tried a few times before giving up.
-  for (let attempt = 0; ; attempt++) {
-    try { renameSync(tmp, path); return; }
-    catch (e) {
-      const code = (e as NodeJS.ErrnoException).code;
-      if (attempt >= 5 || (code !== 'EPERM' && code !== 'EBUSY' && code !== 'EACCES')) { try { rmSync(tmp, { force: true }); } catch { /* left for the next write */ } throw e; }
-      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20 * (attempt + 1));
-    }
-  }
 }

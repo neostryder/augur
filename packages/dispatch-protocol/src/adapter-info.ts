@@ -39,6 +39,7 @@ const apiExtras: OptionSpec[] = [
 export const ADAPTER_INFO: readonly AdapterInfo[] = [
   { id: 'codex-exec', label: 'Codex CLI', summary: 'Runs codex exec. A read-only job is stated in the prompt, and Codex is not held to it. A named conversation resumes the same Codex session and keeps the tool tier of its first turn.',
     options: [{ key: 'model', label: 'Model', kind: 'text', help: 'Passed to codex as its model. Leave empty for the model codex chooses.' }, effort, command,
+      { key: 'transport', label: 'Codex transport', kind: 'choice', choices: ['exec', 'app-server'], help: 'Choose app-server for live steering on a single turn. Existing routes use exec.' },
       { key: 'serviceTier', label: 'Service tier', kind: 'text', help: 'Sets service_tier on first and resumed turns. Takes 1 to 16 letters, digits, or hyphens. Leave empty to use the default.', placeholder: 'fast' },
       { key: 'serviceTierUntil', label: 'Service tier end date', kind: 'text', help: 'Last local calendar date to apply the service tier, in YYYY-MM-DD form. Leave empty to apply the tier without an end date.', placeholder: 'YYYY-MM-DD' },
       { key: 'sandbox', label: 'Codex sandbox', kind: 'choice', choices: ['read-only', 'workspace-write', 'danger-full-access'], help: 'The sandbox codex runs in. On Windows the stricter ones can fail to start, which is why the default is danger-full-access.' },

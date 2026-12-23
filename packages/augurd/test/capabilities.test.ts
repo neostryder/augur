@@ -12,7 +12,7 @@ const caps = (route: RouteConfig) => sup.routeCapabilities(route);
 describe('what a route reports it can take', () => {
   it('says an API chat route sees images, with the default size cap', () => {
     const c = caps({ model: 'minimax/MiniMax-M3.1-Flash', adapter: 'anthropic-api', options: { baseUrl: 'https://api.minimax.io/anthropic', model: 'MiniMax-M3.1-Flash' } });
-    expect(c).toEqual({ attachments: ['text', 'image'], vision: true, embed: false, transcribe: false, maxImageMb: 10 });
+    expect(c).toEqual({ attachments: ['text', 'image'], vision: true, embed: false, transcribe: false, maxImageMb: 10, outputs: ['text'] });
     expect(describeCapabilities(c)).toBe('sees images');
   });
 
@@ -39,9 +39,15 @@ describe('what a route reports it can take', () => {
     expect(describeCapabilities(c)).toBe('sees images, moderates content');
   });
 
-  it('says a harness route takes only a text prompt, and an unknown adapter takes nothing', () => {
-    expect(caps({ model: 'codex/sol', adapter: 'codex-exec' })).toEqual({ attachments: [], vision: false, embed: false, transcribe: false });
+  it('describes images on Codex and leaves unknown adapters without media capabilities', () => {
+    expect(caps({ model: 'codex/sol', adapter: 'codex-exec' })).toMatchObject({ attachments: ['image'], vision: true, outputs: ['text'] });
     expect(caps({ model: 'a/b', adapter: 'not-enabled' }).attachments).toEqual([]);
     expect(describeCapabilities(caps({ model: 'minimax/MiniMax-M3.1-Flash', adapter: 'mcode-exec' }))).toBe('text prompts only');
+  });
+
+  it('shows generated speech, image, and video outputs', () => {
+    expect(describeCapabilities(caps({ model: 'speech', adapter: 'openai-api', options: { mode: 'speak' } }))).toBe('generates audio');
+    expect(describeCapabilities(caps({ model: 'image', adapter: 'openai-api', options: { mode: 'images' } }))).toContain('generates images');
+    expect(caps({ model: 'video', adapter: 'fal-api' }).outputs).toEqual(['video']);
   });
 });

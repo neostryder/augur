@@ -156,6 +156,16 @@ export function buildServer(tools: Tools, version: string, opts?: { sessionOf?: 
     inputSchema: { id: z.string().min(1).describe(RESULT_TEXT.id) },
   }, async a => out(await tools.result(a)));
 
+  server.registerTool('augur_steer_status', {
+    description: "Read the activeTurnId of a running job and the receipt for a steering request. Use it before augur_steer to get the current turn and afterward to check the outcome. queued means the text is not applied until acknowledgment. unconfirmed means the acknowledgment was lost, so the text may or may not have been applied.",
+    annotations: readOnly, inputSchema: { id: z.string().min(1), request_id: z.string().regex(DURABLE_REQUEST_ID).optional() },
+  }, async a => out(await tools.steerStatus(a)));
+
+  server.registerTool('augur_steer', {
+    description: "Request additional text for the same active turn of a running codex-exec job that uses the app-server transport. Read activeTurnId with augur_steer_status first and pass it as turn_id. Give each request its own new UUID and set the minimum adequate data tier for the added text. A queued result is not applied until acknowledged, so check the receipt with augur_steer_status.",
+    inputSchema: { id: z.string().min(1), request_id: z.string().regex(DURABLE_REQUEST_ID), turn_id: z.string().min(1), text: z.string().min(1).max(16000), data_tier: z.enum(DATA_TIERS) },
+  }, async a => out(await tools.steer(a)));
+
   server.registerTool('augur_jobs', {
     title: 'List jobs', annotations: readOnly,
     description: 'Lists job metadata for the calling session, or every session with all. With a since cursor, returns changes.',

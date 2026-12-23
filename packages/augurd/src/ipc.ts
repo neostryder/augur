@@ -69,7 +69,7 @@ export function rotateWebToken(dir: string): string {
 export type Role = 'owner' | 'agent';
 
 /** What an agent token may call. Everything else, including every request that records a person's word (a prompt, a pick answer, a grade label) and the engine's settings, is the owner's. */
-export const AGENT_METHODS: ReadonlySet<string> = new Set(['ledger_list', 'ledger_get', 'ledger_counts', 'ledger_changes', 'ledger_watch', 'ledger_nodes', 'ledger_refresh', 'ledger_alerts', 'ledger_smoke_latest', 'ping', 'submit', 'submit_durable', 'submission', 'code', 'smoke', 'replay', 'status', 'list', 'events', 'logs', 'result', 'cancel', 'pick', 'pressure', 'balance', 'gate_status', 'gate_report', 'resets', 'reset_plan', 'routes', 'route_add', 'prose_add', 'prose_list', 'prose_status', 'backlog_add', 'backlog_list', 'backlog_status', 'share']);
+export const AGENT_METHODS: ReadonlySet<string> = new Set(['ledger_list', 'ledger_get', 'ledger_counts', 'ledger_changes', 'ledger_watch', 'ledger_nodes', 'ledger_refresh', 'ledger_alerts', 'ledger_smoke_latest', 'ping', 'submit', 'submit_durable', 'submission', 'steer', 'steer_status', 'code', 'smoke', 'replay', 'status', 'list', 'events', 'logs', 'result', 'cancel', 'pick', 'pressure', 'balance', 'gate_status', 'gate_report', 'resets', 'reset_plan', 'routes', 'route_add', 'prose_add', 'prose_list', 'prose_status', 'backlog_add', 'backlog_list', 'backlog_status', 'share']);
 
 /** A job request as an agent may make it: it cannot say a person is at the terminal or named the model, and it cannot waive the pick or quota checks. */
 export function attestAgentRequest(req: JobRequest): JobRequest {
@@ -156,6 +156,8 @@ export class IpcServer {
         const row = this.store.submission(durableRequestId(p.requestId));
         return row ? { id: row.id } : null;
       }
+      case 'steer': return this.sup.steer(p as unknown as Methods['steer']['params']);
+      case 'steer_status': return this.sup.steerStatus(p as unknown as Methods['steer_status']['params']);
       case 'submit':
       case 'submit_durable': {
         const request = (method === 'submit_durable' ? p.request : params) as JobRequest;

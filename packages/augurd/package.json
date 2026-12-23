@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "exports": { ".": "./src/index.ts", "./client": "./src/client.ts" },
+  "imports": { "#atomic-file": "./src/atomic-file.ts" },
   "scripts": {
     "typecheck": "tsc --noEmit -p .",
     "test": "node --import tsx --test test/gateway.node.ts && vitest run",

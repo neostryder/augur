@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { tierNote } from '@augur/dispatch-protocol';
 import type { Adapter, ExtractInput, Extraction, JobRequest, LaunchPlan, PlanContext, RouteConfig, UsageReport } from '@augur/dispatch-protocol';
 import { resolveAmbient } from '../charter.js';
+import { scriptPath } from '../paths.js';
 import { engineFailure, readTextIfExists, resolveExecutable } from './util.js';
 import type { Toolkit } from '@augur/dispatch-protocol';
 
@@ -50,7 +51,10 @@ export const codexExec: Adapter = {
   id: 'codex-exec', charterEngine: 'codex', transport: 'exec', toolkit: 'inject',
   capabilities: { permissionRequests: false, sessions: true, reportsUsage: true, sandboxed: false, isolatesWorkspace: false, enforcesReadOnly: false },
   envAllow: ['CODEX_HOME', 'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'SSL_CERT_FILE'],
+  attachmentKinds: () => ['image'],
   validate(route: RouteConfig) {
+    const transport = route.options?.transport;
+    if (transport !== undefined && transport !== 'exec' && transport !== 'app-server') return 'Use exec or app-server for the Codex transport.';
     const sb = route.options?.sandbox;
     if (sb !== undefined && !SANDBOXES.includes(String(sb))) return `sandbox must be one of ${SANDBOXES.join(', ')}`;
     if (route.options?.prefixArgsJson !== undefined) { try { if (!Array.isArray(JSON.parse(String(route.options.prefixArgsJson)))) return 'prefixArgsJson must be an array'; } catch { return 'prefixArgsJson is not valid JSON'; } }
@@ -73,23 +77,39 @@ export const codexExec: Adapter = {
     const schemaArgs = request.schema ? ['--output-schema', join(ctx.jobDir, 'output-schema.json')] : [];
     const command = typeof o.command === 'string' ? o.command : findMaintainedCodex() ?? resolveExecutable('codex')?.command ?? 'codex';
     const prefix: string[] = typeof o.prefixArgsJson === 'string' ? JSON.parse(o.prefixArgsJson) as string[] : [];
+    const images = (ctx.attachments ?? []).filter(item => item.kind === 'image');
+    const imageArgs = images.flatMap(item => ['--image', item.path]);
+    if (o.transport === 'app-server') {
+      if (request.conversation) throw new Error('Use a one-turn job with the App Server transport.');
+      if (/\.(cmd|bat)$/i.test(command)) throw new Error('Set command to the native Codex executable for the App Server transport.');
+      const ambient = resolveAmbient(o.ambient, ctx.ambient) === 'trim' ? CODEX_AMBIENT_OFF.flatMap(feature => ['--disable', feature]) : [];
+      const sandbox = request.tools === 'read' || request.tools === 'none' ? 'read-only' : o.sandbox ?? 'workspace-write';
+      return {
+        command: process.execPath, args: [scriptPath(import.meta.url, 'codex-app-call')], cwd: request.cwd, env: {}, files,
+        stdin: JSON.stringify({
+          command, args: [...prefix, ...configArgs, ...ambient, ...codexToolkitArgs(ctx.toolkit)],
+          cwd: request.cwd, dir: ctx.jobDir, model: o.model, sandbox, images: images.map(item => item.path),
+          prompt: tierNote(request.tools, ctx.prompt), outputSchema: request.schema,
+        }),
+      };
+    }
     if (ctx.resume && !ctx.resume.fresh) {
       // Resume keeps the sandbox from the first turn, so it sets no sandbox or model. It still takes --json and -o, so the answer and usage come back as on a first turn.
       if (!ctx.resume.id) throw new Error(`conversation ${ctx.resume.name} has no session id to resume`);
       const resumeArgs = [...prefix, 'exec', 'resume', '--skip-git-repo-check', '--json', '-o', join(ctx.jobDir, 'last-message.txt'), ctx.resume.id];
-      resumeArgs.push(...configArgs, ...schemaArgs);
+      resumeArgs.push(...configArgs, ...schemaArgs, ...imageArgs);
       resumeArgs.push(...codexToolkitArgs(ctx.toolkit));
       // `-` reads the prompt from standard input, so a long one stays under the command-line limit.
-      resumeArgs.push('-');
+      resumeArgs.push(...(images.length ? ['--'] : []), '-');
       return { command, args: resumeArgs, cwd: request.cwd, env: {}, files, stdin: tierNote(request.tools, ctx.prompt), doneMarker: 'turn.completed' };
     }
     const sandbox = typeof o.sandbox === 'string' ? o.sandbox : 'danger-full-access';
     const args = [...prefix, 'exec', '--skip-git-repo-check', '--json', '-o', join(ctx.jobDir, 'last-message.txt'), '--sandbox', sandbox];
     if (resolveAmbient(o.ambient, ctx.ambient) === 'trim') for (const feature of CODEX_AMBIENT_OFF) args.push('--disable', feature);
     if (typeof o.model === 'string') args.push('-m', o.model);
-    args.push(...configArgs, ...schemaArgs);
+    args.push(...configArgs, ...schemaArgs, ...imageArgs);
     args.push(...codexToolkitArgs(ctx.toolkit));
-    args.push('-');
+    args.push(...(images.length ? ['--'] : []), '-');
     return { command, args, cwd: request.cwd, env: {}, files, stdin: tierNote(request.tools, ctx.prompt), doneMarker: 'turn.completed' };
   },
   extract(input: ExtractInput): Extraction {
