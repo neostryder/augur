@@ -70,6 +70,7 @@ describe('claude launch plans', () => {
     expect(plan.args).not.toContain('--fallback-key-name');
     expect(plan.args).not.toContain('--bare');
     expect(plan.args).toContain('--strict-mcp-config');
+    expect(value(plan.args, '--setting-sources')).toBe('');
     expect(value(plan.args, '--tools')).toBe('Read,Grep,Glob');
   });
   it.each(['none', 'read', 'write', 'full'] as const)('restricts the %s tier and applies default caps', tools => {
@@ -78,6 +79,7 @@ describe('claude launch plans', () => {
     expect(args.slice(0, 7)).toEqual(['-p', '--output-format', 'json', '--model', 'claude-fixture', '--max-turns', '400']);
     expect(args.join(' ')).not.toMatch(/budget/i);
     expect(args).toContain('--bare');
+    expect(args).not.toContain('--setting-sources');
     expect(args).toContain('--no-session-persistence');
     expect(value(args, '--permission-mode')).toBe(tools === 'none' || tools === 'read' ? 'dontAsk' : 'bypassPermissions');
     if (tools === 'none') expect(value(args, '--tools')).toBe('');
@@ -235,7 +237,7 @@ describe('claude key wrapper', () => {
   it.each(['claude.ai', 'api_key', 'signed-out'])('uses only a first-party signed-in subscription (%s)', async authMethod => {
     const file = join(temp(), 'subscription.cjs');
     writeFileSync(file, `
-      if (process.argv[2] === 'auth') {
+      if (process.argv.slice(2).join(' ') === '--setting-sources  auth status --json') {
         process.stdout.write(JSON.stringify({
           loggedIn: process.env.AUTH_METHOD !== 'signed-out',
           authMethod: process.env.AUTH_METHOD,
