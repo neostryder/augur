@@ -69,12 +69,15 @@ export const claudeExec: Adapter = {
     if (!exe) throw new Error('claude was not found on PATH; set the command route option');
     const o = route.options, effort = request.effort ?? optStr(o, 'effort');
     const subscription = route.model.startsWith('claude/');
+    const webTools = request.tools === 'read' && o?.allowWeb ? ['WebSearch', 'WebFetch'] : [];
     if (effort !== undefined && !EFFORTS.includes(effort)) throw new Error(`effort must be one of ${EFFORTS.join(', ')}`);
     const args = ['-p', '--output-format', 'json', '--model', optStr(o, 'model') as string, '--max-turns', String(optNum(o, 'maxTurns') ?? 400)];
     if (subscription) args.push('--setting-sources', '');
     else if (resolveAmbient(o?.ambient, ctx.ambient ?? 'trim') === 'trim') args.push('--bare');
     if (request.tools === 'none') args.push('--tools', '', '--permission-mode', 'dontAsk');
-    else if (request.tools === 'read') args.push('--tools', `Read,Grep,Glob${o?.allowWeb ? ',WebSearch,WebFetch' : ''}`, '--permission-mode', 'dontAsk', '--disallowedTools', 'Edit,Write,NotebookEdit,Bash,PowerShell');
+    else if (request.tools === 'read') {
+      args.push('--tools', ['Read', 'Grep', 'Glob', ...webTools].join(','), '--permission-mode', 'dontAsk', '--disallowedTools', 'Edit,Write,NotebookEdit,Bash,PowerShell');
+    }
     else args.push('--permission-mode', 'bypassPermissions');
     const toolkitArgs = claudeToolkitArgs(ctx.toolkit);
     args.push(...toolkitArgs);
@@ -82,7 +85,10 @@ export const claudeExec: Adapter = {
     if (subscription && (request.tools === 'none' || request.tools === 'read')) {
       args.push('--settings', JSON.stringify({ disableAllHooks: true }));
     }
-    if (request.tools === 'none' || request.tools === 'read') for (const name of Object.keys(ctx.toolkit?.mcp ?? {})) args.push('--allowedTools', `mcp__${name}`);
+    if (request.tools === 'none' || request.tools === 'read') {
+      const allowed = [...webTools, ...Object.keys(ctx.toolkit?.mcp ?? {}).map(name => `mcp__${name}`)];
+      if (allowed.length) args.push('--allowedTools', allowed.join(','));
+    }
     if (effort) args.push('--effort', effort);
     if (ctx.resume) {
       if (!ctx.resume.id) throw new Error(`conversation ${ctx.resume.name} has no session id${ctx.resume.fresh ? '' : ' to resume'}`);
