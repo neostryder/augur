@@ -413,9 +413,9 @@ Runs the Copilot CLI in prompt mode with all tools allowed, so a read-only job i
 | `envAllow` | text | Names of environment variables the harness may read, separated by commas. Nothing else from the service is passed on. |
 | `ambient` | keep, trim | Whether the harness loads its own extra instructions, tools and plugins on this route. trim turns them off, keep leaves them on, and Default follows the service's Harness context setting. |
 
-#### `claude-exec`: Claude Code on the API key
+#### `claude-exec`: Claude Code (claude-exec)
 
-Runs Claude Code with an Anthropic API key. Read jobs restrict built-in tools to Read, Grep, and Glob. Write and full jobs approve every tool.
+Runs Claude models through the local Claude Code executable. Labels under claude/* use your claude.ai subscription login, and labels under claude-api/* use the configured Anthropic API key.
 
 | Option | Value | What it does |
 | --- | --- | --- |
@@ -423,13 +423,13 @@ Runs Claude Code with an Anthropic API key. Read jobs restrict built-in tools to
 | `effort` | low, medium, high, xhigh, max | The request effort overrides this route setting. Leave empty for the harness default. |
 | `command` | text | Full path to the harness, for when it is not on the search path. |
 | `maxTurns` | number | A whole number from 1 to 500. Defaults to 400, a guard against a runaway loop, and is always passed to the harness. |
-| `keySource` | store, env | store, the default, reads the route key and falls back to the Anthropic provider key saved in Settings. env reads the variable named by apiKeyEnv. |
+| `keySource` | store, env | claude/* labels use the claude.ai login in Claude Code and need no API key. claude-api/* labels read the Anthropic API key from the store or environment. |
 | `apiKeyEnv` | text | The environment variable name, required when keySource is env. The value must be an Anthropic API key starting with sk-ant-. |
-| `ambient` | keep, trim | The route overrides the service setting. With neither set, trim adds --bare. keep loads profile instructions, hooks, plugins, and settings on every turn. |
+| `ambient` | keep, trim | Ambient trim applies to API-key runs only. Subscription runs use Claude Code's regular mode because bare mode skips subscription login. |
 | `allowWeb` | false, true | A boolean, false by default. true adds WebSearch and WebFetch to read jobs. A none job still has no built-in tools. |
 | `envAllow` | text | Extra environment variable names, separated by commas. ANTHROPIC_ and CLAUDE_CODE_ names are refused; the wrapper controls Anthropic authentication. |
 
-With no route or service setting, ambient defaults to trim. Trim adds --bare, which skips hooks, plugins, auto-memory, keychain reads, and CLAUDE.md discovery. keep loads profile context and bills it on each turn. Every job sets maxTurns and maxBudgetUsd, defaulting to 40 turns and 2 dollars. The wrapper reads the key from the key store, so the stored key never reaches the service or a job file. An environment source is also available.
+The claude executable must be on PATH or configured on the route. Runs default to 400 max turns with no dollar cap.
 
 #### `grok-exec`: Grok CLI
 
@@ -552,11 +552,11 @@ Runs any command the route names, with no checks on what it does. It is off unle
 
 <!-- adapter-reference:end -->
 
-#### Running Claude Code on the API key
+#### Running Claude Code
 
-The `claude-exec` adapter runs `claude -p` with tools, while `anthropic-api` remains a text-only HTTP route. Set `model` and save an Anthropic API key for the route, or use the provider key saved in Settings. Every job passes a turn count and dollar cap. A job that reaches either cap fails without holding the route for a spent provider allowance.
+The `claude-exec` adapter runs Claude models through the local Claude Code executable, which must be on PATH or configured on the route. Policy labels under `claude/*` use Claude Code's existing claude.ai subscription login, while labels under `claude-api/*` use the configured Anthropic API key from the store or environment. When `claude-exec` is enabled, confirmed Claude subscription models get default routes named `claude-opus`, `claude-sonnet`, and `claude-haiku`, each following the approved model ID in the rules. An explicit route for one of these labels takes precedence over its default. Before sending the prompt on a subscription run, Augur checks the Claude Code login and strips auth environment overrides. Subscription runs use regular mode because Claude Code's bare mode skips subscription auth, so ambient trim applies to API-key runs only. `maxTurns` defaults to 400, and there is no dollar cap. If the login check fails, run `claude auth status` to see the current state and `claude auth login` to sign in.
 
-With no route or service setting, this adapter trims profile context through `--bare`. Set `ambient: trim` on the route to trim it even when the service keeps context. `ambient: keep` loads the service account's profile instructions, hooks, plugins, and settings on every turn, increasing billed input. Read jobs use Read, Grep, and Glob; `allowWeb: true` also enables WebSearch and WebFetch. The none tier disables built-in tools. A toolkit can add its named MCP servers to either tier.
+Read jobs use Read, Grep, and Glob; `allowWeb: true` also enables WebSearch and WebFetch. The none tier disables built-in tools. A toolkit can add its named MCP servers to either tier.
 
 A named conversation uses a UUID for its first session and resumes it on later jobs. A job without a named conversation disables transcript persistence. JSON schemas remain instructions in the prompt.
 
