@@ -13,9 +13,10 @@ it('reserves only one browser send and recovers both handoff receipts after rest
   const file = join(directory, 'receipts.db');
   const request_id = randomUUID(), attempt_id = randomUUID(), secondAttempt = randomUUID();
   const close: Array<() => Promise<void>> = [];
+  let approved = false;
   async function connect() {
     const db = new DatabaseSync(file);
-    const server = buildCopilotHandoff(db, 'test');
+    const server = buildCopilotHandoff(db, 'test', () => approved);
     const client = new Client({ name: 'test', version: '1' });
     const [a, b] = InMemoryTransport.createLinkedPair();
     await Promise.all([client.connect(a), server.connect(b)]);
@@ -41,11 +42,14 @@ it('reserves only one browser send and recovers both handoff receipts after rest
     expect((await first.call('status', {})).isError).toBe(true);
     expect((await first.call('prepare', args)).structuredContent).toMatchObject({ state: 'prepared', mode: 'research' });
     expect((await second.call('prepare', { mode: 'chat' })).isError).toBe(true);
+    const claimArgs = { route: args.route, browser, data_tier: 'public' };
+    expect((await first.call('claim', { ...claimArgs, attempt_id })).isError).toBe(true);
+    expect((await first.call('status', {})).structuredContent).toMatchObject({ state: 'prepared' });
+    approved = true;
     expect((await first.call('claim', { attempt_id, route: args.route })).isError).toBe(true);
-    expect((await first.call('claim', { attempt_id, route: args.route, browser: { ...browser, work_iq_enabled: false } })).isError).toBe(true);
-    expect((await first.call('claim', { attempt_id, route: args.route, browser: { ...browser, temporary_chat: true } })).isError).toBe(true);
-    expect((await first.call('claim', { attempt_id, route: 'm365-auto', browser })).isError).toBe(true);
-    const claimArgs = { route: args.route, browser };
+    expect((await first.call('claim', { ...claimArgs, attempt_id, browser: { ...browser, work_iq_enabled: false } })).isError).toBe(true);
+    expect((await first.call('claim', { ...claimArgs, attempt_id, browser: { ...browser, temporary_chat: true } })).isError).toBe(true);
+    expect((await first.call('claim', { ...claimArgs, attempt_id, route: 'm365-auto' })).isError).toBe(true);
     const claimed = await Promise.all([first.call('claim', { ...claimArgs, attempt_id }), second.call('claim', { ...claimArgs, attempt_id: secondAttempt })]);
     const permissions = claimed.map(({ structuredContent }) => (structuredContent as { maySubmit?: boolean } | undefined)?.maySubmit);
     const winning = permissions[0] ? attempt_id : secondAttempt;

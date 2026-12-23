@@ -1,13 +1,14 @@
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { DATA_TIERS, type DataTier } from '@augur/core';
 import { DURABLE_REQUEST_ID } from '@augur/dispatch-protocol';
 import { DatabaseSync } from 'node:sqlite';
 import { z } from 'zod';
 import { COPILOT_HANDOFF_COPY as copy } from './copilot-handoff-copy.js';
+import { COPILOT_LANDING_PAGE, COPILOT_ROUTES, type CopilotRoute } from './copilot-handoff-routes.js';
 
-const landingPage = 'https://copilot.cloud.microsoft/home';
 const uuid = z.string().regex(DURABLE_REQUEST_ID).transform(id => id.toLowerCase());
 const mode = z.enum(['chat', 'research']);
-const routes = ['m365-gpt', 'm365-opus', 'm365-auto'] as const;
+const routes = Object.keys(COPILOT_ROUTES) as CopilotRoute[];
 const route = z.enum(routes);
 const browser = z.strictObject({
   work_account_verified: z.literal(true), work_iq_enabled: z.literal(true), temporary_chat: z.literal(false),
@@ -30,7 +31,7 @@ const reply = (receipt: Receipt, fields: Record<string, unknown> = {}) => ({
 
 const refusal = (text: string) => ({ content: [{ type: 'text' as const, text }], isError: true as const });
 
-export function buildCopilotHandoff(db: DatabaseSync, version: string): McpServer {
+export function buildCopilotHandoff(db: DatabaseSync, version: string, approved: (route: CopilotRoute, tier?: DataTier) => boolean): McpServer {
   db.exec(`pragma journal_mode=WAL; pragma synchronous=FULL; pragma busy_timeout=5000;
     create table if not exists copilot_handoffs(
       request_id text primary key, mode text not null, state text not null,
@@ -56,7 +57,10 @@ export function buildCopilotHandoff(db: DatabaseSync, version: string): McpServe
 
   server.registerTool('copilot_handoff_routes', {
     description: copy.routes, annotations: { readOnlyHint: true, openWorldHint: false }, inputSchema: z.strictObject({}),
-  }, () => ({ content: [{ type: 'text', text: routes.join(', ') }], structuredContent: { routes, workIq: true, temporaryChat: false } }));
+  }, () => {
+    const approvals = Object.fromEntries(routes.map(route => [route, approved(route)]));
+    return { content: [{ type: 'text', text: routes.join(', ') }], structuredContent: { routes, approvals, workIq: true, temporaryChat: false } };
+  });
 
   server.registerTool('copilot_handoff_prepare', {
     description: copy.prepare, inputSchema: z.strictObject({ request_id: uuid, mode, route: route.default('m365-gpt') }),
@@ -65,7 +69,7 @@ export function buildCopilotHandoff(db: DatabaseSync, version: string): McpServe
     const receipt = row(request_id)!;
     if (receipt.mode !== mode) return refusal(copy.modeConflict);
     if (receipt.route !== route) return refusal(copy.routeConflict);
-    return reply(receipt, { url: landingPage });
+    return reply(receipt, { url: COPILOT_LANDING_PAGE });
   });
 
   server.registerTool('copilot_handoff_status', {
@@ -73,15 +77,16 @@ export function buildCopilotHandoff(db: DatabaseSync, version: string): McpServe
     inputSchema: z.strictObject({ request_id: uuid }),
   }, ({ request_id }) => {
     const receipt = row(request_id);
-    return receipt ? reply(receipt, { url: landingPage }) : refusal(copy.missing);
+    return receipt ? reply(receipt, { url: COPILOT_LANDING_PAGE }) : refusal(copy.missing);
   });
 
   server.registerTool('copilot_handoff_claim', {
-    description: copy.claim, inputSchema: z.strictObject({ request_id: uuid, attempt_id: uuid, route, browser }),
-  }, ({ request_id, attempt_id, route }) => {
+    description: copy.claim, inputSchema: z.strictObject({ request_id: uuid, attempt_id: uuid, route, data_tier: z.enum(DATA_TIERS), browser }),
+  }, ({ request_id, attempt_id, route, data_tier }) => {
     const before = row(request_id);
     if (!before) return refusal(copy.missing);
     if (before.route !== route) return refusal(copy.routeConflict);
+    if (!approved(route, data_tier)) return refusal(copy.approvalRequired);
     const changed = claim.run(attempt_id, Date.now(), request_id).changes;
     const receipt = row(request_id);
     return receipt ? reply(receipt, { maySubmit: Number(changed) === 1 }) : refusal(copy.missing);

@@ -6,6 +6,7 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ### Added
 
+- [Visible] [Platform] Microsoft 365 Copilot can appear in Settings with GPT, Opus, and Auto routes awaiting confirmation in Model rules.
 - [Visible] [Platform] The signed-in Microsoft 365 Copilot handoff offers GPT, Opus, and Auto. It requires Work IQ and a regular chat before a caller can claim Send.
 - [Visible] [Platform] Added an opt-in standalone MCP server for handing off chat and research requests to Microsoft 365 Copilot through the signed-in browser. It runs only for the approved local work workspace, reserves a single Send per request, and stores neutral receipt metadata without prompts or results.
 
