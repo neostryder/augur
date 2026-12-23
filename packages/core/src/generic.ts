@@ -1,6 +1,7 @@
 import type { GenericProviderDef, Host, ProviderPlugin } from './types.js';
 import { json, num, obj, round, iso, epoch } from './util.js';
 import { keyMayGoTo } from './net.js';
+import { m365Copilot } from './providers/m365-copilot.js';
 
 export function readPath(root: unknown, path: string): unknown {
   if (!path.startsWith('$')) throw new Error('Invalid path');
@@ -70,6 +71,7 @@ export function evaluate(expression: string, responses: Record<string, unknown>)
 }
 
 export function genericProvider(def: GenericProviderDef): ProviderPlugin {
+  if (def.id === m365Copilot.id && def.auth.type === 'none' && Object.keys(def.requests).length === 0) return m365Copilot;
   return {
     id: def.id, name: def.name, color: def.color, links: def.links ?? {}, needsLocalLogin: false,
     fields: def.auth.type === 'none' ? [] : [{ key: 'apiKey', label: 'API key', kind: 'secret', required: true }],

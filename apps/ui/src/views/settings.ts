@@ -1,4 +1,4 @@
-import { ALERT_KINDS, canPairPhone } from '@augur/core';
+import { ALERT_KINDS, COPILOT_HANDOFF_SITE, COPILOT_SESSION_SITE, canPairPhone } from '@augur/core';
 import type { AlertKind, AppConfig, ClaudeStatus, Outlet, Platform, ProviderPlugin, PushStatus, Snapshot } from '@augur/core';
 import type { UpdateState } from '../app';
 import { LEDGER_WEBHOOK_FORMAT, ledgerWebhookFormat, type LedgerAlertSettings } from '@augur/dispatch-protocol';
@@ -168,6 +168,8 @@ function providerCard(m: SettingsModel, pid: string): string {
   const unavailable = m.shellKind === 'pwa' && plugin.needsLocalLogin && !synced;
   const open = m.openProvider === pid;
   const color = (pc.settings.color as string) || (plugin.color?.light ?? 'var(--muted)');
+  const snap = m.snapshot?.providers[pid];
+  const webSessions = (snap?.notes as { webSessions?: Record<string, boolean> } | undefined)?.webSessions ?? {};
   let detail = '';
   if (open) {
     if (plugin.needsLocalLogin) {
@@ -187,7 +189,14 @@ function providerCard(m: SettingsModel, pid: string): string {
           ${has ? `<button class="btn small" data-secret-del="${esc(pid)}|${esc(f.key)}">${PROVIDER_TEXT.keyRemove}</button>` : ''}</div>
           ${f.help ? `<span class="help">${esc(f.help)}</span>` : ''}</div>`;
       } else if (f.kind === 'signin') {
-        const signedIn = ((m.snapshot?.providers[pid]?.notes as { webSessions?: Record<string, boolean> } | null | undefined)?.webSessions ?? {})[f.site ?? pid] === true;
+        if (pid === COPILOT_SESSION_SITE && pc.settings.browser !== 'Augur') {
+          const checkedAt = snap?.notes?.checkedAt;
+          const verified = snap?.ok && webSessions[COPILOT_HANDOFF_SITE] && typeof checkedAt === 'string';
+          const status = verified ? `Last verified ${ago(checkedAt)}.` : snap?.error ?? 'Waiting for the first verified browser check';
+          detail += `<div class="field"><label>Handoff browser sign-in</label><span class="help">${esc(status)}<br>If Copilot asks for a Microsoft sign-in, use your work account in the same browser that the work workspace uses for its handoff, since Augur checks that browser by default.</span></div>`;
+          continue;
+        }
+        const signedIn = webSessions[f.site ?? pid] === true && (pid !== COPILOT_SESSION_SITE || snap?.ok === true);
         if (m.shellKind === 'desktop' && !m.served) detail += `<div class="row"><label class="name">${esc(f.label)} ${signedIn ? `<span class="saved">${PROVIDER_TEXT.signedIn}</span>` : ''}${f.help ? `<span class="desc">${esc(f.help)}</span>` : ''}</label><button class="btn small" data-signin="${esc(f.site ?? pid)}">${signedIn ? 'Sign in again' : 'Sign in'}</button></div>`;
       } else if (f.kind === 'toggle') {
         detail += `<div class="row"><label class="name">${esc(f.label)}${f.help ? `<span class="desc">${esc(f.help)}</span>` : ''}</label>${toggle(`setting:${pid}:${f.key}`, !!pc.settings[f.key], f.label)}</div>`;
@@ -198,7 +207,6 @@ function providerCard(m: SettingsModel, pid: string): string {
         detail += `<div class="field"><label for="${id}">${esc(f.label)}</label><input type="text" id="${id}" data-field="${esc(pid)}|${esc(f.key)}" value="${esc(pc.settings[f.key] ?? '')}" placeholder="${esc(f.placeholder ?? '')}">${f.help ? `<span class="help">${esc(f.help)}</span>` : ''}</div>`;
       }
     }
-    const snap = m.snapshot?.providers[pid];
     const items = [...(snap?.meters ?? []).map((x) => ({ id: x.id, label: x.label })), ...(snap?.money ?? []).map((x) => ({ id: '$' + x.id, label: x.label }))];
     if (items.length) {
       const hidden = m.config.layout.hiddenMeters[pid] ?? [];

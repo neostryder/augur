@@ -273,6 +273,7 @@ export class Supervisor {
   /** Why a route cannot start a job right now, in the words a job would be refused with, or null when it can. */
   /** Why a route cannot run, or null. `name` is the route's name in routes.json; a route whose key is kept in the key store needs it to look the key up. */
   routeProblem(route: RouteConfig, name?: string): string | null {
+    if (route.adapter === 'm365-handoff') return 'Use the signed-in Microsoft 365 Copilot handoff from the work workspace.';
     if (route.model.startsWith('claude/') && route.adapter !== 'claude-exec') return 'Claude subscription routes require the claude-exec adapter. Set this route\'s adapter to claude-exec, or use a claude-api/* label with an Anthropic API key.';
     const adapter = this.adapterFor(route);
     if (!adapter) return `Adapter ${route.adapter} is not enabled.`;

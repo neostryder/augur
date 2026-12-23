@@ -25,6 +25,7 @@ const entries = {
   'gateway-call': join(root, 'packages/augurd/src/gateway-call.ts'),
   augur: join(root, 'packages/dispatch-cli/src/main.ts'),
   'augur-mcp': join(root, 'packages/mcp/src/main.ts'),
+  'augur-copilot-handoff': join(root, 'packages/mcp/src/copilot-handoff-main.ts'),
   'jev-gateway': join(root, 'packages/jev-gateway/src/main.ts'),
 };
 // Adapters kept on one computer are bundled beside the service when their folder is present, and are absent from every other build.

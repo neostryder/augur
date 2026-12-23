@@ -4,6 +4,7 @@ import { genericProvider } from './generic.js';
 import { fetchStatus } from './status.js';
 import { HttpError, userError } from './util.js';
 import { withResetSettings } from './reset-weeks.js';
+import { COPILOT_SESSION_SITE, COPILOT_SIGN_IN_REQUIRED } from './providers/m365-copilot.js';
 
 export interface CollectOptions {
   /** Refresh every provider now, ignoring per-provider intervals. */
@@ -39,6 +40,7 @@ export function dueProviders(config: AppConfig, previous: Snapshot | null | unde
 /** Some providers report credential failures in their own response instead of an HTTP status. */
 export function credentialFailure(plugin: ProviderPlugin, error: unknown): ProviderSnapshot['credentialIssue'] {
   const message = error instanceof Error ? error.message : typeof error === 'string' ? error : '';
+  if (plugin.id === COPILOT_SESSION_SITE && message === COPILOT_SIGN_IN_REQUIRED) return 'session';
   if (plugin.fields.some(field => field.kind === 'secret')) {
     if (/^No (?:API |admin |manage )?key yet\./i.test(message)) return 'missing';
     if ((error instanceof HttpError && [401, 403].includes(error.status)) ||

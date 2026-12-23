@@ -69,6 +69,14 @@ fn sign_in_site(id: &str) -> &str {
 
 fn site(id: &str) -> Option<Site> {
     match id {
+        "m365-copilot" => Some(Site {
+            title: "Sign in to Microsoft 365 Copilot",
+            sign_in_url: "https://copilot.cloud.microsoft/home",
+            read_url: "https://copilot.cloud.microsoft/home",
+            script: M365_COPILOT_SCRIPT,
+            cache_for: CACHE_FOR,
+            timeout_message: "The Augur browser did not verify Microsoft 365 Copilot sign-in.",
+        }),
         "typesafe" => Some(Site {
             title: "Sign in to TypeSafe",
             sign_in_url: "https://console.typesafe.ai/",
@@ -115,6 +123,7 @@ fn site(id: &str) -> Option<Site> {
 
 // The reader script lives in its own file so the core tests can run it against saved page text.
 const TYPESAFE_SCRIPT: &str = include_str!("readers/typesafe.js");
+const M365_COPILOT_SCRIPT: &str = include_str!("readers/m365-copilot.js");
 const CLAUDE_SCRIPT: &str = include_str!("readers/claude.js");
 const CONSOLE_SCRIPT: &str = include_str!("readers/console.js");
 const OPENAI_SCRIPT: &str = include_str!("readers/openai.js");
