@@ -395,6 +395,7 @@ Runs codex exec. A read-only job is stated in the prompt, and Codex is not held 
 | `model` | text | Passed to codex as its model. Leave empty for the model codex chooses. |
 | `effort` | text | Passed to the harness as its effort setting. Leave empty for its default. |
 | `command` | text | Full path to the harness, for when it is not on the search path. |
+| `transport` | exec, app-server | Choose app-server for live steering on a single turn. Existing routes use exec. |
 | `serviceTier` | text | Sets service_tier on first and resumed turns. Takes 1 to 16 letters, digits, or hyphens. Leave empty to use the default. |
 | `serviceTierUntil` | text | Last local calendar date to apply the service tier, in YYYY-MM-DD form. Leave empty to apply the tier without an end date. |
 | `sandbox` | read-only, workspace-write, danger-full-access | The sandbox codex runs in. On Windows the stricter ones can fail to start, which is why the default is danger-full-access. |
@@ -412,6 +413,7 @@ Runs the Copilot CLI in prompt mode with all tools allowed, so a read-only job i
 | `effort` | text | Passed to the harness as its effort setting. Leave empty for its default. |
 | `envAllow` | text | Names of environment variables the harness may read, separated by commas. Nothing else from the service is passed on. |
 | `ambient` | keep, trim | Whether the harness loads its own extra instructions, tools and plugins on this route. trim turns them off, keep leaves them on, and Default follows the service's Harness context setting. |
+| `vision` | json | Set to true for a route whose model accepts image attachments. |
 
 #### `claude-exec`: Claude Code (claude-exec)
 
@@ -420,6 +422,8 @@ Runs Claude models through the local Claude Code executable. Labels under claude
 | Option | Value | What it does |
 | --- | --- | --- |
 | `model` (required) | text | The Anthropic model id. |
+| `transport` | exec, stream-json | Choose stream-json to steer an active turn through MCP. Existing routes use exec. |
+| `vision` | json | Set to true for a route whose model accepts image attachments. |
 | `effort` | low, medium, high, xhigh, max | The request effort overrides this route setting. Leave empty for the harness default. |
 | `command` | text | Full path to the harness, for when it is not on the search path. |
 | `maxTurns` | number | A whole number from 1 to 500. Defaults to 400, a guard against a runaway loop, and is always passed to the harness. |

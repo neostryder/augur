@@ -46,6 +46,8 @@ export interface RouteCapabilities {
   embed: boolean;
   /** The route turns an audio attachment into text. */
   transcribe: boolean;
+  outputs?: Array<'text' | 'image' | 'audio' | 'video' | 'vectors'>;
+  liveSteering?: boolean;
   /** The route scores text or images for objectionable content and returns flags and raw scores. */
   moderate?: boolean;
   /** Largest image or audio attachment in megabytes, set only when the route takes that kind. */
@@ -59,7 +61,9 @@ export interface RouteCapabilities {
 
 /** A short phrase for a route's capabilities, such as `sees images, embeds` or `text prompts only`. */
 export function describeCapabilities(c: RouteCapabilities): string {
-  const parts = [c.vision && 'sees images', c.transcribe && 'transcribes audio', c.embed && 'embeds text', c.moderate && 'moderates content'].filter(Boolean);
+  const parts = [c.vision && 'sees images', c.transcribe && 'transcribes audio', c.embed && 'embeds text', c.moderate && 'moderates content',
+    c.outputs?.includes('image') && 'generates images', c.outputs?.includes('audio') && 'generates audio',
+    c.outputs?.includes('video') && 'generates video', c.liveSteering && 'accepts live steering'].filter(Boolean);
   return parts.length ? parts.join(', ') : 'text prompts only';
 }
 

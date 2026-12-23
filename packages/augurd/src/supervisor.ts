@@ -30,7 +30,8 @@ export const REJECTION_CATEGORIES = {
 import { loadToolkits } from './toolkits.js';
 import { fillJobName, fillJobSummary, type JobSummarizer } from './job-summary.js';
 import { inferStamp, type PeerInfo } from './job-stamp.js';
-import { DURABLE_TEXT, validStamp } from '@augur/dispatch-protocol';
+import { DURABLE_REQUEST_ID, DURABLE_TEXT, validStamp } from '@augur/dispatch-protocol';
+import { activeCodexTurn, closeSteering, queueSteer, readSteer } from './codex-steering.js';
 import { SMOKE_EVAL_TIMEOUT_S, looksLikeSecretValue, smokeOverhead } from '@augur/dispatch-protocol';
 import type { Extraction, Methods, SmokeResult } from '@augur/dispatch-protocol';
 import { SMOKE_EVAL_PROMPT, SMOKE_EVAL_VERSION, SMOKE_FILE, smokeFileProblem } from './smoke-eval.js';
@@ -281,12 +282,17 @@ export class Supervisor {
 
   /** What the route takes, from its adapter and options. A route whose adapter is not enabled takes nothing. */
   routeCapabilities(route: RouteConfig): RouteCapabilities {
-    const attachments = this.adapterFor(route)?.attachmentKinds?.(route) ?? [];
+    const adapter = this.adapterFor(route);
+    const attachments = adapter?.attachmentKinds?.(route) ?? [];
     const mode = optStr(route.options, 'mode');
     const embed = mode === 'embeddings', maxInput = optNum(route.options, 'maxInput');
     const dimensions = optNum(route.options, 'dimensions');
+    const output = adapter?.id === 'fal-api' ? 'video' : mode === 'images' ? 'image' : mode === 'speak' ? 'audio' : embed ? 'vectors' : 'text';
     return {
       attachments, vision: attachments.includes('image'), embed, transcribe: attachments.includes('audio'), ...(mode === 'moderation' ? { moderate: true } : {}),
+      ...(adapter ? { outputs: [output] } : {}),
+      ...((adapter?.id === 'codex-exec' && route.options?.transport === 'app-server') ||
+        (adapter?.id === 'claude-exec' && route.options?.transport === 'stream-json') ? { liveSteering: true } : {}),
       ...(attachments.includes('image') ? { maxImageMb: optMb(route, 'maxImageMb', 10) } : {}),
       ...(attachments.includes('audio') ? { maxAudioMb: optMb(route, 'maxAudioMb', 25) } : {}),
       ...(maxInput !== undefined ? { maxInput } : {}),
@@ -1740,6 +1746,7 @@ export class Supervisor {
     this.submitted.delete(id);
     this.codingTripwires.delete(id);
     const file = readJobFile(join(this.jobDir(id), 'job.json')), rec = this.d.store.get(id);
+    if (rec?.adapter === 'codex-exec') closeSteering(this.jobDir(id));
     if (file && !file.redact) return;
     if (file) atomicWrite(join(this.jobDir(id), 'job.json'), JSON.stringify({ ...file,
       args: file.args.map((a, i) => file.promptArgs.includes(i) ? '<prompt>' : a), files: file.files.map(f => ({ ...f, content: '' })),
@@ -1863,6 +1870,35 @@ export class Supervisor {
     store.transition(id, 'cancel_requested', {}, at);
     this.tick();
     return { ok: true, state: store.get(id)?.state ?? 'cancel_requested' };
+  }
+
+  steerStatus({ id, requestId }: Methods['steer_status']['params']): Methods['steer_status']['result'] {
+    const job = this.d.store.get(id);
+    if (!job || (job.adapter !== 'codex-exec' && job.adapter !== 'claude-exec')) return null;
+    const dir = this.jobDir(id);
+    return { activeTurnId: job.state === 'running' ? activeCodexTurn(dir) : null, receipt: requestId ? readSteer(dir, requestId) : null };
+  }
+
+  steer({ id, requestId, turnId, text, dataTier }: Methods['steer']['params']): Methods['steer']['result'] {
+    const job = this.d.store.get(id);
+    if (!job || (job.adapter !== 'codex-exec' && job.adapter !== 'claude-exec')) return { rejected: { code: 'unknown_job', reason: 'No local steerable job matches this ID.' } };
+    if (typeof requestId !== 'string' || !DURABLE_REQUEST_ID.test(requestId) || typeof turnId !== 'string' || !turnId ||
+        typeof text !== 'string' || !text.trim() || text.length > 16000 || !DATA_TIERS.includes(dataTier)) {
+      return { rejected: { code: 'bad_request', reason: 'Give a request UUID, active turn ID, data tier, and up to 16000 characters of steering text.' } };
+    }
+    requestId = requestId.toLowerCase();
+    if (DATA_TIERS.indexOf(dataTier) > DATA_TIERS.indexOf(job.dataTier)) {
+      return { rejected: { code: 'data_tier_too_high', reason: 'The steering text exceeds the job data tier.' } };
+    }
+    const dir = this.jobDir(id);
+    const existing = readSteer(dir, requestId);
+    if (existing) return existing.turnId === turnId ? existing : { rejected: { code: 'bad_request', reason: 'This steering request ID belongs to another turn.' } };
+    const off = this.d.jobsOff?.();
+    if (off) return { rejected: { code: 'jobs_off', reason: off } };
+    if (job.state !== 'running' || activeCodexTurn(dir) !== turnId) {
+      return { rejected: { code: 'bad_request', reason: 'The requested turn is no longer active.' } };
+    }
+    return queueSteer(dir, requestId, turnId, text);
   }
 
   logs(id: string, stream: 'stdout' | 'stderr' = 'stdout', offset = 0, limit = 65536): { text: string; next: number; done: boolean } | null {

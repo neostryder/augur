@@ -314,7 +314,7 @@ describe('the control endpoint', () => {
     const rej = await call('submit', request({ route: 'ask' }, e.root), o);
     expect(rej).toMatchObject({ rejected: { code: 'ask_first' } });
     const routes = await call('routes', undefined, o);
-    expect(routes.find(r => r.name === 'fake')).toEqual({ name: 'fake', model: 'test/fake', adapter: 'codex-exec', destination: null, problem: null, capabilities: { attachments: [], vision: false, embed: false, transcribe: false } });
+    expect(routes.find(r => r.name === 'fake')).toEqual({ name: 'fake', model: 'test/fake', adapter: 'codex-exec', destination: null, problem: null, capabilities: { attachments: ['image'], vision: true, embed: false, transcribe: false, maxImageMb: 10, outputs: ['text'] } });
     expect(JSON.stringify(routes)).not.toContain('prefixArgs');
   });
 

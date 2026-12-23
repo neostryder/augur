@@ -1,13 +1,16 @@
 // The wrapper reads credentials outside the service so plans and job files never carry a key.
 import { execFileSync, spawn } from 'node:child_process';
 import { Transform } from 'node:stream';
+import { json } from 'node:stream/consumers';
 import { missingKeyMessage, resolveApiKey } from './api-key.ts';
+import { runClaudeStream } from './claude-stream.ts';
 
 const all = process.argv.slice(2), separator = all.indexOf('--');
 const args = separator < 0 ? all : all.slice(0, separator);
 const opt = (name: string): string | undefined => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
 const exe = opt('--exe'), keyEnv = opt('--key-env'), keyName = opt('--key-name');
 const subscription = args.includes('--subscription');
+const steerDir = opt('--steer-dir');
 if (!exe || separator < 0 || (!subscription && !keyEnv && !keyName)) { console.error('missing --exe, authentication mode, or -- separator'); process.exit(64); }
 let prefix: unknown;
 try { prefix = JSON.parse(opt('--exe-prefix-json') ?? '[]'); } catch { console.error('--exe-prefix-json must be a JSON array of strings'); process.exit(64); }
@@ -52,9 +55,9 @@ const scrub = new Transform({
   flush(done) { this.push(pending); done(); },
 });
 child.stderr.setEncoding('utf8');
-child.stdout.pipe(process.stdout);
+if (!steerDir) child.stdout.pipe(process.stdout);
 child.stderr.pipe(scrub).pipe(process.stderr);
-process.stdin.pipe(child.stdin);
+if (!steerDir) process.stdin.pipe(child.stdin);
 child.stdin.on('error', () => { /* The child can reject a prompt before standard input ends. */ });
 child.on('error', () => { console.error('could not start claude'); process.exitCode = 69; });
 child.on('close', code => { process.stdin.unpipe(child.stdin); process.stdin.pause(); process.exitCode ??= code ?? 1; });
@@ -69,3 +72,15 @@ for (const signal of ['SIGTERM', 'SIGINT'] as const) process.on(signal, () => {
     killer.on('close', () => process.exit(code));
   } else { child.kill(signal); process.exit(code); }
 });
+
+if (steerDir) {
+  try {
+    const prompt = await json(process.stdin);
+    if (!prompt || typeof prompt !== 'object') throw new Error();
+    await runClaudeStream(child, steerDir, prompt);
+  } catch {
+    console.error('Claude Code streaming input failed.');
+    child.stdin.end();
+    process.exitCode = 69;
+  }
+}

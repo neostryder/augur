@@ -337,6 +337,16 @@ export function createTools(deps: McpDeps) {
       : { text: r.changes.map(c => 'job' in c ? `${c.cursor}  ${jobLine(c.job)}` : '').join('\n') || 'No matching changes.', data: { ...r } });
   }
 
+  async function steerStatus(a: { id: string; request_id?: string }): Promise<ToolResult> {
+    return guarded(() => d.call('steer_status', { id: a.id, requestId: a.request_id }, d.opts), r =>
+      r ? { text: r.receipt?.state ?? r.activeTurnId ?? 'No active steerable turn.', data: r } : fail('No local steerable job matches this ID.'));
+  }
+
+  async function steer(a: { id: string; request_id: string; turn_id: string; text: string; data_tier: DataTier }): Promise<ToolResult> {
+    return guarded(() => d.call('steer', { id: a.id, requestId: a.request_id, turnId: a.turn_id, text: a.text, dataTier: a.data_tier }, d.opts), r =>
+      'rejected' in r ? fail(r.rejected.reason, { rejected: r.rejected }) : { text: r.state, data: { ...r } });
+  }
+
   async function jobCounts(a: LedgerFilters): Promise<ToolResult> {
     return guarded(() => d.call('ledger_counts', query(a), d.opts), counts => ({ text: Object.entries(counts).map(([state, n]) => `${state}: ${n}`).join('\n'), data: { counts } }));
   }
@@ -565,7 +575,7 @@ export function createTools(deps: McpDeps) {
     return `${x.id}  ${x.author}  ${x.status}  ${x.route}  activity=${x.activity} requester=${x.requester} repo=${x.repo}  data=${x.data} tools=${x.tools} output=${x.output} cwd=${x.cwd} prompt=${source} estimate=${x.estimate ?? 1} deadline=${x.deadline ?? 'none'}  ${x.task}`;
   }
 
-  return { models, aliases, pick, run, code, smoke, share, replay, job, result, jobs, jobCounts, nodes, alerts, cancel, pressure, balance, resets, resetPlan, routes, routeAdd, policy, editPolicy, pickPreview, proseAdd, proseList, proseStatus, gateStatus, gateReport, backlogAdd, backlogList, backlogStatus };
+  return { models, aliases, pick, run, code, smoke, share, replay, job, result, jobs, steer, steerStatus, jobCounts, nodes, alerts, cancel, pressure, balance, resets, resetPlan, routes, routeAdd, policy, editPolicy, pickPreview, proseAdd, proseList, proseStatus, gateStatus, gateReport, backlogAdd, backlogList, backlogStatus };
 }
 
 export type Tools = ReturnType<typeof createTools>;

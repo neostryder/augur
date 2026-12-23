@@ -708,12 +708,12 @@ describe('augur run attachments', () => {
     expect(p.repeated.get('attach')).toEqual(['a.txt', 'b.png']);
     expect(p.flags.get('urgent')).toBe(true);
   });
-  it('sends the files to the service, which refuses them on a route that takes none', async () => {
+  it('sends the files to the service, which refuses text on an image-only route', async () => {
     const { e, run } = await boot();
     writeFileSync(join(e.root, 'a.txt'), 'hello');
     const r = await run(['run', 'fake', '--prompt', 'SLEEP 0', '--attach', join(e.root, 'a.txt'), '--urgent']);
     expect(r.code).not.toBe(0);
-    expect(r.err).toContain('Rejected (attachment_rejected): Route fake takes no attachments.');
+    expect(r.err).toContain('Rejected (attachment_rejected): Route fake takes image attachments, not text.');
   });
 });
 

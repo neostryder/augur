@@ -36,6 +36,9 @@ export function copilotToolkitArgs(kit: Toolkit | undefined): string[] {
 export const copilotExec: Adapter = {
   id: 'copilot-exec', charterEngine: 'copilot', transport: 'exec', toolkit: 'inject',
   capabilities: { permissionRequests: false, sessions: false, reportsUsage: true, sandboxed: false, isolatesWorkspace: false, enforcesReadOnly: false },
+  attachmentKinds(route) {
+    return route.options?.vision === true ? ['image'] : [];
+  },
   envAllow: ['COPILOT_HOME', 'GH_TOKEN', 'GITHUB_TOKEN', 'HTTPS_PROXY', 'HTTP_PROXY', 'NO_PROXY', 'SSL_CERT_FILE'],
   validate(route: RouteConfig) {
     if (!optStr(route.options, 'model')) return 'route option model is required';
@@ -44,6 +47,7 @@ export const copilotExec: Adapter = {
   plan(request: JobRequest, route: RouteConfig, ctx: PlanContext): LaunchPlan {
     const exe = command(route) as { command: string; prefix: string[] };
     const args = [...exe.prefix, '-p', tierNote(request.tools, ctx.prompt), '--model', optStr(route.options, 'model') as string, '--allow-all-tools', '--no-color'];
+    for (const attachment of ctx.attachments ?? []) args.push('--attachment', attachment.path);
     // From the ai-cli-toolkit copilot dispatch. Measured 2026-09-29: 103.8k input tokens with the ambient instruction file against 14.1k with these flags, plus the built-in MCP schemas.
     if (resolveAmbient(route.options?.ambient, ctx.ambient) === 'trim') args.push('--no-custom-instructions', '--disable-builtin-mcps');
     const effort = request.effort ?? optStr(route.options, 'effort');

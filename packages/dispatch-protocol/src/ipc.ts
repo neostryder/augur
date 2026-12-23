@@ -16,7 +16,7 @@ import type { ShareCommand, ShareResult } from './share.js';
 import type { GatewayAdminCommand, GatewayAdminResult } from './gateway.js';
 
 export const PROTOCOL_VERSION = 1;
-export const AUGUR_API_VERSION = '0.5.0';
+export const AUGUR_API_VERSION = '0.6.0';
 
 /**
  * A task is given either as its activity and data tier, or as a `task` description that the decision backend classifies. `fits` are per-model
@@ -52,6 +52,12 @@ export const DURABLE_TEXT = {
   conflict: 'This request_id already names a submission with different inputs.',
 };
 
+export interface SteerReceipt {
+  requestId: string;
+  turnId: string;
+  state: 'queued' | 'sending' | 'applied' | 'refused' | 'unconfirmed';
+}
+
 export interface Methods {
   code: { params: Pick<JobRequest, 'cwd' | 'dataTier' | 'caller' | 'stamp' | 'parent'> & { prompt: string }; result: { id: string; warnings: string[] } | { rejected: Rejection } };
   ledger_list: { params: LedgerQuery | undefined; result: LedgerPage };
@@ -82,6 +88,8 @@ export interface Methods {
   submit: { params: JobRequest; result: { id: string; warnings: string[] } | { rejected: Rejection } };
   submit_durable: { params: { requestId: string; request: JobRequest }; result: Methods['submit']['result'] };
   submission: { params: { requestId: string }; result: { id: string } | null };
+  steer_status: { params: { id: string; requestId?: string }; result: { activeTurnId: string | null; receipt: SteerReceipt | null } | null };
+  steer: { params: { id: string; requestId: string; turnId: string; text: string; dataTier: DataTier }; result: SteerReceipt | { rejected: Rejection } };
   replay: { params: { job: string; route: string; caller: JobRequest['caller']; parent?: JobRequest['parent'] }; result: Methods['submit']['result'] };
   status: { params: { id: string }; result: JobRecord | null };
   list: { params: { state?: JobState; running?: boolean; root?: string; limit?: number }; result: JobRecord[] };

@@ -26,6 +26,7 @@ const effort: OptionSpec = { key: 'effort', label: 'Reasoning effort', kind: 'te
 const command: OptionSpec = { key: 'command', label: 'Command', kind: 'text', help: 'Full path to the harness, for when it is not on the search path.' };
 const envAllow: OptionSpec = { key: 'envAllow', label: 'Extra environment', kind: 'text', help: 'Names of environment variables the harness may read, separated by commas. Nothing else from the service is passed on.' };
 const ambient: OptionSpec = { key: 'ambient', label: 'Harness context', kind: 'choice', choices: ['keep', 'trim'], help: "Whether the harness loads its own extra instructions, tools and plugins on this route. trim turns them off, keep leaves them on, and Default follows the service's Harness context setting." };
+const vision: OptionSpec = { key: 'vision', label: 'Image input', kind: 'json', help: 'Set to true for a route whose model accepts image attachments.' };
 
 const apiExtras: OptionSpec[] = [
   { key: 'accessClientIdKey', label: 'Access client ID key name', kind: 'text', help: 'The key store name for the Cloudflare Access client ID. Set both Access key names together.' },
@@ -39,15 +40,17 @@ const apiExtras: OptionSpec[] = [
 export const ADAPTER_INFO: readonly AdapterInfo[] = [
   { id: 'codex-exec', label: 'Codex CLI', summary: 'Runs codex exec. A read-only job is stated in the prompt, and Codex is not held to it. A named conversation resumes the same Codex session and keeps the tool tier of its first turn.',
     options: [{ key: 'model', label: 'Model', kind: 'text', help: 'Passed to codex as its model. Leave empty for the model codex chooses.' }, effort, command,
+      { key: 'transport', label: 'Codex transport', kind: 'choice', choices: ['exec', 'app-server'], help: 'Choose app-server for live steering on a single turn. Existing routes use exec.' },
       { key: 'serviceTier', label: 'Service tier', kind: 'text', help: 'Sets service_tier on first and resumed turns. Takes 1 to 16 letters, digits, or hyphens. Leave empty to use the default.', placeholder: 'fast' },
       { key: 'serviceTierUntil', label: 'Service tier end date', kind: 'text', help: 'Last local calendar date to apply the service tier, in YYYY-MM-DD form. Leave empty to apply the tier without an end date.', placeholder: 'YYYY-MM-DD' },
       { key: 'sandbox', label: 'Codex sandbox', kind: 'choice', choices: ['read-only', 'workspace-write', 'danger-full-access'], help: 'The sandbox codex runs in. On Windows the stricter ones can fail to start, which is why the default is danger-full-access.' },
       { key: 'prefixArgsJson', label: 'Arguments before exec', kind: 'json', help: 'A JSON array of arguments placed before exec, for wrappers.' }, ambient] },
   { id: 'copilot-exec', label: 'GitHub Copilot CLI', summary: 'Runs the Copilot CLI in prompt mode with all tools allowed, so a read-only job is stated in the prompt and not enforced.',
-    options: [model('The Copilot model id, for example claude-opus-5.5.', 'claude-opus-5.5'), command, effort, envAllow, ambient] },
+    options: [model('The Copilot model id, for example claude-opus-5.5.', 'claude-opus-5.5'), command, effort, envAllow, ambient, vision] },
   { id: 'claude-exec', label: 'Claude Code (claude-exec)', summary: 'Runs Claude models through the local Claude Code executable. Labels under claude/* use your claude.ai subscription login, and labels under claude-api/* use the configured Anthropic API key.',
     notes: 'The claude executable must be on PATH or configured on the route. Runs default to 400 max turns with no dollar cap.',
     options: [model('The Anthropic model id.', 'claude-opus-5-6'),
+      { key: 'transport', label: 'Claude Code transport', kind: 'choice', choices: ['exec', 'stream-json'], help: 'Choose stream-json to steer an active turn through MCP. Existing routes use exec.' }, vision,
       { key: 'effort', label: 'Reasoning effort', kind: 'choice', choices: ['low', 'medium', 'high', 'xhigh', 'max'], help: 'The request effort overrides this route setting. Leave empty for the harness default.' }, command,
       { key: 'maxTurns', label: 'Turn count per job', kind: 'number', help: 'A whole number from 1 to 500. Defaults to 400, a guard against a runaway loop, and is always passed to the harness.' },
       { key: 'keySource', label: 'Key kept in', kind: 'choice', choices: ['store', 'env'], help: 'claude/* labels use the claude.ai login in Claude Code and need no API key. claude-api/* labels read the Anthropic API key from the store or environment.' },
