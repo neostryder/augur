@@ -12,6 +12,8 @@ import { BRIEF_RESULTS, GRADE_LABELS, STUDENT_RE, classifyDepth, classifyTask, d
 import type { BriefResult, DecisionBackend, GradeVerdictLabel } from '@augur/decision';
 import { BUDGET_WINDOW_MS, NAMED_PROMPT_WINDOW, PICK_WINDOW_MIN, TOOL_TIERS, account, agreement, attachmentKind, balanceReport, budgetStatus, calibrateRoutes, copilotSpend, checkLineage, routeSecretName, checkNamed, checkPick, evaluate, failureLine, isTerminal, learnedShares, learnedTilt, lookup, matchNamedModels, pressure, propose, rank, resolveBalance, resolveLabel, surplusWindowStatus, trainingKey, usageFactors, schemaPrompt, validateRunOptions, validateSchemaAnswer } from '@augur/dispatch-protocol';
 import type { Adapter, BalanceReport, BudgetStatus, Conversation, Depth, GradeAnswer, GradeParams, GradeReport, JobRecord, JobRequest, LaunchPlan, PickAnswer, PickParams, RateCard, Rejection, ResolvedAttachment, RouteCapabilities, RouteConfig, UsageSnapshot } from '@augur/dispatch-protocol';
+import { JOB_RUNTIMES } from '@augur/dispatch-protocol';
+import { routeRuntimes } from './route-runtimes.js';
 import { openaiApi } from './adapters/api.js';
 import { MAX_COMMAND_LINE, optNum, optStr } from './adapters/util.js';
 import { atomicWrite } from './home-files.js';
@@ -104,7 +106,7 @@ type SubmitChain = { req: JobRequest; hops: string[]; resumes?: number; netTries
 
 const readJson = <T>(path: string): T | null => { try { return JSON.parse(readFileSync(path, 'utf8')) as T; } catch { return null; } };
 const alive = (pid: number | null | undefined): boolean => { if (!pid) return false; try { process.kill(pid, 0); return true; } catch { return false; } };
-const reject = (code: Rejection['code'], reason: string): SubmitResult => ({ rejected: { code, reason } });
+const reject = (code: Rejection['code'], reason: string): { rejected: Rejection } => ({ rejected: { code, reason } });
 const COPY_EXCLUDE = new Set(['.git', 'node_modules', '.venv']);
 /** Files that usually hold secrets stay out of the copy a patch-only job works on. The copy limits what a job can change, and this keeps the obvious credentials out of its view too. */
 const SECRET_FILE = /^(\.env(\..*)?|id_(rsa|dsa|ecdsa|ed25519)|\.npmrc|\.pypirc|\.netrc|.*\.(pem|key|p12|pfx))$/i;
@@ -456,6 +458,11 @@ export class Supervisor {
     if (!validStamp(stamp)) return reject('bad_request', 'The job stamp is invalid.');
     const off = this.d.jobsOff?.() ?? null;
     if (off) return reject('jobs_off', off);
+    if (!routeOverride && !replayOf && smokeVersion === undefined) {
+      const request = this.runtimeRequest(input);
+      if ('rejected' in request) return request;
+      input = request;
+    }
     const first = this.submitTo(input, undefined, routeOverride, replayOf, smokeVersion);
     // A named conversation stays on the route it was opened on, including when that route refuses the job.
     if (!('rejected' in first) || input.failover === false || input.conversation || !Supervisor.FAILOVER.has(first.rejected.code)) return first;
@@ -486,7 +493,26 @@ export class Supervisor {
     if (!validStamp(stamp ?? caller?.stamp ?? {})) return reject('bad_request', 'The job stamp is invalid.');
     const off = this.d.jobsOff?.();
     if (off) return reject('jobs_off', off);
-    return this.submitTo({ ...request, caller, stamp }, undefined, undefined, null, undefined, { requestId, fingerprint });
+    const resolved = this.runtimeRequest({ ...request, caller, stamp });
+    if ('rejected' in resolved) return resolved;
+    return this.submitTo(resolved, undefined, undefined, null, undefined, { requestId, fingerprint });
+  }
+
+  runtimes(name: string, routes = this.d.routes() ?? {}) {
+    return routeRuntimes(name, routes, route => this.adapterFor(route)?.transport);
+  }
+
+  private runtimeRequest(input: JobRequest): JobRequest | { rejected: Rejection } {
+    if (!input || typeof input.route !== 'string') return input;
+    if (input.runtime !== undefined && !JOB_RUNTIMES.includes(input.runtime)) {
+      return reject('bad_request', 'Choose harnessed or bare for the job runtime.');
+    }
+    const choices = this.runtimes(input.route);
+    if (!input.runtime && !(choices.harnessed && choices.bare)) return input;
+    const runtime = input.runtime ?? 'harnessed';
+    const route = choices[runtime];
+    if (!route) return reject('bad_request', `Route ${input.route} has no ${runtime} runtime.`);
+    return { ...input, route, runtime, failover: false };
   }
 
   async smoke({ route, caller, parent }: Methods['smoke']['params'], peer: PeerInfo = {}): Promise<SmokeResult> {

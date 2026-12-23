@@ -23,6 +23,7 @@ export interface RouteConfig {
   /** `<provider>/<model>` label used by policy.json, such as codex/sol. */
   model: string;
   adapter: string;
+  runtimePeer?: string;
   /** Adapter-specific values, such as the model id and reasoning effort passed to the harness. */
   options?: Record<string, string | number | boolean>;
   /** Route may dispatch further jobs. Off unless set. */

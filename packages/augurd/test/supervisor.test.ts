@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { copyFileSync, renameSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
@@ -987,6 +988,51 @@ describe('what a job may read and where it runs', () => {
     const done = await terminal(scoped.sup, scoped.store, a);
     if (process.platform === 'win32') expect(done.state).toBe('completed');
     expect((await terminal(plain.sup, plain.store, b)).state).toBe('completed');
+  });
+});
+
+describe('paired route runtimes', () => {
+  const bareAdapter: Adapter = { ...genericExec, id: 'runtime-api', transport: 'api' };
+  function paired(harnessOptions: Record<string, unknown> = {}) {
+    const e = setup({ adapters: ['codex-exec', 'exec', 'runtime-api'] }, undefined, { extra: [bareAdapter] });
+    e.writeRoutes({
+      ...ROUTES,
+      fake: { ...ROUTES.fake, runtimePeer: 'model-api', ...harnessOptions },
+      'model-api': { ...ROUTES.raw, adapter: bareAdapter.id, runtimePeer: 'fake' },
+    });
+    return e;
+  }
+  const read = (e: Env) => request({ route: 'model-api', activity: 'research', tools: 'read', output: 'text_only', cwd: e.root });
+
+  it('uses the harness by default and can explicitly select the bare model', () => {
+    const e = paired();
+    expect(e.sup.runtimes('model-api')).toEqual({ harnessed: 'fake', bare: 'model-api' });
+    const automatic = submitOk(e.sup, read(e));
+    const explicit = submitOk(e.sup, { ...read(e), route: 'fake', runtime: 'bare' });
+    expect(e.store.get(automatic)?.route).toBe('fake');
+    expect(e.store.get(explicit)?.route).toBe('model-api');
+    expect(e.sup.submit({ ...read(e), route: 'pub', runtime: 'bare' })).toMatchObject({ rejected: { code: 'bad_request' } });
+  });
+
+  it('rejects peers on another model and retains policy and runtime checks', () => {
+    const e = paired({ budget: { per: 'day', jobs: 1 }, fallback: ['model-api'] });
+    expect(e.sup.submit({ ...read(e), dataTier: 'regulated', runtime: 'bare' })).toMatchObject({ rejected: { code: 'data_tier_too_high' } });
+    submitOk(e.sup, read(e));
+    expect(e.sup.submit(read(e))).toMatchObject({ rejected: { code: 'budget_exhausted' } });
+    e.writeRoutes({ ...ROUTES, 'model-api': { ...ROUTES.raw, model: 'test/ask', adapter: bareAdapter.id, runtimePeer: 'fake' } });
+    expect(e.sup.runtimes('model-api')).toEqual({ bare: 'model-api' });
+    expect(e.sup.submit({ ...read(e), runtime: 'harnessed' })).toMatchObject({ rejected: { code: 'bad_request' } });
+  });
+
+  it('keeps durable receipts tied to their original runtime across a registry change', () => {
+    const e = paired();
+    const key = randomUUID();
+    const launch = e.sup.submitDurable(key, read(e));
+    if ('rejected' in launch) throw new Error(launch.rejected.reason);
+    expect(e.store.get(launch.id)?.route).toBe('fake');
+    e.writeRoutes(ROUTES);
+    expect(e.sup.submitDurable(key, read(e))).toMatchObject({ id: launch.id });
+    expect(e.sup.submitDurable(key, { ...read(e), runtime: 'bare' })).toMatchObject({ rejected: { code: 'bad_request' } });
   });
 });
 

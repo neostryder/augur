@@ -45,6 +45,16 @@ describe('run attribution', () => {
     await createTools(d).run({ route: 'luna', prompt: 'private', activity: 'research', data_tier: 'public', wait_s: 0 });
     expect(calls.find(c => c.method === 'submit')?.params).toMatchObject({ stamp: { sessionId: 'host-session', sessionTitle: 'Review', summary: 'Read notes', origin: 'mcp', originLabel: 'augur-mcp' } });
   });
+
+  it('passes the requested runtime to the dispatch service', async () => {
+    const calls: Calls[] = [];
+    const tools = createTools(deps({ submit: { id: 'job', warnings: [] } }, calls));
+    const request = { route: 'luna', prompt: 'test', activity: 'research', data_tier: 'public', wait_s: 0 };
+    await tools.run({ ...request, runtime: 'bare' });
+    expect(calls.find(c => c.method === 'submit')?.params).toMatchObject({ route: 'luna', runtime: 'bare' });
+    expect((await tools.run({ ...request, runtime: 'unknown' })).isError).toBe(true);
+    expect(calls).toHaveLength(1);
+  });
 });
 
 it('recovers one durable job after a lost receipt, new MCP session, and service restart', async () => {

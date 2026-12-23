@@ -5,7 +5,7 @@ import { call as serviceCall } from '@augur/augurd/client';
 import type { ClientOptions } from '@augur/augurd/client';
 import { ACTIVITIES, DATA_TIERS, OUTPUT_MODES, balanceField, balanceSegments, checkEdit, cogitatorEntry, editKind, fleetCatalog, fleetOf, fleetOffers, isBalanceField, parseEditState, parseInbox, previewEdits } from '@augur/core';
 import type { ActivityId, DataTier, OutputMode, PolicyEdit, PolicyFile, Snapshot } from '@augur/core';
-import { TOOL_TIERS, checkBalanceSetting, describeCapabilities, isTerminal, rank, renderReport, renderResets, renderResetStatus, routeAddShapeProblems, seatLines, validateRunOptions } from '@augur/dispatch-protocol';
+import { JOB_RUNTIMES, TOOL_TIERS, checkBalanceSetting, describeCapabilities, isTerminal, rank, renderReport, renderResets, renderResetStatus, routeAddShapeProblems, seatLines, validateRunOptions } from '@augur/dispatch-protocol';
 import { DURABLE_REQUEST_ID, DURABLE_TEXT, SMOKE_EVAL_TIMEOUT_S, ledgerDate, ledgerDetail, ledgerPage, ledgerQuery, ledgerTime, nameLine, smokeResultLine } from '@augur/dispatch-protocol';
 import type { LedgerFilters, LedgerJob, LedgerQuery } from '@augur/dispatch-protocol';
 import type { JobRecord, JobRequest, Methods, ProseAddParams, ProseQueueStatus, ProseStatus, ResetAction, ShareCommand, ToolTier, UsageSnapshot } from '@augur/dispatch-protocol';
@@ -76,7 +76,7 @@ export interface RouteAddArgs {
 
 export interface RunArgs {
   request_id?: string;
-  route: string; prompt: string; activity: string; data_tier: string; tools?: string; output?: string; cwd?: string; timeout_s?: number; wait_s?: number;
+  route: string; prompt: string; activity: string; data_tier: string; tools?: string; output?: string; cwd?: string; timeout_s?: number; wait_s?: number; runtime?: string;
   effort?: string; schema?: Record<string, unknown>; persistPrompt?: boolean; name?: string;
   packs?: string[]; no_charter?: boolean; conversation?: string; attachments?: string[]; urgent?: boolean;
 }
@@ -171,12 +171,15 @@ export function createTools(deps: McpDeps) {
     const tools = oneOf(TOOL_TIERS, a.tools, 'read'), output = oneOf(OUTPUT_MODES, a.output, 'text_only');
     if (!activity || !dataTier || !tools || !output) return fail('An activity, a data tier, tools or output is not a known value. The data tier is never assumed: say how sensitive the task is.');
     if (!a.route || !a.prompt) return fail('A route and a prompt are required.');
+    const runtime = oneOf(JOB_RUNTIMES, a.runtime);
+    if (a.runtime !== undefined && !runtime) return fail('Choose harnessed or bare for the job runtime.');
     if (a.request_id !== undefined && !DURABLE_REQUEST_ID.test(a.request_id)) return fail(DURABLE_TEXT.invalid);
     const badOptions = validateRunOptions(a);
     if (badOptions) return fail(badOptions);
     const stamp = { ...d.stamp, origin: 'mcp' as const, originLabel: 'augur-mcp', sessionId: sessionNow() };
     if (a.name !== undefined) stamp.name = nameLine(a.name);
     const req: JobRequest = { stamp, route: a.route, activity: activity as ActivityId, dataTier: dataTier as DataTier, tools: tools as ToolTier, output: output as OutputMode, cwd: a.cwd ?? d.cwd,
+      ...(runtime ? { runtime } : {}),
       ...(a.effort !== undefined ? { effort: a.effort } : {}), ...(a.schema !== undefined ? { schema: a.schema } : {}),
       ...(a.persistPrompt !== undefined ? { persistPrompt: a.persistPrompt } : {}),
       prompt: { text: a.prompt }, ...(a.timeout_s ? { timeoutS: a.timeout_s } : {}), ...(a.packs ? { packs: a.packs } : {}), ...(a.no_charter ? { noCharter: true } : {}), ...(a.conversation ? { conversation: a.conversation } : {}),
@@ -392,7 +395,11 @@ export function createTools(deps: McpDeps) {
   }
 
   async function routes(): Promise<ToolResult> {
-    return guarded(() => d.call('routes', undefined, d.opts), r => ({ text: r.map(x => `${x.name.padEnd(14)} ${x.model.padEnd(20)} ${x.adapter}   ${describeCapabilities(x.capabilities)}${x.problem ? `   cannot run: ${x.problem}` : ''}`).join('\n') || 'No routes.', data: { routes: r } }));
+    return guarded(() => d.call('routes', undefined, d.opts), r => ({ text: r.map(x => {
+      const modes = Object.keys(x.runtimes ?? {});
+      const runtimes = modes.length ? `   ${modes.join(', ')}${modes.length > 1 ? ' (harnessed default)' : ''}` : '';
+      return `${x.name.padEnd(14)} ${x.model.padEnd(20)} ${x.adapter}   ${describeCapabilities(x.capabilities)}${runtimes}${x.problem ? `   cannot run: ${x.problem}` : ''}`;
+    }).join('\n') || 'No routes.', data: { routes: r } }));
   }
 
   async function proseAdd(item: Record<string, unknown>): Promise<ToolResult> {

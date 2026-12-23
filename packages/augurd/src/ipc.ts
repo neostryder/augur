@@ -239,7 +239,11 @@ export class IpcServer {
       case 'gate_status': return this.sup.gateStatus();
       case 'gate_report': return this.sup.gateReport();
       case 'gate_record': return this.sup.gateRecord(params as { kind: string; route: string; scope: string; note?: string });
-      case 'routes': return Object.entries(this.routes() ?? {}).map(([name, r]) => ({ name, model: r.model, adapter: r.adapter, destination: routeDestination(r), problem: this.sup.routeProblem(r as RouteConfig, name), capabilities: this.sup.routeCapabilities(r as RouteConfig) }));
+      case 'routes': {
+        const routes = this.routes() ?? {};
+        return Object.entries(routes).map(([name, r]) => ({ name, model: r.model, adapter: r.adapter, destination: routeDestination(r),
+          problem: this.sup.routeProblem(r, name), capabilities: this.sup.routeCapabilities(r), runtimes: this.sup.runtimes(name, routes) }));
+      }
       case 'route_add': return this.routeAdd(params);
       case 'fleet_accept': return this.fleetAccept(String(p.id ?? ''), String(p.name ?? ''));
       case 'engine_state': { const e = this.needEngine(); return { state: this.stateOf(p.keys as EngineKey[] | undefined), views: e.views.info() }; }

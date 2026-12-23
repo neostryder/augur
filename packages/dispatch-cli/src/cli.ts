@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { ACTIVITIES, DATA_TIERS, OUTPUT_MODES, feedFor, fleetCatalog, fleetOf, fleetOffers, validResetDays } from '@augur/core';
 import type { AliasRefreshResult } from '@augur/core';
 import type { ActivityId, DataTier, EngineState, OutputMode, ProviderAdded, Snapshot } from '@augur/core';
-import { SHARE_BACKUP_NOTICE, stampFromEnv, validStamp, EXIT_CODES, MAX_SCHEMA_BYTES, TOOL_TIERS, validateRunOptions, describeCapabilities, describeFigure, exitCodeForState, isTerminal, renderReport, renderResets, renderResetStatus, seatLines } from '@augur/dispatch-protocol';
+import { SHARE_BACKUP_NOTICE, stampFromEnv, validStamp, EXIT_CODES, JOB_RUNTIMES, MAX_SCHEMA_BYTES, TOOL_TIERS, validateRunOptions, describeCapabilities, describeFigure, exitCodeForState, isTerminal, renderReport, renderResets, renderResetStatus, seatLines } from '@augur/dispatch-protocol';
 import type { Stamp, Conversation, Depth, JobRecord, JobRequest, ProseAddParams, ProseStatus, ResetAction, ToolTier } from '@augur/dispatch-protocol';
 import { STATUS_TEXT, duration, isLive, servedText, statusLine } from '@augur/view-model';
 import { SMOKE_EVAL_TIMEOUT_S, failureLine, ledgerDate, ledgerDetail, ledgerPage, ledgerQuery, ledgerTime, smokeResultLine } from '@augur/dispatch-protocol';
@@ -54,6 +54,7 @@ augur run <route> --prompt-file <file|-> | --prompt <text> [options]
   --activity <a>     required. One of: ${ACTIVITIES.join(', ')}
   --data <tier>      required. ${DATA_TIERS.join(' | ')}
   --tools <t>        ${TOOL_TIERS.join(' | ')} (default read)
+  --runtime <mode>   ${JOB_RUNTIMES.join(' | ')}
   --output <o>       ${OUTPUT_MODES.join(' | ')} (default text_only)
   --cwd <dir>        working directory (default: current)
   --session <id>     session id; falls back to AUGUR_SESSION
@@ -760,6 +761,8 @@ async function run(rest: string[], p: Parsed, io: Io, opts: Opts, say: (h: strin
   const pick = <T extends string>(name: string, list: readonly T[], d: T): T | null => { const v = (opt(name) ?? d) as T; return list.includes(v) ? v : null; };
   const activity = pick('activity', ACTIVITIES, 'research'), dataTier = pick('data', DATA_TIERS, 'regulated'), tools = pick('tools', TOOL_TIERS, 'read'), output = pick('output', OUTPUT_MODES, 'text_only');
   if (!activity || !dataTier || !tools || !output) { io.err('One of --activity, --data, --tools or --output is not a known value.\n'); return EXIT_CODES.usage; }
+  const runtime = opt('runtime') === undefined ? undefined : pick('runtime', JOB_RUNTIMES, 'harnessed');
+  if (runtime === null) { io.err('Choose harnessed or bare for --runtime.\n'); return EXIT_CODES.usage; }
   const effort = opt('effort');
   let schema: Record<string, unknown> | undefined;
   if (opt('schema') !== undefined) {
@@ -783,6 +786,7 @@ async function run(rest: string[], p: Parsed, io: Io, opts: Opts, say: (h: strin
   const req: JobRequest = {
     stamp: opts.stamp,
     route, activity: activity as ActivityId, dataTier: dataTier as DataTier, tools: tools as ToolTier, output: output as OutputMode, cwd: resolve(io.cwd, opt('cwd') ?? '.'),
+    ...(runtime ? { runtime } : {}),
     prompt: { text }, ...(effort !== undefined ? { effort } : {}), ...(schema !== undefined ? { schema } : {}),
     ...(p.flags.has('keep-prompt') ? { persistPrompt: true } : {}),
     ...(opt('expect-file') ? { expectFile: opt('expect-file') as string } : {}), ...(opt('timeout') ? { timeoutS: Number(opt('timeout')) } : {}),

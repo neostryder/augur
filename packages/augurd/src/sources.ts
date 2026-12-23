@@ -62,7 +62,8 @@ export function parseRoutes(v: unknown): Record<string, RouteConfig> | null {
     const options: Record<string, string | number | boolean> = {};
     if (isObj(raw.options)) for (const [k, val] of Object.entries(raw.options)) if (['string', 'number', 'boolean'].includes(typeof val)) options[k] = val as string | number | boolean;
     const budget = parseBudget(raw.budget), fallback = Array.isArray(raw.fallback) ? raw.fallback.filter((n): n is string => typeof n === 'string' && n !== name) : [];
-    out[name] = { model: raw.model, adapter: raw.adapter, options, ...(raw.delegation === true ? { delegation: true } : {}), ...(typeof raw.notes === 'string' ? { notes: raw.notes } : {}),
+    const runtimePeer = typeof raw.runtimePeer === 'string' && /^[a-z][a-z0-9_-]*$/.test(raw.runtimePeer) ? raw.runtimePeer : undefined;
+    out[name] = { model: raw.model, adapter: raw.adapter, options, ...(runtimePeer ? { runtimePeer } : {}), ...(raw.delegation === true ? { delegation: true } : {}), ...(typeof raw.notes === 'string' ? { notes: raw.notes } : {}),
       ...(budget ? { budget } : {}), ...(fallback.length ? { fallback } : {}) };
   }
   return out;

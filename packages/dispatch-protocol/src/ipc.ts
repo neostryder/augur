@@ -8,7 +8,7 @@ import type { ResetAction, ResetLedger, ResetQuery } from './resets.js';
 import type { ActivityId, DataTier, EngineKey, EngineState, ResetStatus } from '@augur/core';
 import type { PickRequest, PickResult } from './pick.js';
 import type { Proposal } from './pick-training.js';
-import type { Conversation, JobEvent, JobRecord, JobRequest, Rejection } from './spec.js';
+import type { Conversation, JobEvent, JobRecord, JobRequest, JobRuntime, Rejection } from './spec.js';
 import type { JobState } from './states.js';
 import type { LedgerAlert, LedgerAlertSettings, LedgerDeliveryState, LedgerChain, LedgerChannel, LedgerNode, LedgerPage, LedgerQuery, LedgerState, LedgerWatchPage, SmokeResult, Stamp } from './job-ledger.js';
 
@@ -16,7 +16,7 @@ import type { ShareCommand, ShareResult } from './share.js';
 import type { GatewayAdminCommand, GatewayAdminResult } from './gateway.js';
 
 export const PROTOCOL_VERSION = 1;
-export const AUGUR_API_VERSION = '0.5.0';
+export const AUGUR_API_VERSION = '0.5.1';
 
 /**
  * A task is given either as its activity and data tier, or as a `task` description that the decision backend classifies. `fits` are per-model
@@ -121,7 +121,7 @@ export interface Methods {
   prose_status: { params: undefined; result: ProseQueueStatus };
   prose_run: { params: { dryRun?: boolean; caller?: import('./spec.js').Caller } | undefined; result: { started: boolean; batchId?: string; items?: string[]; reason?: string } };
   prose_approve: { params: { id: string }; result: ProseItem | { error: string } };
-  routes: { params: undefined; result: Array<{ name: string; model: string; adapter: string; destination: string | null; problem: string | null; capabilities: RouteCapabilities }> };
+  routes: { params: undefined; result: Array<{ name: string; model: string; adapter: string; destination: string | null; problem: string | null; capabilities: RouteCapabilities; runtimes?: Partial<Record<JobRuntime, string>> }> };
   /** Adds one route and, optionally, its model. The model stays unreviewed. An existing route name is refused and nothing is written. */
   route_add: { params: RouteAddParams; result: RouteAddAnswer };
   /** The owner's acceptance of a live Cogitator offer. New entries still require review. */
