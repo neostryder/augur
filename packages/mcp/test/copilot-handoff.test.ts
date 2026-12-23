@@ -8,6 +8,31 @@ import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { expect, it } from 'vitest';
 import { buildCopilotHandoff } from '../src/copilot-handoff.js';
 
+it('reports only the coarse sign-in observation through MCP', async () => {
+  const db = new DatabaseSync(':memory:');
+  const observations: string[] = [];
+  const server = buildCopilotHandoff(db, 'test', () => false, async observation => { observations.push(observation); });
+  const client = new Client({ name: 'test', version: '1' });
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  await Promise.all([client.connect(a), server.connect(b)]);
+  const call = (args: Record<string, unknown>) => client.callTool({ name: 'copilot_handoff_sign_in', arguments: args });
+  try {
+    expect((await call({})).structuredContent).toEqual({
+      url: 'https://copilot.cloud.microsoft/home',
+      browserOrder: ['codex', 'system', 'playwright'],
+    });
+    expect((await call({ observed: 'verified', account: 'fixture' })).isError).toBe(true);
+    expect((await call({ observed: 'browser_unavailable' })).structuredContent).toMatchObject({ observed: 'browser_unavailable' });
+    expect((await call({ observed: 'sign_in_required' })).structuredContent).toMatchObject({ observed: 'sign_in_required' });
+    expect((await call({ observed: 'verified' })).structuredContent).toMatchObject({ observed: 'verified' });
+    expect(observations).toEqual(['browser_unavailable', 'sign_in_required', 'verified']);
+  } finally {
+    await client.close();
+    await server.close();
+    db.close();
+  }
+});
+
 it('reserves only one browser send and recovers both handoff receipts after restart', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'copilot-handoff-'));
   const file = join(directory, 'receipts.db');

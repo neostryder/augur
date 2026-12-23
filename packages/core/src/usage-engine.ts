@@ -385,12 +385,14 @@ export class UsageEngine implements EngineApi {
   private async alertFailedRefreshes(): Promise<void> {
     for (const p of Object.values(this.state.snapshot?.providers ?? {})) {
       if (!p.error) { this.failedRefresh.delete(p.id); continue; }
-      if (!p.stale || this.failedRefresh.has(p.id)) continue;
+      const copilot = p.id === 'm365-copilot';
+      if (!p.stale || this.failedRefresh.has(p.id) || (copilot && p.credentialIssue !== 'session')) continue;
       this.failedRefresh.add(p.id);
       if (!this.config.alerts.enabled) continue;
       const at = p.fetchedAt ? new Date(p.fetchedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) : '';
       await this.raise([{ id: `refresh.${p.id}.${p.attemptedAt ?? Date.now()}`, kind: 'refresh', severity: 'warn', group: `refresh.${p.id}`, clears: { when: 'refreshed', providerId: p.id },
-        title: `${p.name} did not refresh`, body: `Augur keeps showing the numbers from ${at} until a refresh works. ${p.error}` }]);
+        title: copilot ? 'Microsoft 365 Copilot needs sign-in' : `${p.name} did not refresh`,
+        body: copilot ? 'Open Copilot in the browser selected in Augur Settings and sign in with your work account.' : `Augur keeps showing the numbers from ${at} until a refresh works. ${p.error}` }]);
     }
   }
 

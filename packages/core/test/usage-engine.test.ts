@@ -43,6 +43,34 @@ let engine: UsageEngine | null = null;
 afterEach(() => { engine?.stop(); engine = null; vi.useRealTimers(); });
 
 describe('the usage engine', () => {
+  it('alerts once after a verified Copilot session requires sign-in and clears on recovery', async () => {
+    const config = base();
+    const id = 'm365-copilot';
+    config.custom = [{ id, name: 'Microsoft 365 Copilot', auth: { type: 'none' }, requests: {} }];
+    config.providers.push({ id, enabled: true, settings: {} });
+    config.alerts.enabled = true;
+    const f = fakeShell(config);
+    const checkedAt = '2026-12-23T12:00:00Z';
+    let reading: Record<string, unknown> | null = { signedIn: true, checkedAt };
+    f.shell.host.webSession = vi.fn(async () => reading);
+    engine = new UsageEngine(f.shell);
+    await engine.start();
+    await vi.waitFor(() => expect(engine?.state.busy).toBe(false));
+    await engine.refresh(true);
+    expect(f.shell.host.webSession).toHaveBeenCalledWith('m365-copilot-handoff', { fresh: true });
+    expect(engine.state.snapshot?.providers[id]?.notes?.checkedAt).toBe(checkedAt);
+    reading = null;
+    await engine.refresh(true);
+    expect(engine.state.feed.alerts).toHaveLength(0);
+    reading = { signedIn: false, reason: 'signin' };
+    await engine.refresh(true);
+    await engine.refresh(true);
+    expect(engine.state.feed.alerts).toMatchObject([{ title: 'Microsoft 365 Copilot needs sign-in' }]);
+    reading = { signedIn: true, checkedAt };
+    await engine.refresh(true);
+    expect(engine.state.feed.alerts).toHaveLength(0);
+  });
+
   it('publishes reset settings to the live snapshot and usage export without another provider read', async () => {
     const config = base(), now = new Date('2026-10-03T12:00:00Z'), end = '2026-10-09T12:00:00.000Z';
     config.exportPath = 'usage.json';

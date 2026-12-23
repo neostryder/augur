@@ -15,6 +15,9 @@ const browser = z.strictObject({
   model_verified: z.literal(true), mode_verified: z.literal(true),
 });
 const observed = z.enum(['submitted', 'completed']);
+const sessionObservation = z.enum(['verified', 'sign_in_required', 'browser_unavailable']);
+const browserOrder = ['codex', 'system', 'playwright'] as const;
+export type CopilotSessionObservation = z.infer<typeof sessionObservation>;
 type Receipt = {
   requestId: string;
   mode: z.infer<typeof mode>;
@@ -31,7 +34,8 @@ const reply = (receipt: Receipt, fields: Record<string, unknown> = {}) => ({
 
 const refusal = (text: string) => ({ content: [{ type: 'text' as const, text }], isError: true as const });
 
-export function buildCopilotHandoff(db: DatabaseSync, version: string, approved: (route: CopilotRoute, tier?: DataTier) => boolean): McpServer {
+export function buildCopilotHandoff(db: DatabaseSync, version: string, approved: (route: CopilotRoute, tier?: DataTier) => boolean,
+  reportSession?: (observation: CopilotSessionObservation) => Promise<void>): McpServer {
   db.exec(`pragma journal_mode=WAL; pragma synchronous=FULL; pragma busy_timeout=5000;
     create table if not exists copilot_handoffs(
       request_id text primary key, mode text not null, state text not null,
@@ -54,6 +58,16 @@ export function buildCopilotHandoff(db: DatabaseSync, version: string, approved:
   const claim = db.prepare("update copilot_handoffs set state='submission_unconfirmed', attempt_id=?, updated_at=? where request_id=? and state='prepared'");
   const advance = db.prepare("update copilot_handoffs set state=?, updated_at=? where request_id=? and attempt_id=? and state=?");
   const server = new McpServer({ name: 'augur-copilot-handoff', version }, { instructions: copy.instructions });
+
+  server.registerTool('copilot_handoff_sign_in', {
+    description: copy.signIn, inputSchema: z.strictObject({ observed: sessionObservation.optional() }),
+  }, async ({ observed }) => {
+    if (observed) await reportSession?.(observed);
+    return {
+      content: [{ type: 'text', text: observed ?? COPILOT_LANDING_PAGE }],
+      structuredContent: { url: COPILOT_LANDING_PAGE, browserOrder, ...(observed ? { observed } : {}) },
+    };
+  });
 
   server.registerTool('copilot_handoff_routes', {
     description: copy.routes, annotations: { readOnlyHint: true, openWorldHint: false }, inputSchema: z.strictObject({}),

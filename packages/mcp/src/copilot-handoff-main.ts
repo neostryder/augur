@@ -5,8 +5,8 @@ import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js'
 import { buildCopilotHandoff } from './copilot-handoff.js';
 import { COPILOT_HANDOFF_COPY as copy } from './copilot-handoff-copy.js';
 import { COPILOT_PROVIDER, COPILOT_ROUTES } from './copilot-handoff-routes.js';
-import { augurHome, policySource } from '@augur/augurd';
-import { DATA_TIERS } from '@augur/core';
+import { augurHome, call, policySource, routeFile } from '@augur/augurd';
+import { COPILOT_SESSION_FILE, DATA_TIERS } from '@augur/core';
 import { stageCopilotRoutes } from './copilot-handoff-setup.js';
 
 declare const __AUGUR_VERSION__: string | undefined;
@@ -34,6 +34,12 @@ const server = buildCopilotHandoff(db, typeof __AUGUR_VERSION__ === 'string' ? _
     const entry = JSON.parse(readFileSync(join(home, 'dispatch', 'routes.json'), 'utf8')).routes?.[route];
     return entry?.model === label && entry.adapter === 'm365-handoff';
   } catch { return false; }
+}, async observation => {
+  if (observation === 'browser_unavailable') return;
+  const signedIn = observation === 'verified';
+  routeFile(join(home, COPILOT_SESSION_FILE)).update(() =>
+    JSON.stringify({ signedIn, ...(signedIn ? {} : { reason: 'signin' }), checkedAt: new Date().toISOString() }));
+  await call('engine_call', { method: 'refresh', args: [true, [COPILOT_PROVIDER]] }).catch(() => undefined);
 });
 server.server.onclose = () => db.close();
 await server.connect(new StdioServerTransport());

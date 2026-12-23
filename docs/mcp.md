@@ -99,6 +99,8 @@ Use `copilot_handoff_routes` to discover `m365-gpt`, `m365-opus`, and `m365-auto
 
 Run the handoff executable with `--stage` from the configured work workspace to add Microsoft 365 Copilot to Augur Settings and stage its three routes. Each new model waits in Model rules for the owner to confirm it. The handoff checks the selected route and its allowed data tier again when a caller claims Send. These routes use the workspace's signed-in browser handoff and have no background dispatch adapter or usage meter.
 
+The handoff uses the built-in Codex browser first, then the system browser, then Playwright, depending on which are available. Call `copilot_handoff_sign_in` to get the Copilot URL and report the sign-in state. If no browser can be checked, the last observation remains available. To check sign-in in Augur's separate browser instead, select Augur in the provider's settings and sign in there, because that browser has its own sign-in.
+
 The Copilot handoff server is an opt-in standalone MCP server that coordinates browser handoffs from Codex to Microsoft 365 Copilot. Set AUGUR_COPILOT_WORKSPACE to the approved local work workspace and AUGUR_COPILOT_STATE to a dedicated location for receipt state. Register the server only in that workspace's local configuration, with its own state and cwd, rather than globally. The server stores neutral receipt metadata only. Prompts and results never pass through it, and full results stay in Copilot. Each claim reserves one browser Send, and a claimed request is never sent again automatically. The server does not grant access to Copilot or bypass any controls. Existing account permissions and organization policy still apply, so confirm that this use is allowed before enabling it.
 
 ```toml

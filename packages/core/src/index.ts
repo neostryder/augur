@@ -30,3 +30,4 @@ export * from './summary.js';
 export * from './registry.js';
 export * from './signin.js';
 export * from './usage-engine.js';
+export { COPILOT_HANDOFF_SITE, COPILOT_SESSION_FILE, COPILOT_SESSION_SITE } from './providers/m365-copilot.js';

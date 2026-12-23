@@ -6,12 +6,12 @@ import { appendFile, mkdir } from 'node:fs/promises';
 import { homedir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
-import { compareVersions, keyMayGoTo, parseResetLog, serializeResets } from '@augur/core';
+import { COPILOT_HANDOFF_SITE, COPILOT_SESSION_FILE, compareVersions, keyMayGoTo, parseResetLog, serializeResets } from '@augur/core';
 import type { AlertFeed, AppConfig, EngineShell, Host, HttpRequest, HttpResponse, ModelCatalog, Platform, Snapshot, UpdateInfo } from '@augur/core';
 import { claudeInstall, claudeRemove, claudeStatus, defaultClaudePaths, type ClaudePaths } from './claude-install.js';
 import { atomicWrite, routeFile, isCredentialFile, readText, resolveHomePath } from './home-files.js';
 import { createKeyStore, runHelper, type KeyStore } from './keystore.js';
-import { appDirs } from './paths.js';
+import { appDirs, augurHome } from './paths.js';
 import type { ViewHub } from './views.js';
 
 const execute = promisify(execFile);
@@ -197,6 +197,10 @@ export function createEngineShell(opts: EngineShellOptions): NodeEngineShell {
     },
     // Provider pages behind a browser sign-in are read by a connected window app; with none connected, those readings are left out.
     async webSession(site, options) {
+      if (site === COPILOT_HANDOFF_SITE) {
+        const reading = readText(join(augurHome(env), COPILOT_SESSION_FILE));
+        try { return reading ? JSON.parse(reading) as Record<string, unknown> : null; } catch { return null; }
+      }
       if (!views.provider('websession')) return null;
       return (await views.request('websession', 'webSession', { site, fresh: options?.fresh === true }, 90000)) as Record<string, unknown> | null;
     },
