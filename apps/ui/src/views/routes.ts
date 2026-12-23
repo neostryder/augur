@@ -1,6 +1,7 @@
 import { ADAPTER_INFO, adapterInfo } from '@augur/dispatch-protocol';
 import type { OptionSpec } from '@augur/dispatch-protocol';
 import type { RouteDraft, RoutesFile } from '@augur/view-model';
+import { routeOptionSpecs } from '@augur/view-model';
 import { ICON, esc } from '../util';
 import { dispatchTabs } from './jobs';
 import { renderAddProvider, type AddProviderModel } from './add-provider';
@@ -68,7 +69,7 @@ function form(m: RoutesModel): string {
       <datalist id="rt-models">${m.models.map((x) => `<option value="${esc(x)}"></option>`).join('')}</datalist></div>
     <div class="row rtrow"><label for="rt-adapter"><span>Adapter</span><small>${esc(info?.summary ?? '')}</small></label>
       <select id="rt-adapter" data-rt="adapter">${ADAPTER_INFO.map((a) => `<option value="${a.id}" ${a.id === d.adapter ? 'selected' : ''}>${esc(a.label)}</option>`).join('')}</select></div>
-    ${(info?.options ?? []).filter((spec) => !(spec.key === 'apiKeyEnv' && d.options.keySource === 'store')).map((spec) => optionField(spec, d.options[spec.key] ?? '') + (spec.key === 'keySource' && d.options.keySource === 'store' ? keyRow(m) : '')).join('')}
+    ${routeOptionSpecs(d).map((spec) => optionField(spec, d.options[spec.key] ?? '') + (spec.key === 'keySource' && d.options.keySource === 'store' ? keyRow(m) : '')).join('')}
     <div class="row rtrow"><label for="rt-notes"><span>Notes</span><small>For you. Agents do not see them.</small></label>
       <input type="text" id="rt-notes" data-rt="notes" value="${esc(d.notes)}" autocomplete="off"></div>
     <div class="row rtrow"><label for="rt-budget-usd"><span>Budget</span><small>Refuses new jobs on this route once it has used this much in the period. Leave a limit empty for none. Dollars count only jobs whose cost is known, which needs a rate for the model.</small></label>

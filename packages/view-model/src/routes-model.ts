@@ -62,18 +62,24 @@ export function draftOf(route: RoutesFile['routes'][number]): RouteDraft {
     fallback: route.fallback.join(', ') };
 }
 
+export function routeOptionSpecs(d: RouteDraft): OptionSpec[] {
+  const source = d.options.keySource;
+  return (adapterInfo(d.adapter)?.options ?? []).filter(spec => {
+    if (spec.key === 'apiKeyEnv' && (source === 'store' || source === 'runtime-peer')) return false;
+    return !(spec.key === 'model' && source === 'runtime-peer' && d.adapter === 'claude-exec');
+  });
+}
+
 /** The first problem with a draft, in a sentence, or null when it can be saved. */
 export function checkDraft(d: RouteDraft, existing: string[], isNew: boolean): string | null {
   if (!NAME.test(d.name)) return 'The name starts with a lowercase letter and uses only lowercase letters, digits, hyphens and underscores.';
   if (isNew && existing.includes(d.name)) return `A route named ${d.name} already exists.`;
   if (!MODEL.test(d.model)) return 'Name the model as provider/model, for example codex/luna. It is the label the rules page uses.';
-  const info = adapterInfo(d.adapter);
-  if (!info) return 'Choose an adapter.';
-  for (const spec of info.options) {
+  if (!adapterInfo(d.adapter)) return 'Choose an adapter.';
+  for (const spec of routeOptionSpecs(d)) {
     const value = (d.options[spec.key] ?? '').trim();
     if (!value) {
-      // A key kept in the credential store has no variable to name.
-      if (spec.required && !(spec.key === 'apiKeyEnv' && d.options.keySource === 'store')) return `${spec.label} is required for this adapter.`;
+      if (spec.required) return `${spec.label} is required for this adapter.`;
       continue;
     }
     const problem = checkOption(spec, value);
