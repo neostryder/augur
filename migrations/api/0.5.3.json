@@ -3,7 +3,7 @@
   "to": "0.5.3",
   "additive": true,
   "breaking": [],
-  "surfaceHash": "79e84c7c31e2f513bc2d41f9df4531837f2e351e8a8582b306ea1956abe16a66",
+  "surfaceHash": "80e1aead6d7482fccdff0ecaa9d61093b60b128e12f3cee7670a179abe80ea46",
   "surface": {
     "declarations": {
       "packages/core/src/changelog.ts#ReleaseChanges": "430254caffe3a82f994e50433fd35d2c169f2a0932620e630700c69a703d1de8",
@@ -471,7 +471,8 @@
       "grade": "740fb61f1350266749f76e182c677926da838b253099a02089f96de6fa0256f4",
       "grade_label": "b65b8b19c21e48d39f24a4f37f304005032898acde320ed0e99d6bdfabab0c5d",
       "grade_report": "24120411648ebb0f156b8fe4e7654efc6f27665aac55fdbc3fec706bf6e747e8",
-      "human_prompt": "3433597b8b738143cffd0ab5b7d6e17b7f9f3084a1abf9b129219c6c4fcbf8bc",
+      "human_codex_choice": "a89ec4b90d8273bee5afa0e9187d5366b40d7f584393e3c0561395488dac3a0e",
+      "human_prompt": "284c01f2b66fd115e796f906965c6b3a5deac0f558fce6da266f0da01a12928c",
       "label": "985f4b9fb99a4db510d0078b85d02c30fc34854bf2095571e3c580e1af6ec29a",
       "ledger_alerts": "d230fbf9776dc01f211c3fcb6bb32399043001243ea6285e782b5ce790e23f70",
       "ledger_changes": "8644886da89c04770d46627d20163586b5d74d22c91c768e56f2e83acf345a2c",

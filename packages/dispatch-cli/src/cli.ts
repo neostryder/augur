@@ -122,7 +122,8 @@ augur prose status
 augur prose run [--dry-run]
 augur prose approve <id>
 augur usage                             tokens and cost per route, each labelled reported, derived or imputed
-augur note-prompt --session <id> [--codex-turn <id>]  tell the service a person sent the message on standard input
+augur note-prompt --session <id>     tell the service a person sent the message on standard input; it keeps only the models named
+augur note-codex-choice --session <thread> --turn <id>  record the model label on standard input for this Codex turn
 augur routes
 augur models [accept <id> [--name <route>]]   Cogitator uses and offers; only the owner can accept
 augur refresh                         read every provider's usage now
@@ -283,8 +284,12 @@ export async function main(argv: string[], io: Io): Promise<number> {
       case 'note-prompt': {
         const session = opt('session') ?? io.env.CLAUDE_CODE_SESSION_ID;
         if (!session) { io.err('Give --session, or run inside a session that sets CLAUDE_CODE_SESSION_ID.' + String.fromCharCode(10)); return EXIT_CODES.usage; }
-        const codexTurn = opt('codex-turn');
-        const r = await call('human_prompt', { session, text: io.stdin(), ...(codexTurn ? { codexTurn } : {}) }, opts);
+        const r = await call('human_prompt', { session, text: io.stdin() }, opts);
+        if ('error' in r) { io.err(r.error + String.fromCharCode(10)); return EXIT_CODES.failed; }
+        say(r.models.join(', ') || 'No models named.', r); return 0;
+      }
+      case 'note-codex-choice': {
+        const r = await call('human_codex_choice', { session: opt('session') ?? '', turn: opt('turn') ?? '', model: io.stdin().trim() }, opts);
         if ('error' in r) { io.err(r.error + String.fromCharCode(10)); return EXIT_CODES.failed; }
         say(r.models.join(', ') || 'No models named.', r); return 0;
       }
