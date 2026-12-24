@@ -221,7 +221,8 @@ export class IpcServer {
         const { named: _named, ...rest } = request;
         return this.sup.pick({ ...rest, caller: 'automated' });
       }
-      case 'human_prompt': return this.sup.humanPrompt(String(p.session ?? ''), String(p.text ?? ''), p.codexTurn === undefined ? undefined : String(p.codexTurn));
+      case 'human_prompt': return this.sup.humanPrompt(String(p.session ?? ''), String(p.text ?? ''));
+      case 'human_codex_choice': return this.sup.humanPrompt(String(p.session ?? ''), String(p.model ?? ''), String(p.turn ?? ''));
       case 'pressure': return this.sup.pressure();
       case 'resets': return resetLedger(this.needEngine().api.state.resets, p);
       case 'reset_plan': return this.resetPlan(p, role);

@@ -98,7 +98,8 @@ export interface Methods {
   /** Ranks the models a task may use, draws the pick from the odds unless `best` or `preview` is set, and records it, so later jobs for the same caller are cleared against it. A preview records nothing. */
   pick: { params: PickParams; result: PickAnswer };
   /** Tells the service a person sent a message in a session. It keeps which models the message named, and drops the text. */
-  human_prompt: { params: { session: string; text: string; codexTurn?: string }; result: { models: string[] } | { error: string } };
+  human_prompt: { params: { session: string; text: string }; result: { models: string[] } | { error: string } };
+  human_codex_choice: { params: { session: string; turn: string; model: string }; result: { models: string[] } | { error: string } };
   /** Headroom per provider and the usage factor of every model. */
   pressure: { params: undefined; result: { pressure: Record<string, Headroom>; factors: Record<string, number>; scarcity: number } | null };
   /** The balance report records current provider window changes on the owner's path; agent calls read it without recording changes. */
