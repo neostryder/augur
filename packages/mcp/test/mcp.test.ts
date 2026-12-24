@@ -510,6 +510,24 @@ describe('ledger tools', () => {
 describe('the server', () => {
   const toolMeta = { 'claudecode/toolUseId': 'toolu_01Abc', progressToken: 1 };
 
+  it('uses the desktop thread for the ledger and scopes owner choices to its user turn', async () => {
+    const [a, b] = InMemoryTransport.createLinkedPair(), calls: Calls[] = [];
+    const tools = createTools(deps({ submit: { id: 'job', warnings: [] }, ledger_list: { jobs: [], next: null } }, calls));
+    const server = buildServer(tools, 'test', { codex: true }), client = new Client({ name: 'test', version: '1' });
+    const thread = '246376fb-5207-4e85-8a70-5ec80b6c6585', turn = '80a10d58-2081-4efd-b826-218a90277189';
+    const meta = (source: string) => ({ threadId: thread, 'x-codex-turn-metadata': { thread_id: thread, turn_id: turn, thread_source: source } });
+    await Promise.all([server.connect(a), client.connect(b)]);
+    try {
+      const args = { route: 'sol', prompt: 'Read notes.', activity: 'research', data_tier: 'public', wait_s: 0 };
+      expect((await client.callTool({ name: 'augur_run', arguments: args, _meta: meta('user') })).isError).toBeUndefined();
+      expect(calls.at(-1)).toMatchObject({ method: 'submit', params: { caller: { session: thread, codexTurn: turn }, stamp: { sessionId: thread } } });
+      expect((await client.callTool({ name: 'augur_run', arguments: args, _meta: meta('subagent') })).isError).toBeUndefined();
+      expect(calls.at(-1)).not.toMatchObject({ params: { caller: { codexTurn: turn } } });
+      expect((await client.callTool({ name: 'augur_jobs', arguments: {}, _meta: { threadId: thread } })).isError).toBeUndefined();
+      expect(calls.at(-1)).toMatchObject({ method: 'ledger_list', params: { session: thread } });
+    } finally { await client.close(); await server.close(); }
+  });
+
   it('uses the host session for tools with and without an input schema', async () => {
     const [a, b] = InMemoryTransport.createLinkedPair(), calls: Calls[] = [];
     const sessionOf = vi.fn(async (_id: string) => 'host-session');

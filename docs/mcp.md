@@ -39,6 +39,8 @@ The server also signs in with its own token, `agent-token` in the service's data
 
 No tool takes a caller argument, because the service treats every pick and run from the agent token as automated. `augur_pick` therefore never offers a model in the [premium gate](configuring.md#the-premium-gate). `augur_run` on one goes ahead when the owner named that model in one of the last three messages they typed in the job's session, and that message is at most 360 minutes old. The owner's hook records those messages through `human_prompt`, which the agent token cannot call. Otherwise `augur_run` comes back refused, naming the cheapest route allowed the same activity and data tier. To get premium work done, queue it with `augur_backlog_add` and let the owner approve it.
 
+To record an owner's model choice from a trusted local Codex hook, run `augur note-prompt --session <thread UUID> --codex-turn <turn UUID>` and pass one canonical provider/model label on standard input. The thread and turn UUIDs must match the native metadata that the local MCP client passes. Augur saves only the model label, the time, and the scoped identifiers. A recorded choice prevents implicit fallback. All normal data, availability, usage, and budget rules remain in force.
+
 The data tier is required on every run and is never assumed. An agent has to say how sensitive its task is, and the service refuses a model that is not cleared for that tier.
 
 ## Tools

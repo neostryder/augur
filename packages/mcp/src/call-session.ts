@@ -4,6 +4,23 @@ import { homedir } from 'node:os';
 import { basename, join } from 'node:path';
 
 export const callSession = new AsyncLocalStorage<string>();
+export const codexCall = new AsyncLocalStorage<{ thread: string; turn?: string }>();
+
+const uuid = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+
+export function codexCallContext(meta: Record<string, unknown> | undefined): { thread: string; turn?: string } | undefined {
+  const thread = meta?.threadId;
+  if (typeof thread !== 'string' || !uuid.test(thread)) return undefined;
+  const data = meta?.['x-codex-turn-metadata'];
+  if (data && typeof data === 'object' && !Array.isArray(data)) {
+    const turn = data as Record<string, unknown>;
+    if (turn.thread_source === 'user' && typeof turn.thread_id === 'string' && turn.thread_id.toLowerCase() === thread.toLowerCase() &&
+        typeof turn.turn_id === 'string' && uuid.test(turn.turn_id)) {
+      return { thread, turn: turn.turn_id };
+    }
+  }
+  return { thread };
+}
 
 interface Transcript { path: string; mtimeMs: number }
 
