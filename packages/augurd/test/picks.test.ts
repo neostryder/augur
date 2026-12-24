@@ -5,7 +5,7 @@ import { readFleet } from '@augur/core';
 import { DecisionLog } from '../src/decisions.js';
 import { readGate } from '../src/balance-files.js';
 import { attestAgentRequest } from '../src/ipc.js';
-import { ROUTES, makeEnv, request, submitOk, terminal } from './harness.js';
+import { ROUTES, makeEnv, request, submitOk, terminal, until } from './harness.js';
 import type { Env } from './harness.js';
 
 vi.setConfig({ testTimeout: 90000 });
@@ -356,6 +356,89 @@ describe('premium runs named by a person', () => {
     expect(e.sup.submit(scoped(e))).toMatchObject({ rejected: { code: 'budget_exhausted' } });
     clock.mockReturnValue(now + 360 * 60000 + 1);
     expect(e.sup.submit(scoped(e))).toMatchObject({ rejected: { code: 'ask_first' } });
+  });
+
+  // An artificial pair: prose is reserved for test/opus, and test/grok has no draft_prose weight, so automatic prose never reaches it.
+  const withGrok = (e: Env, rule: Record<string, unknown> = {}, route: Record<string, unknown> = {}) => {
+    const path = join(e.home, 'policy.json'), policy = JSON.parse(readFileSync(path, 'utf8')), models = policy.providers.test.models;
+    models['test/opus'] = { ...models['test/fake'], id: 'opus-1', activities: { draft_prose: 'preferred' } };
+    models['test/grok'] = { ...models['test/fake'], id: 'grok-1', activities: { research: 'normal' }, ...rule };
+    policy.balance = { gate: { premium: ['test/ask'] }, prose: { models: ['test/opus'] } };
+    writeFileSync(path, JSON.stringify(policy));
+    e.writeRoutes({ ...ROUTES, opus: { ...ROUTES.ask, model: 'test/opus' }, grok: { ...ROUTES.ask, model: 'test/grok', ...route } });
+    return { path, policy };
+  };
+  const grok = (e: Env, extra: object = {}, pickedTurn = turn) => ask(e, thread, { route: 'grok', caller: { kind: 'mcp', session: thread, codexTurn: pickedTurn }, ...extra });
+  const ownerRuns = /That rule governs automatic choices, and the owner chose this route, so it runs\./;
+
+  it('drafts prose on the exact route the owner chose with the reservation as a warning, and keeps automatic prose reserved', async () => {
+    const e = premium('enforce');
+    withGrok(e);
+    const prose = (pickedTurn = turn, extra: object = {}) => grok(e, { activity: 'draft_prose', ...extra }, pickedTurn);
+    const reserved = { rejected: { code: 'activity_not_permitted' } };
+    expect(e.sup.submit(attestAgentRequest(request({ route: 'grok', activity: 'draft_prose', caller: { kind: 'mcp', session: 's1' } }, e.root)))).toMatchObject(reserved);
+    expect(e.sup.submit(prose())).toMatchObject(reserved);
+    // A mention in the thread, a choice of another model, a choice in another turn and a sentence that only names the model grant nothing.
+    expect(e.sup.humanPrompt(thread, 'use test/grok to draft this')).toEqual({ models: ['test/grok'] });
+    expect(e.sup.humanPrompt(thread, 'test/opus', turn)).toEqual({ models: ['test/opus'] });
+    expect(e.sup.humanPrompt(thread, 'test/grok', otherTurn)).toEqual({ models: ['test/grok'] });
+    expect(e.sup.humanPrompt(thread, 'use test/grok', turn)).toEqual({ models: [] });
+    expect(e.sup.submit(prose())).toMatchObject(reserved);
+    expect(e.sup.humanPrompt(thread, 'test/grok', turn)).toEqual({ models: ['test/grok'] });
+    expect(e.sup.submit(prose(turn, { caller: { kind: 'job', session: thread, codexTurn: turn } }))).toMatchObject(reserved);
+    expect(e.sup.submit(prose(turn, { caller: { kind: 'mcp', session: '3c1b4bb3-6f37-4951-a4d1-c182a1c551a1', codexTurn: turn } }))).toMatchObject(reserved);
+    const sub = e.sup.submit(prose());
+    if ('rejected' in sub) throw new Error(sub.rejected.reason);
+    const warning = expect.stringMatching(new RegExp(`^test/grok is not permitted to draft_prose\\. ${ownerRuns.source}$`));
+    expect(sub.warnings).toEqual(expect.arrayContaining([warning]));
+    expect(await terminal(e.sup, e.store, sub.id)).toMatchObject({ state: 'completed', route: 'grok', named: true, warnings: expect.arrayContaining([warning]) });
+    // The same live choice does not lift a data boundary, and automatic prose from another session stays reserved.
+    expect(e.sup.submit(prose(turn, { dataTier: 'regulated' }))).toMatchObject({ rejected: { code: 'data_tier_too_high' } });
+    expect(e.sup.submit(attestAgentRequest(request({ route: 'grok', activity: 'draft_prose', caller: { kind: 'mcp', session: 's1' } }, e.root)))).toMatchObject(reserved);
+  });
+
+  it('turns a pause and a usage threshold into warnings for the chosen route while budgets and review still refuse', async () => {
+    const e = premium('enforce'), now = Date.now();
+    const { path, policy } = withGrok(e, { activities: { write_code: 'normal' }, pause: { until: new Date(now + 86400000).toISOString(), weights: null } }, { budget: { jobs: 1, per: 'day' }, fallback: ['fake'] });
+    writeFileSync(join(e.home, 'usage.json'), JSON.stringify({ providers: { test: { fetchedAt: new Date(now).toISOString(), meters: [{ id: 'weekly', windowKind: 'weekly', usedPct: 98, windowSeconds: 604800, resetsAt: new Date(now + 6 * 3600000).toISOString() }] } } }));
+    expect(e.sup.submit(grok(e))).toMatchObject({ rejected: { code: 'model_paused' } });
+    expect(e.sup.submit(attestAgentRequest(request({ route: 'fake', caller: { kind: 'mcp', session: 's1' } }, e.root)))).toMatchObject({ rejected: { code: 'quota_denied' } });
+    expect(e.sup.humanPrompt(thread, 'test/grok', turn)).toEqual({ models: ['test/grok'] });
+    const sub = e.sup.submit(grok(e));
+    if ('rejected' in sub) throw new Error(sub.rejected.reason);
+    expect(sub.warnings).toEqual(expect.arrayContaining([
+      expect.stringMatching(new RegExp(`^test/grok is paused until .+\\. ${ownerRuns.source}$`)),
+      expect.stringMatching(/weekly is at 98%, sent anyway\./),
+    ]));
+    expect(await terminal(e.sup, e.store, sub.id)).toMatchObject({ state: 'completed', route: 'grok' });
+    expect(e.sup.submit(grok(e))).toMatchObject({ rejected: { code: 'budget_exhausted' } });
+    expect(e.store.list({ limit: 10 }).map(job => job.route)).toEqual(['grok']);
+    policy.providers.test.models['test/grok'].status = 'unreviewed';
+    writeFileSync(path, JSON.stringify(policy));
+    e.writeRoutes({ ...JSON.parse(readFileSync(e.routesPath, 'utf8')).routes, grok: { ...ROUTES.ask, model: 'test/grok' } });
+    expect(e.sup.submit(grok(e))).toMatchObject({ rejected: { code: 'model_unreviewed' } });
+  });
+
+  it('leaves a failed chosen route failed instead of retrying it on a fallback', async () => {
+    const e = setup({ requirePick: true, verifyNamed: 'enforce', runner: { charterDir: '', ambient: 'keep', failover: 'on', networkRetries: 0 } as never });
+    withGrok(e, { activities: { write_code: 'normal' } }, {
+      adapter: 'exec', fallback: ['fake'], options: { command: process.execPath, argsJson: JSON.stringify(['-e', 'process.stderr.write("rate limit\\n");process.exit(1)']) },
+    });
+    const settled = () => until(e.sup, () => {
+      const jobs = e.store.list({ limit: 20 });
+      return jobs.length && jobs.every(j => !['queued', 'running', 'cancel_requested', 'needs_approval'].includes(j.state)) ? jobs : null;
+    });
+    e.sup.humanPrompt(thread, 'test/grok', turn);
+    const chosen = submitOk(e.sup, grok(e));
+    await settled();
+    expect(e.store.get(chosen)).toMatchObject({ state: 'failed', route: 'grok' });
+    expect(e.store.get(chosen)!.retriedAs).toBeUndefined();
+    expect(e.store.events(chosen).map(ev => ev.kind)).not.toContain('failover_retry');
+    expect(e.store.list({ limit: 10 })).toHaveLength(1);
+    // The same route without an owner choice keeps its configured retry.
+    const automatic = submitOk(e.sup, request({ route: 'grok', cwd: e.root, allow: ['unpicked'] }));
+    await settled();
+    expect(e.store.get(e.store.get(automatic)!.retriedAs!)).toMatchObject({ state: 'completed', route: 'fake' });
   });
 
   it.each(['off', 'record', 'enforce'] as const)('completes a premium run named in the session with verifyNamed %s', async verifyNamed => {
