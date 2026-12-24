@@ -6,6 +6,8 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ### Added
 
+- [Visible] [Providers] **Codex can use Augur as a local model provider.** Run `node codex-provider.mjs register` from the service bundle, then choose Augur Backup in Codex Desktop or run `codex --profile augur-backup`. Requests follow the owner allowlist, data tier, daily request limit, and estimated daily budget in `codex-provider.json`, and the upstream key stays in the Augur key store.
+
 - [Visible] [Providers] Official OpenAI and Anthropic API text routes can now run through the Codex and Claude coding harnesses, billed to the operator's existing API account. Codex patch jobs edit an isolated copy. Bare mode still sends a direct API request.
 
 - [Visible] [Platform] Augur jobs can choose a harness or the bare model through the dispatch API, MCP, or CLI when the owner pairs two implementations of the same model.

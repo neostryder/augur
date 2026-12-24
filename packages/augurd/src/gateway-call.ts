@@ -2,6 +2,7 @@ import { once } from 'node:events';
 import { missingKeyMessage, redactKeys, resolveAccessHeaders, resolveApiKey } from './adapters/api-key.ts';
 import { splitReasoning } from './chat/reasoning.ts';
 import { anthropicReply, anthropicRequest, anthropicStream, object } from './gateway-anthropic.ts';
+import { ClaudeResponsesStream, claudeResponses } from './codex-responses.ts';
 
 const args = process.argv.slice(2);
 const opt = (name: string): string | undefined => { const i = args.indexOf(name); return i < 0 ? undefined : args[i + 1]; };
@@ -64,7 +65,9 @@ async function reply(): Promise<void> {
   process.stdin.setEncoding('utf8');
   for await (const chunk of process.stdin) raw += chunk;
   const input = JSON.parse(raw) as Input;
-  const streaming = path === '/chat/completions' && input.body?.stream === true;
+  const responses = path === '/responses';
+  const streaming = (responses || path === '/chat/completions') && input.body?.stream === true;
+  let translated: ReturnType<typeof claudeResponses> | undefined;
   let body: BodyInit;
   if (input.multipart) {
     const form = await new Response(Buffer.from(input.multipart.bytes, 'base64'), { headers: { 'content-type': input.multipart.contentType } }).formData();
@@ -74,8 +77,9 @@ async function reply(): Promise<void> {
   } else {
     headers.set('content-type', 'application/json');
     const payload: Record<string, unknown> = { ...input.body, model };
-    if (streaming && !anthropic) payload.stream_options = { ...object(payload.stream_options), include_usage: true };
-    body = JSON.stringify(anthropic ? anthropicRequest(payload) : payload);
+    if (streaming && !anthropic && !responses) payload.stream_options = { ...object(payload.stream_options), include_usage: true };
+    if (anthropic && responses) translated = claudeResponses(payload);
+    body = JSON.stringify(translated?.request ?? (anthropic ? anthropicRequest(payload) : payload));
   }
   const signal = AbortSignal.timeout(Number(opt('--timeout-s') ?? '600') * 1000);
   let response: Response;
@@ -90,18 +94,32 @@ async function reply(): Promise<void> {
   if (streaming) {
     if (!/^text\/event-stream\b/i.test(contentType) || !response.body) throw new Error('The provider did not return a completion stream.');
     const translate = anthropicStream();
+    const visibleModel = String(input.body?.model ?? model);
+    const claude = translated && new ClaudeResponsesStream(visibleModel, translated.mapping,
+      (type, fields) => send({ t: 'chunk', body: { type, ...fields } }));
     let buffer = '', ended = false;
     async function consume(frame: string): Promise<void> {
       const data = frame.split(/\r?\n/).filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n');
       if (!data || ended) return;
-      if (data.trim() === '[DONE]') { ended = true; return; }
+      if (data.trim() === '[DONE]') { if (!responses) ended = true; return; }
       const event = object(JSON.parse(data));
-      if (event.type === 'error' || event.error) throw new Error('HTTP 502: the provider reported a stream error.');
-      for (const completion of anthropic ? translate(event) : [event]) { fillReasoning(completion); await send({ t: 'chunk', body: completion }); }
-      if (event.type === 'message_stop') ended = true;
+      if (event.type === 'error' || event.type === 'response.failed' || event.error) throw new Error('HTTP 502: the provider reported a stream error.');
+      if (claude) {
+        await claude.push(event);
+        if (event.type === 'message_stop') ended = true;
+      } else if (responses) {
+        const result = object(event.response);
+        if (Object.hasOwn(result, 'model')) result.model = visibleModel;
+        await send({ t: 'chunk', body: event });
+        if (event.type === 'response.completed' || event.type === 'response.incomplete') ended = true;
+      } else {
+        for (const completion of anthropic ? translate(event) : [event]) { fillReasoning(completion); await send({ t: 'chunk', body: completion }); }
+        if (event.type === 'message_stop') ended = true;
+      }
     }
     for await (const part of response.body.pipeThrough(new TextDecoderStream())) {
       buffer += part;
+      if (buffer.length > 8 * 1024 * 1024) throw new Error('The provider sent a frame that is too large.');
       for (let end = /\r?\n\r?\n/.exec(buffer); end; end = /\r?\n\r?\n/.exec(buffer)) {
         await consume(buffer.slice(0, end.index));
         buffer = buffer.slice(end.index + end[0].length);

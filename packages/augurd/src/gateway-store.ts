@@ -36,10 +36,41 @@ export class GatewayStore {
         input_tokens INTEGER, output_tokens INTEGER, cached_read_tokens INTEGER, images INTEGER, cost_usd REAL, outcome TEXT NOT NULL
       );
       CREATE INDEX IF NOT EXISTS gateway_requests_at ON gateway_requests(at);
+      CREATE TABLE IF NOT EXISTS codex_routes (thread TEXT PRIMARY KEY, route TEXT NOT NULL, used_at INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS codex_requests (
+        request TEXT PRIMARY KEY, day INTEGER NOT NULL, reserved REAL NOT NULL
+      );
+      CREATE INDEX IF NOT EXISTS codex_requests_day ON codex_requests(day);
     `);
   }
 
   close(): void { this.db.close(); }
+
+  codexRoute(thread: string): string | undefined {
+    return (this.db.prepare('SELECT route FROM codex_routes WHERE thread = ?').get(thread) as { route: string } | undefined)?.route;
+  }
+
+  reserveCodex(request: string, thread: string | null, route: string, dollars: number, limit: number, maximum: number): string | null {
+    const now = this.now(), day = Math.floor(now / 86400000);
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      if (this.db.prepare('SELECT 1 FROM codex_requests WHERE request = ?').get(request)) return 'duplicate_request';
+      const pin = thread ? this.codexRoute(thread) : undefined;
+      if (pin && pin !== route) return 'route_changed';
+      const total = this.db.prepare('SELECT count(*) AS requests, coalesce(sum(reserved), 0) AS cost FROM codex_requests WHERE day = ?')
+        .get(day) as { requests: number; cost: number };
+      if (total.requests >= maximum || total.cost + dollars > limit) return 'daily_limit';
+      this.db.prepare('INSERT INTO codex_requests VALUES (?, ?, ?)').run(request, day, dollars);
+      if (thread) this.db.prepare('INSERT INTO codex_routes VALUES (?, ?, ?) ON CONFLICT(thread) DO UPDATE SET used_at = excluded.used_at').run(thread, route, now);
+      this.db.prepare('DELETE FROM codex_requests WHERE day < ?').run(day - 7);
+      this.db.exec('COMMIT');
+      return null;
+    } finally { if (this.db.isTransaction) this.db.exec('ROLLBACK'); }
+  }
+
+  settleCodex(request: string, cost: number): void {
+    this.db.prepare('UPDATE codex_requests SET reserved = ? WHERE request = ?').run(cost, request);
+  }
 
   add(tier: DataTier): GatewayKeyCreated {
     if (!DATA_TIERS.includes(tier)) throw new Error('The gateway key needs a known data tier.');
