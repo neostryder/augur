@@ -324,6 +324,28 @@ describe('premium runs named by a person', () => {
     expect(await terminal(e.sup, e.store, id)).toMatchObject({ state: 'completed', named: true });
   });
 
+  it('keeps three concurrent exact choices in one Codex turn isolated from other threads', async () => {
+    const e = premium('enforce'), path = join(e.home, 'policy.json');
+    const policy = JSON.parse(readFileSync(path, 'utf8'));
+    const routes = { ...ROUTES, second: { ...ROUTES.ask, model: 'test/second' }, third: { ...ROUTES.ask, model: 'test/third' } };
+    const labels = ['test/ask', 'test/second', 'test/third'];
+    for (const label of labels.slice(1)) {
+      policy.providers.test.models[label] = { ...policy.providers.test.models['test/ask'], id: label };
+    }
+    policy.balance.gate.premium = labels;
+    writeFileSync(path, JSON.stringify(policy));
+    e.writeRoutes(routes);
+    for (const label of labels) expect(e.sup.humanPrompt(thread, label, turn)).toEqual({ models: [label] });
+    const otherThread = '3c1b4bb3-6f37-4951-a4d1-c182a1c551a1';
+    expect(e.sup.submit({ ...scoped(e), caller: { kind: 'mcp', intent: 'automated', session: otherThread, codexTurn: turn } }))
+      .toMatchObject({ rejected: { code: 'ask_first' } });
+    const names = ['ask', 'second', 'third'];
+    const ids = names.map(route => submitOk(e.sup, { ...scoped(e), route }));
+    const results = await Promise.all(ids.map(id => terminal(e.sup, e.store, id)));
+    expect(results.map(job => ({ route: job.route, state: job.state, named: job.named })))
+      .toEqual(names.map(route => ({ route, state: 'completed', named: true })));
+  });
+
   it('refuses expired choices and does not substitute a fallback when a live choice hits a budget', async () => {
     const e = premium(), now = Date.now();
     const clock = vi.spyOn(e.sup as unknown as { now(): number }, 'now').mockReturnValue(now);
