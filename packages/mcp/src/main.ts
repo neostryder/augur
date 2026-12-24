@@ -33,7 +33,7 @@ const tools = createTools({
 });
 
 const server = envSession === undefined && hostSession === undefined
-  ? buildServer(tools, version, { sessionOf: createTranscriptLookup() })
+  ? buildServer(tools, version, { sessionOf: createTranscriptLookup(), codex: true })
   : buildServer(tools, version);
 await server.connect(new StdioServerTransport());
 process.stderr.write(`augur-mcp ${version} is ready.\n`);

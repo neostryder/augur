@@ -9,7 +9,7 @@ import { JOB_RUNTIMES, TOOL_TIERS, checkBalanceSetting, describeCapabilities, is
 import { DURABLE_REQUEST_ID, DURABLE_TEXT, SMOKE_EVAL_TIMEOUT_S, ledgerDate, ledgerDetail, ledgerPage, ledgerQuery, ledgerTime, nameLine, smokeResultLine } from '@augur/dispatch-protocol';
 import type { LedgerFilters, LedgerJob, LedgerQuery } from '@augur/dispatch-protocol';
 import type { JobRecord, JobRequest, Methods, ProseAddParams, ProseQueueStatus, ProseStatus, ResetAction, ShareCommand, ToolTier, UsageSnapshot } from '@augur/dispatch-protocol';
-import { callSession } from './call-session.js';
+import { callSession, codexCall } from './call-session.js';
 import { withServiceRetry } from './retry.js';
 
 export interface ToolResult { text: string; isError?: boolean; data?: Record<string, unknown> }
@@ -97,6 +97,8 @@ export function createTools(deps: McpDeps) {
   const sleepFor = deps.sleep ?? ((ms: number) => new Promise<void>(r => setTimeout(r, ms)));
   const d: McpDeps = { ...deps, call: deps.noRetry ? deps.call : withServiceRetry(deps.call, sleepFor) };
   const sessionNow = () => callSession.getStore() ?? d.stamp?.sessionId ?? d.session;
+  const agentSession = () => codexCall.getStore() ? d.session : sessionNow();
+  const runSession = () => codexCall.getStore()?.turn ? sessionNow() : agentSession();
   const sleep = d.sleep ?? ((ms: number) => new Promise<void>(r => setTimeout(r, ms)));
 
   const jobLine = (j: LedgerJob) => `${j.id}  ${j.state}  ${j.kind}  ${j.route ?? j.model ?? '-'}  ${j.name || j.summary}${j.replayOf ? `  replay of ${j.replayOf}` : ''}`;
@@ -149,7 +151,7 @@ export function createTools(deps: McpDeps) {
     if (a.data_tier && !dataTier) return fail(`${a.data_tier} is not a data tier. Use one of: ${DATA_TIERS.join(', ')}.`);
     if (!a.task && (!activity || !dataTier)) return fail('Give a task, or both an activity and a data tier, each one of the known values.');
     if (a.model && !a.role) return fail('model names one candidate of a caller-chosen role, so it needs role too.');
-    return guarded(() => d.call('pick', { caller: 'interactive', ...(activity ? { activity: activity as ActivityId } : {}), ...(dataTier ? { dataTier: dataTier as DataTier } : {}), ...(a.role ? { role: a.role } : {}), ...(a.model ? { choice: a.model } : {}), ...(a.depth === 'routine' || a.depth === 'everyday' || a.depth === 'deep' || a.depth === 'core' ? { depth: a.depth } : {}), ...(a.task ? { task: a.task } : {}), ...(a.best_only ? { best: true } : {}), ...(a.snippet ? { snippet: true } : {}), session: sessionNow() }, d.opts), r => {
+    return guarded(() => d.call('pick', { caller: 'interactive', ...(activity ? { activity: activity as ActivityId } : {}), ...(dataTier ? { dataTier: dataTier as DataTier } : {}), ...(a.role ? { role: a.role } : {}), ...(a.model ? { choice: a.model } : {}), ...(a.depth === 'routine' || a.depth === 'everyday' || a.depth === 'deep' || a.depth === 'core' ? { depth: a.depth } : {}), ...(a.task ? { task: a.task } : {}), ...(a.best_only ? { best: true } : {}), ...(a.snippet ? { snippet: true } : {}), session: runSession() }, d.opts), r => {
       if ('error' in r) return fail(r.error);
       const lines = r.ranking.map(x => `${x.model.padEnd(24)} score ${x.score.toFixed(2)}  odds ${Math.round((x.odds ?? 0) * 100)}%  routes ${(r.routes[x.model] ?? []).join(', ') || 'none'}`);
       const callerChoice = a.role && !a.model ? `This role is caller-chosen. Choose one with model from: ${r.ranking.map(x => x.model).join(', ') || 'no permitted candidates'}.` : '';
@@ -160,7 +162,7 @@ export function createTools(deps: McpDeps) {
   async function smoke(a: { route: string }): Promise<ToolResult> {
     const stamp = { ...d.stamp, origin: 'mcp' as const, originLabel: 'augur-mcp', sessionId: sessionNow() };
     return guarded(() => d.call('smoke', {
-      route: a.route, caller: { kind: 'mcp', session: sessionNow(), stamp, intent: 'automated' },
+      route: a.route, caller: { kind: 'mcp', session: agentSession(), stamp, intent: 'automated' },
     }, { ...d.opts, timeoutMs: (SMOKE_EVAL_TIMEOUT_S + 30) * 1000 }), result => ({ text: smokeResultLine(result), data: { ...result } }));
   }
 
@@ -176,6 +178,7 @@ export function createTools(deps: McpDeps) {
     if (a.request_id !== undefined && !DURABLE_REQUEST_ID.test(a.request_id)) return fail(DURABLE_TEXT.invalid);
     const badOptions = validateRunOptions(a);
     if (badOptions) return fail(badOptions);
+    const scope = codexCall.getStore();
     const stamp = { ...d.stamp, origin: 'mcp' as const, originLabel: 'augur-mcp', sessionId: sessionNow() };
     if (a.name !== undefined) stamp.name = nameLine(a.name);
     const req: JobRequest = { stamp, route: a.route, activity: activity as ActivityId, dataTier: dataTier as DataTier, tools: tools as ToolTier, output: output as OutputMode, cwd: a.cwd ?? d.cwd,
@@ -184,7 +187,7 @@ export function createTools(deps: McpDeps) {
       ...(a.persistPrompt !== undefined ? { persistPrompt: a.persistPrompt } : {}),
       prompt: { text: a.prompt }, ...(a.timeout_s ? { timeoutS: a.timeout_s } : {}), ...(a.packs ? { packs: a.packs } : {}), ...(a.no_charter ? { noCharter: true } : {}), ...(a.conversation ? { conversation: a.conversation } : {}),
       ...(a.attachments?.length ? { attach: a.attachments } : {}), ...(a.urgent ? { urgent: true } : {}),
-      caller: { kind: 'mcp', label: 'augur-mcp', session: sessionNow(), intent: 'interactive' } };
+      caller: { kind: 'mcp', label: 'augur-mcp', session: runSession(), ...(scope?.turn ? { codexTurn: scope.turn } : {}), intent: 'interactive' } };
     if (a.request_id !== undefined) {
       const requestId = a.request_id.toLowerCase();
       try {
@@ -213,7 +216,7 @@ export function createTools(deps: McpDeps) {
     let sub;
     try {
       sub = await d.call('code', { prompt: a.prompt, dataTier, cwd: a.cwd ?? d.cwd, stamp,
-        caller: { kind: 'mcp', label: 'augur-mcp', session: sessionNow(), intent: 'automated' } }, d.opts);
+        caller: { kind: 'mcp', label: 'augur-mcp', session: agentSession(), intent: 'automated' } }, d.opts);
     } catch (e) { return fail(e instanceof Error ? e.message : String(e)); }
     return waitForSubmission(sub, a.wait_s);
   }

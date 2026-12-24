@@ -6,6 +6,8 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ### Added
 
+- [Visible] [Platform] A trusted local Codex hook can now record your explicit model choice for a single turn with `augur note-prompt --session <thread UUID> --codex-turn <turn UUID>`. A recorded choice prevents implicit fallback.
+
 - [Visible] [Providers] Official OpenAI and Anthropic API text routes can now run through the Codex and Claude coding harnesses, billed to the operator's existing API account. Codex patch jobs edit an isolated copy. Bare mode still sends a direct API request.
 
 - [Visible] [Platform] Augur jobs can choose a harness or the bare model through the dispatch API, MCP, or CLI when the owner pairs two implementations of the same model.

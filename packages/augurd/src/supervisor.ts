@@ -24,6 +24,13 @@ import type { Store, Submission } from './store.js';
 import type { DecisionLog } from './decisions.js';
 import { buildCharter, resolveAmbient, resolveCharterDir } from './charter.js';
 
+const CODEX_PROMPT_PREFIX = 'codex-turn:';
+const codexId = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/i;
+function codexPromptScope(thread: string | undefined, turn: string): string | null {
+  return typeof thread === 'string' && typeof turn === 'string' && codexId.test(thread) && codexId.test(turn)
+    ? `${CODEX_PROMPT_PREFIX}${thread.toLowerCase()}:${turn.toLowerCase()}` : null;
+}
+
 // Route and install failures stay queued; item-specific rule failures end the item.
 export const REJECTION_CATEGORIES = {
   transient: ['model_unreviewed', 'no_policy', 'adapter_unavailable', 'sandbox_required', 'isolation_required', 'text_only', 'read_not_enforceable', 'unknown_route', 'unknown_model', 'model_paused', 'ask_first', 'quota_denied', 'pace_denied', 'not_picked', 'budget_exhausted', 'jobs_off'],
@@ -475,6 +482,8 @@ export class Supervisor {
       if ('rejected' in request) return request;
       input = request;
     }
+    const route = routeOverride ?? (input?.caller?.codexTurn !== undefined ? this.d.routes()?.[input.route] : undefined);
+    if (route && this.codexNamed(input, route.model)) input = { ...input, failover: false };
     const first = this.submitTo(input, undefined, routeOverride, replayOf, smokeVersion);
     // A named conversation stays on the route it was opened on, including when that route refuses the job.
     if (!('rejected' in first) || input.failover === false || input.conversation || !Supervisor.FAILOVER.has(first.rejected.code)) return first;
@@ -604,6 +613,8 @@ export class Supervisor {
     const route = req.route === input.route && routeOverride ? routeOverride : routes && Object.hasOwn(routes, req.route) ? routes[req.route] : undefined;
     if (!route) return reject('unknown_route', `Route ${req.route} is not in routes.json.`);
     const policy = this.d.policy();
+    const codexNamed = this.codexNamed(req, route.model);
+    if (codexNamed) req = { ...req, failover: false };
     if (coding) {
       const problem = policy ? codingRouteProblem(policy, coding, req.dataTier, req.route, route) : 'Coding requires policy.json.';
       if (problem) return reject('bad_request', problem);
@@ -648,9 +659,12 @@ export class Supervisor {
     }
 
     const usage = this.d.usage();
-    const promptNamed = !!(policy && req.caller.intent === 'automated' && req.released !== true && resolveBalance(policy.balance).gate.premium.includes(route.model) && req.caller.session &&
-      checkNamed(route.model, req.caller.session, false, this.d.store.recentPrompts(req.caller.session, NAMED_PROMPT_WINDOW), this.now()).ok);
-    if (promptNamed) req = { ...req, named: true, released: true };
+    const premium = !!policy && resolveBalance(policy.balance).gate.premium.includes(route.model);
+    const session = req.caller.session;
+    const legacySession = req.caller.codexTurn === undefined && typeof session === 'string' && !session.startsWith(CODEX_PROMPT_PREFIX) ? session : undefined;
+    const promptNamed = codexNamed || !!(premium && req.caller.intent === 'automated' && req.released !== true && legacySession &&
+      checkNamed(route.model, legacySession, false, this.d.store.recentPrompts(legacySession, NAMED_PROMPT_WINDOW), this.now()).ok);
+    if (promptNamed) req = { ...req, named: true, ...(premium ? { released: true } : {}) };
     if (policy && req.caller.intent === 'automated' && req.released !== true && resolveBalance(policy.balance).gate.premium.includes(route.model)) {
       const ranked = rank(policy, usage, { activity: req.activity, dataTier: req.dataTier, caller: 'automated', gateState: this.gateRead() }, new Date(this.now()));
       const cost = (label: string) => ({ free: 0, very_cheap: 1, cheap: 2, moderate: 3, high: 4, very_high: 5 }[Object.values(policy.providers).find(p => p.models[label])?.models[label]?.cost ?? 'moderate'] ?? 3);
@@ -1179,13 +1193,24 @@ export class Supervisor {
     return { value: true, note: `${check.reason} It was accepted as named because the service only records this check.`, via: 'unconfirmed' };
   }
 
+  private codexNamed(req: JobRequest, model: string): boolean {
+    const caller = req.caller;
+    if (req.parent || caller?.kind !== 'mcp' || caller.intent !== 'automated' || caller.codexTurn === undefined) return false;
+    const scope = codexPromptScope(caller.session, caller.codexTurn);
+    return !!scope && checkNamed(model, scope, false, this.d.store.recentPrompts(scope, NAMED_PROMPT_WINDOW), this.now()).ok;
+  }
+
   /** Records which models a person's message named, for confirming later claims. The text is not kept. */
-  humanPrompt(session: string, text: string): { models: string[] } | { error: string } {
+  humanPrompt(session: string, text: string, codexTurn?: string): { models: string[] } | { error: string } {
     const policy = this.d.policy();
     if (!policy) return { error: 'policy.json was not found. Augur writes it when a rule is saved.' };
-    if (!session) return { error: 'A session is required.' };
-    const models = matchNamedModels(policy, text);
-    this.d.store.addPrompt({ at: this.now(), session, models });
+    if (!session || session.startsWith(CODEX_PROMPT_PREFIX)) return { error: 'A session is required.' };
+    const scope = codexTurn === undefined ? session : codexPromptScope(session, codexTurn);
+    if (!scope) return { error: 'Give a valid Codex thread and turn.' };
+    const label = text.trim();
+    const models = codexTurn === undefined ? matchNamedModels(policy, text)
+      : Object.values(policy.providers).some(provider => Object.hasOwn(provider.models, label)) ? [label] : [];
+    this.d.store.addPrompt({ at: this.now(), session: scope, models });
     return { models };
   }
 

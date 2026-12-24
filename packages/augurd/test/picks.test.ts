@@ -308,6 +308,34 @@ describe('premium runs named by a person', () => {
   };
   const ask = (e: Env, session: string | undefined = 's1', extra: object = {}) => attestAgentRequest(request({ route: 'ask', caller: { kind: 'mcp', session }, ...extra }, e.root));
 
+  const thread = '246376fb-5207-4e85-8a70-5ec80b6c6585';
+  const turn = '80a10d58-2081-4efd-b826-218a90277189';
+  const otherTurn = '1f9be305-035d-4ea2-9ea4-81ac35468ddb';
+  const scoped = (e: Env, pickedTurn = turn) => ask(e, thread, { caller: { kind: 'mcp', session: thread, codexTurn: pickedTurn } });
+
+  it('admits an owner choice only in the matching Codex turn', async () => {
+    const e = premium('enforce');
+    expect(e.sup.humanPrompt(thread, 'test/ask', turn)).toEqual({ models: ['test/ask'] });
+    expect(e.sup.submit(scoped(e, otherTurn))).toMatchObject({ rejected: { code: 'ask_first' } });
+    expect(e.sup.submit(ask(e, thread))).toMatchObject({ rejected: { code: 'ask_first' } });
+    expect(e.sup.submit(ask(e, thread, { caller: { kind: 'job', session: thread, codexTurn: turn } }))).toMatchObject({ rejected: { code: 'ask_first' } });
+    expect(e.sup.submit({ ...scoped(e), dataTier: 'regulated' })).toMatchObject({ rejected: { code: 'data_tier_too_high' } });
+    const id = submitOk(e.sup, scoped(e));
+    expect(await terminal(e.sup, e.store, id)).toMatchObject({ state: 'completed', named: true });
+  });
+
+  it('refuses expired choices and does not substitute a fallback when a live choice hits a budget', async () => {
+    const e = premium(), now = Date.now();
+    const clock = vi.spyOn(e.sup as unknown as { now(): number }, 'now').mockReturnValue(now);
+    e.writeRoutes({ ...ROUTES, ask: { ...ROUTES.ask, budget: { jobs: 1, per: 'day' }, fallback: ['fake'] } });
+    e.sup.humanPrompt(thread, 'test/ask', turn);
+    const id = submitOk(e.sup, scoped(e));
+    expect(await terminal(e.sup, e.store, id)).toMatchObject({ state: 'completed' });
+    expect(e.sup.submit(scoped(e))).toMatchObject({ rejected: { code: 'budget_exhausted' } });
+    clock.mockReturnValue(now + 360 * 60000 + 1);
+    expect(e.sup.submit(scoped(e))).toMatchObject({ rejected: { code: 'ask_first' } });
+  });
+
   it.each(['off', 'record', 'enforce'] as const)('completes a premium run named in the session with verifyNamed %s', async verifyNamed => {
     const e = premium(verifyNamed);
     expect(e.sup.humanPrompt('s1', 'use test/ask')).toEqual({ models: ['test/ask'] });

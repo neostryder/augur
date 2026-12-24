@@ -165,6 +165,23 @@ describe('the control endpoint', () => {
     await expect(call('human_prompt', { session: 's', text: 'x' }, o)).resolves.toBeTruthy();
   });
 
+  it('checks a Codex owner choice on the local agent path without reusing it on the web path', async () => {
+    const { o, e, svc } = await boot(true), agent = { ...o, role: 'agent' as const };
+    const path = join(e.home, 'policy.json'), policy = JSON.parse(readFileSync(path, 'utf8'));
+    writeFileSync(path, JSON.stringify({ ...policy, balance: { gate: { premium: ['test/ask'] } } }));
+    const thread = '246376fb-5207-4e85-8a70-5ec80b6c6585', turn = '80a10d58-2081-4efd-b826-218a90277189';
+    const choice = { session: thread, codexTurn: turn, text: 'test/ask' };
+    const job = request({ route: 'ask', caller: { kind: 'mcp', session: thread, codexTurn: turn } }, e.root);
+    await expect(call('human_prompt', choice, agent)).rejects.toMatchObject({ message: expect.stringContaining('may not use') });
+    await expect(call('submit', job, agent)).resolves.toMatchObject({ rejected: { code: 'ask_first' } });
+    await expect(call('human_prompt', choice, o)).resolves.toEqual({ models: ['test/ask'] });
+    const server = new IpcServer(svc.supervisor, svc.store, '', () => null);
+    await expect(server.dispatch('submit', job)).resolves.toMatchObject({ rejected: { code: 'ask_first' } });
+    const result = await call('submit', job, agent);
+    if ('rejected' in result) throw new Error(result.rejected.reason);
+    expect(await finished(o, result.id)).toMatchObject({ state: 'completed', named: true });
+  });
+
   it.each([
     ['an exclusion', { exclude: ['test/fake'] }, /excluded/],
     ['a daily cap', { caps: { 'test/fake': { perDay: 1 } } }, /last 24 hours/],

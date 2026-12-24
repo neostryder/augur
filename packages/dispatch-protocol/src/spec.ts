@@ -13,6 +13,7 @@ export interface Caller {
   label?: string;
   /** The caller's own session, matched against recent picks when picks are required. */
   session?: string;
+  codexTurn?: string;
   /** A person is at the keyboard: the caller is a terminal with input and output attached. A claim that the person named a model is taken as true. */
   interactive?: boolean;
   /** Whether this request serves a person or runs without a person at the keyboard. */
