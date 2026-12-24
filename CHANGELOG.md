@@ -6,7 +6,7 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ### Added
 
-- [Visible] [Platform] A trusted local Codex hook can now record your explicit model choice for a single turn with `augur note-codex-choice --session <thread UUID> --turn <turn UUID>`. A recorded choice prevents implicit fallback.
+- [Visible] [Platform] A trusted local Codex hook can now record your explicit model choice for a single turn with `augur note-codex-choice --session <thread UUID> --turn <turn UUID>`. A recorded choice runs on that exact route and prevents implicit fallback. A pause, a missing activity weight, or a usage or pace threshold that steers automatic selection becomes a warning on that run instead of a refusal. Review status, data tiers, tool and output limits, route budgets and availability still refuse it.
 
 - [Visible] [Providers] Official OpenAI and Anthropic API text routes can now run through the Codex and Claude coding harnesses, billed to the operator's existing API account. Codex patch jobs edit an isolated copy. Bare mode still sends a direct API request.
 

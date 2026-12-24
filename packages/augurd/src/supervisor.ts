@@ -683,7 +683,7 @@ export class Supervisor {
     }
     const readSandbox = !!coding && req.tools === 'read' && adapter.id === 'codex-exec';
     const capabilities = coding ? { ...adapter.capabilities, isolatesWorkspace: true, ...(readSandbox ? { enforcesReadOnly: true } : {}) } : adapter.capabilities;
-    const decision = evaluate(req, { policy, usage, route, capabilities, now: new Date(this.now()) });
+    const decision = evaluate(req, { policy, usage, route, capabilities, now: new Date(this.now()) }, { ownerChoice: codexNamed });
     if (!decision.allow) { this.d.store.event(null, 'policy_evaluated', `rejected ${decision.rejection.code}: ${req.route}`, this.now()); return { rejected: named.note && decision.rejection.code === 'ask_first' ? { ...decision.rejection, reason: `${decision.rejection.reason} ${named.note}` } : decision.rejection }; }
     const spent = this.budget(req.route, route);
     if (spent?.exhausted) { this.d.store.event(null, 'policy_evaluated', `rejected budget_exhausted: ${req.route}`, this.now()); return reject('budget_exhausted', spent.exhausted); }

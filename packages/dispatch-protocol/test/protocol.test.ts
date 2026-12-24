@@ -115,6 +115,19 @@ describe('rules', () => {
     const warn = evaluate(req(), { policy: policy(), usage: usage(92), route: route('codex/sol'), capabilities: host, now });
     expect(warn.allow && warn.warnings).toHaveLength(1);
   });
+  it('warns instead of refusing on selection rules for an owner choice and keeps every other limit', () => {
+    const usage = { providers: { codex: { meters: [{ id: 'plan_weekly', usedPct: 98 }] } } };
+    const chosen = (r: JobRequest, model: string, capabilities = host, file = policy()) => evaluate(r, { policy: file, usage: null, route: route(model), capabilities, now }, { ownerChoice: true });
+    const research = chosen(req({ activity: 'research' }), 'codex/sol');
+    expect(research).toMatchObject({ allow: true, warnings: ['codex/sol is not permitted to research. That rule governs automatic choices, and the owner chose this route, so it runs.'] });
+    expect(chosen(req({ activity: 'summarize_extract' }), 'codex/luna')).toMatchObject({ allow: true, warnings: [expect.stringMatching(/^codex\/luna is paused until /)] });
+    expect(evaluate(req(), { policy: policy(), usage, route: route('codex/sol'), capabilities: host, now }, { ownerChoice: true })).toMatchObject({ allow: true, warnings: expect.arrayContaining([expect.stringContaining('sent anyway'), expect.stringContaining('usage factor')]) });
+    expect(chosen(req({ dataTier: 'regulated' }), 'codex/sol')).toMatchObject({ rejection: { code: 'data_tier_too_high' } });
+    expect(chosen(req(), 'codex/sol', host, policy([]))).toMatchObject({ rejection: { code: 'model_unreviewed' } });
+    expect(chosen(req({ dataTier: 'public', output: 'patch_only' }), 'minimax/m3')).toMatchObject({ rejection: { code: 'sandbox_required' } });
+    expect(chosen(req({ activity: 'research', tools: 'read', output: 'text_only' }), 'claude/fable')).toMatchObject({ rejection: { code: 'ask_first' } });
+    expect(chosen(req({ activity: 'read_images', dataTier: 'public', tools: 'none', output: 'text_only' }), 'minimax/api', { ...host, enforcesReadOnly: false })).toMatchObject({ rejection: { code: 'read_not_enforceable' } });
+  });
 });
 
 describe('lineage', () => {
