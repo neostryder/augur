@@ -41,11 +41,23 @@ function* results(content: unknown) {
   }
 }
 
+function hasDesignTemplate(result: Record<string, unknown>, template: string): boolean {
+  return object(result.type)?.slug === template && Array.isArray(result.files) &&
+    result.files.includes('artifact-type/reference/design-system-components.md') && result.files.includes('artifact-type/zoom-edit-1.json');
+}
+
+function hasCanvasFiles(files: unknown[]): boolean {
+  const paths = files.map(file => object(file)?.as).filter((path): path is string => typeof path === 'string');
+  return paths.includes('project/canvas.json') && paths.some(path =>
+    path.startsWith('project/') && path.endsWith('.dc.html') && !path.includes('\\') &&
+    path.split('/').every(part => part !== '' && part !== '.' && part !== '..'));
+}
+
 export function designResult(messages: readonly { type: string; session_id: string; parent_tool_use_id?: string | null;
   parent_agent_id?: string | null; message: unknown }[],
   sessionId: string): { receipt: DesignReceipt | null; usage: UsageReport | null } {
   const templates = new Set<string>();
-  const drafts = new Map<string, { url: string; version: string; receipt: DesignReceipt | null }>();
+  const drafts = new Map<string, { url: string; version: string; design: boolean; receipt: DesignReceipt | null }>();
   const calls = new Map<string, { name: string; input: Record<string, unknown> }>();
   const usage = new Map<string, Record<string, unknown>>();
   for (const entry of messages) {
@@ -73,17 +85,21 @@ export function designResult(messages: readonly { type: string; session_id: stri
         }
         const { slug, version } = result, url = artifactUrl(result.url);
         if (typeof slug !== 'string' || typeof version !== 'string' || !/^[a-z0-9_-]{1,100}$/i.test(version) || !url) continue;
-        if (call.name === CREATE && typeof call.input.slug === 'string' && templates.has(call.input.slug)) {
-          drafts.set(slug, { url, version, receipt: null });
+        const template = call.input.slug;
+        if (call.name === CREATE && typeof template === 'string') {
+          const design = templates.has(template);
+          if (design || hasDesignTemplate(result, template)) drafts.set(slug, { url, version, design, receipt: null });
           continue;
         }
         const previous = drafts.get(slug);
         if (call.name !== PUBLISH || call.input.slug !== slug || !previous || call.input.base_version !== previous.version ||
             version === previous.version || url !== previous.url) continue;
         const count = result.own_file_count;
-        const published = result.folder_audience === 'owner' && Array.isArray(call.input.files) && call.input.files.length > 0 &&
+        const files = Array.isArray(call.input.files) ? call.input.files : [];
+        const design = previous.design || hasCanvasFiles(files);
+        const published = design && result.folder_audience === 'owner' && files.length > 0 &&
           typeof count === 'number' && Number.isSafeInteger(count) && count > 0;
-        drafts.set(slug, { url, version, receipt: published ? { url, version, files: count } : null });
+        drafts.set(slug, { url, version, design, receipt: published ? { url, version, files: count } : null });
       }
     }
   }

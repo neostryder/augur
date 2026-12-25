@@ -33,6 +33,24 @@ describe('native Claude Design receipt', () => {
     });
   });
 
+  it('accepts direct Design creation after a canvas manifest and artboards are published', () => {
+    const create = [assistant([toolCall('create', 'create_from_type', { slug: 'opaque-template' })]), result('create', {
+      slug: publication.slug, version: 'draft-v1', url, type: { slug: 'opaque-template' },
+      files: ['artifact-type/reference/design-system-components.md', 'artifact-type/zoom-edit-1.json', 'index.html'],
+    })];
+    const files = [{ as: 'project/canvas.json' }, ...Array.from({ length: 12 }, (_, index) => ({ as: `project/Board-${index + 1}.dc.html` }))];
+    const publishDirect = (entries: object[]) => assistant([toolCall('publish', 'publish_files', {
+      slug: publication.slug, base_version: 'draft-v1', files: entries,
+    })]);
+    const receipt = result('publish', { ...publication, own_file_count: 13 });
+    expect(designResult([...create, publishDirect(files), receipt], sessionId).receipt)
+      .toEqual({ url, version: publication.version, files: 13 });
+    expect(designResult([...create, publishDirect(files.slice(1)), receipt], sessionId).receipt).toBeNull();
+    expect(designResult([...create, publishDirect([{ as: 'project/canvas.json' }, { as: 'project/../bad.dc.html' }]), receipt], sessionId).receipt).toBeNull();
+    const otherTemplate = result('create', { slug: publication.slug, version: 'draft-v1', url, type: { slug: 'opaque-template' }, files: ['index.html'] });
+    expect(designResult([create[0]!, otherTemplate, publishDirect(files), receipt], sessionId).receipt).toBeNull();
+  });
+
   it('rejects empty, unrelated, public, stale, and failed receipts', () => {
     const answers = [
       draft,
