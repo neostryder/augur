@@ -1,5 +1,11 @@
 # Augur in Claude Code
 
+## Recover a private Design receipt
+
+Before starting a native Claude Code background session, run `augur claude design-account` and save the fingerprint locally. Later, run `augur claude design-result <session-uuid> --cwd <dir> --account <fingerprint> --json` with the session's full UUID and original working directory. Claude Code must still be signed in to that account and organization.
+
+`published` includes the private canvas URL, the published version, the file count, and reported token usage when available. A permission wait returns `waiting_for_permission`. An empty canvas or a missing successful private publication returns `unconfirmed`. The command reads existing sessions and leaves launch, permissions, and stopping to Claude Code.
+
 Augur's Claude Code plugin puts Claude's usage and pace in the status line and shows Augur's alerts as toasts. It adds three skills and gives Claude the Augur tools, so Claude can pick a model and run work on it. An optional hook adds a note before each subagent.
 
 ## Installing it

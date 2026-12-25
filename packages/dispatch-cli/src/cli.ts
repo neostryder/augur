@@ -15,7 +15,7 @@ import { SMOKE_EVAL_TIMEOUT_S, failureLine, ledgerDate, ledgerDetail, ledgerPage
 import { executionId, renderJobs, watchJobs } from './ledger.js';
 import { bridge, stdioBridge } from './bridge.js';
 import { SERVICE_VERSION, ServiceError, call, configLines, dataDir, disableLogin, enableLogin, ensureToken, loadConfig, loginState, rotateWebToken, setConfigValue, startViaLogin, webAddresses, webCertFingerprint } from '@augur/augurd';
-import { appendPolicyEdits, augurHome, readAliasFlags, readAliasOffers, settleAliasOffer } from '@augur/augurd';
+import { appendPolicyEdits, augurHome, localDesignAccount, readAliasFlags, readAliasOffers, readClaudeDesignResult, settleAliasOffer } from '@augur/augurd';
 import { subagentHook } from './claude-hook.js';
 import { KEY_HELP, keyCmd } from './key.js';
 import { SERVICE_STOP_TEXT } from './keep-jobs.js';
@@ -137,6 +137,8 @@ ${PROFILE_HELP}
 ${PROVIDER_HELP}
 ${SHARE_HELP}
 augur claude status | install | remove <code|desktop>     add or take out Augur's part of Claude Code or Claude Desktop
+augur claude design-account                              Show the local Claude subscription account fingerprint
+augur claude design-result <session-uuid> --cwd <dir> --account <fingerprint>   Check a native Design session and read its private publish receipt
 augur claude hook subagent           the plugin's pick-before-subagent hook: reads Claude Code's hook JSON on standard input, adds a note, never blocks
 augur test <route> [--wait]          send a fixed one-word prompt through a route to check it works
 augur config [--json]                 the service's settings and what each is now
@@ -426,7 +428,7 @@ export async function main(argv: string[], io: Io): Promise<number> {
         const settings = loadConfig(opts.dir).web;
         return webCmd(rest, say, { settings, dir: opts.dir, flags: p.flags, token: () => ensureToken(opts.dir, 'web-token'), rotate: () => rotateWebToken(opts.dir), addresses: () => webAddresses(settings), fingerprint: () => { if (settings.tlsCert && settings.tlsKey) { try { return new X509Certificate(readFileSync(settings.tlsCert)).fingerprint256; } catch { return null; } } return webCertFingerprint(opts.dir); } }, io.err);
       }
-      case 'claude': return await claudeCmd(rest, io, opts, say);
+      case 'claude': return await claudeCmd(rest, io, opts, opt, say);
       case 'routes': { const r = await call('routes', undefined, opts); say(r.map(x => `${x.name.padEnd(14)} ${x.model.padEnd(16)} ${x.adapter}   ${describeCapabilities(x.capabilities)}${x.problem ? `   cannot run: ${x.problem}` : ''}`).join('\n') || 'No routes.', r); return 0; }
       case 'models': return await modelsCmd(rest, io, opts, opt, say);
       case 'test': return await testCmd(need(rest[0], 'route'), p, io, opts, say, json);
@@ -520,8 +522,26 @@ async function alertsCmd(rest: string[], all: boolean, io: Io, opts: Opts, say: 
   say(STATUS_TEXT.dismissed(ids.length), { dismissed: ids }); return 0;
 }
 
-async function claudeCmd(rest: string[], io: Io, opts: Opts, say: Say): Promise<number> {
+async function claudeCmd(rest: string[], io: Io, opts: Opts, opt: (name: string) => string | undefined, say: Say): Promise<number> {
   const [action, target] = rest;
+  if (action === 'design-account' || action === 'design-result') {
+    if (runsInsideJob(io)) return EXIT_CODES.rejected;
+    if (action === 'design-account') {
+      const account = await localDesignAccount(io.env);
+      say(account, { account });
+      return EXIT_CODES.completed;
+    }
+    const sessionId = need(target, 'Claude session UUID');
+    const account = need(opt('account'), '--account fingerprint');
+    const cwd = resolve(io.cwd, need(opt('cwd'), '--cwd used to start the session'));
+    const result = await readClaudeDesignResult({ sessionId, account, cwd }, io.env);
+    say(result.state === 'published' ? result.artifact.url : result.state.replace(/_/g, ' '), result);
+    if (result.state === 'waiting_for_permission' || result.state === 'waiting_for_input') return EXIT_CODES.needs_approval;
+    if (result.state === 'failed') return EXIT_CODES.failed;
+    if (result.state === 'unconfirmed') return EXIT_CODES.artifact_validation_failed;
+    if (result.state === 'stopped') return EXIT_CODES.cancelled;
+    return EXIT_CODES.completed;
+  }
   if (action === 'hook' && target === 'subagent') {
     // Claude Code reads this command's output as JSON, so nothing else is ever printed and the exit code is always 0.
     io.out(await subagentHook(io.stdin(), io.env, {
