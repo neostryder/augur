@@ -6,6 +6,8 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ### Added
 
+- [Visible] [Providers] The CLI can recover a private Claude Design publish receipt from a native Claude Code background session. It checks the signed-in account and distinguishes permission waits from completed publications.
+
 - [Visible] [Providers] Official OpenAI and Anthropic API text routes can now run through the Codex and Claude coding harnesses, billed to the operator's existing API account. Codex patch jobs edit an isolated copy. Bare mode still sends a direct API request.
 
 - [Visible] [Platform] Augur jobs can choose a harness or the bare model through the dispatch API, MCP, or CLI when the owner pairs two implementations of the same model.

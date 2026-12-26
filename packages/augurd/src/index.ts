@@ -24,6 +24,7 @@ export * from './policy-inbox.js';
 export * from './alias-files.js';
 export * from './alias-listings.js';
 export * from './claude-install.js';
+export { localDesignAccount, readClaudeDesignResult } from './claude-design-result.js';
 export * from './views.js';
 export * from './engine-shell.js';
 export * from './login.js';
