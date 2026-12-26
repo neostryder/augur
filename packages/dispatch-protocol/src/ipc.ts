@@ -16,7 +16,7 @@ import type { ShareCommand, ShareResult } from './share.js';
 import type { GatewayAdminCommand, GatewayAdminResult } from './gateway.js';
 
 export const PROTOCOL_VERSION = 1;
-export const AUGUR_API_VERSION = '0.5.2';
+export const AUGUR_API_VERSION = '0.5.3';
 
 /**
  * A task is given either as its activity and data tier, or as a `task` description that the decision backend classifies. `fits` are per-model
@@ -99,6 +99,7 @@ export interface Methods {
   pick: { params: PickParams; result: PickAnswer };
   /** Tells the service a person sent a message in a session. It keeps which models the message named, and drops the text. */
   human_prompt: { params: { session: string; text: string }; result: { models: string[] } | { error: string } };
+  human_codex_choice: { params: { session: string; turn: string; model: string }; result: { models: string[] } | { error: string } };
   /** Headroom per provider and the usage factor of every model. */
   pressure: { params: undefined; result: { pressure: Record<string, Headroom>; factors: Record<string, number>; scarcity: number } | null };
   /** The balance report records current provider window changes on the owner's path; agent calls read it without recording changes. */

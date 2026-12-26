@@ -102,6 +102,10 @@ export class IpcServer {
   /** The web token grants job alert settings; execution calls cannot waive the pick or claim an interactive caller. */
   async dispatch(method: string, params: unknown, peer: PeerInfo = {}): Promise<unknown> {
     if (!HTTP_DISPATCH_METHODS.has(method)) throw new Error(`No dispatch call named ${method}.`);
+    if (method === 'submit' && isObj(params) && isObj(params.caller) && 'codexTurn' in params.caller) {
+      const { codexTurn: _turn, session: _session, ...caller } = params.caller;
+      params = { ...params, caller };
+    }
     return this.handle(method as MethodName, params, ['ledger_settings', 'ledger_settings_set', 'ledger_delivery', 'gateway_admin'].includes(method) ? 'owner' : 'agent', peer);
   }
 
@@ -218,6 +222,7 @@ export class IpcServer {
         return this.sup.pick({ ...rest, caller: 'automated' });
       }
       case 'human_prompt': return this.sup.humanPrompt(String(p.session ?? ''), String(p.text ?? ''));
+      case 'human_codex_choice': return this.sup.humanPrompt(String(p.session ?? ''), String(p.model ?? ''), String(p.turn ?? ''));
       case 'pressure': return this.sup.pressure();
       case 'resets': return resetLedger(this.needEngine().api.state.resets, p);
       case 'reset_plan': return this.resetPlan(p, role);

@@ -4,7 +4,7 @@ import type { ToolCallback } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { ACTIVITIES, DATA_TIERS, OUTPUT_MODES } from '@augur/core';
 import { z } from 'zod';
 import { DURABLE_REQUEST_ID, JOB_RUNTIMES, JOB_STATES, LEDGER_KINDS, LEDGER_STATES, ORIGIN_KINDS } from '@augur/dispatch-protocol';
-import { callSession } from './call-session.js';
+import { callSession, codexCall, codexCallContext } from './call-session.js';
 import type { ToolResult, Tools } from './tools.js';
 import { REPLAY_TEXT, RESULT_TEXT } from './tools.js';
 
@@ -58,17 +58,21 @@ const ledgerFilters = {
   page: z.string().optional().describe('Cursor for the next page, using the same filters.'),
 };
 
-export function buildServer(tools: Tools, version: string, opts?: { sessionOf?: (toolUseId: string) => Promise<string | undefined> }): McpServer {
+export function buildServer(tools: Tools, version: string, opts?: { sessionOf?: (toolUseId: string) => Promise<string | undefined>; codex?: boolean }): McpServer {
   const server = new McpServer({ name: 'augur', version }, { instructions: INSTRUCTIONS });
   const sessionOf = opts?.sessionOf;
-  if (sessionOf) {
+  if (sessionOf || opts?.codex) {
     const registerTool = server.registerTool.bind(server);
     type ToolArgs = Parameters<ToolCallback> | [unknown, ...Parameters<ToolCallback>];
     server.registerTool = ((name: string, config: Parameters<McpServer['registerTool']>[1], callback: (...args: ToolArgs) => ReturnType<ToolCallback>) =>
       registerTool(name, config, async (...args: ToolArgs) => {
         const extra = args.length === 1 ? args[0] : args[1];
         const toolUseId = extra._meta?.['claudecode/toolUseId'];
-        const sessionId = typeof toolUseId === 'string' ? await sessionOf(toolUseId) : undefined;
+        if (opts?.codex && !toolUseId) {
+          const context = codexCallContext(extra._meta);
+          if (context) return codexCall.run(context, () => callSession.run(context.thread, () => callback(...args)));
+        }
+        const sessionId = typeof toolUseId === 'string' ? await sessionOf?.(toolUseId) : undefined;
         return sessionId === undefined ? callback(...args) : callSession.run(sessionId, () => callback(...args));
       })) as McpServer['registerTool'];
   }
