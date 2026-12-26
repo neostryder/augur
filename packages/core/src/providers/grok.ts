@@ -28,7 +28,13 @@ export const grok: ProviderPlugin = {
     const kind = windowKind(Number.isFinite(seconds) ? seconds : null);
     const weekly = kind === 'weekly' || period.type === 'USAGE_PERIOD_TYPE_WEEKLY';
     const products = Array.isArray(c.productUsage) ? c.productUsage.map(obj) : [];
-    const meters: Meter[] = [{ id: 'supergrok', label: `${weekly ? 'Weekly' : 'Monthly'} SuperGrok limit`, usedPct: round(num(c.creditUsagePercent)),
+    const omittedWeeklyZero = !Object.hasOwn(c, 'creditUsagePercent')
+      && c.isUnifiedBillingUser === true
+      && period.type === 'USAGE_PERIOD_TYPE_WEEKLY' && kind === 'weekly'
+      && period.start === c.billingPeriodStart && period.end === c.billingPeriodEnd
+      && obj(c.onDemandCap).val === 0 && obj(c.onDemandUsed).val === 0
+      && (c.productUsage === undefined || (Array.isArray(c.productUsage) && products.length === 0));
+    const meters: Meter[] = [{ id: 'supergrok', label: `${weekly ? 'Weekly' : 'Monthly'} SuperGrok limit`, usedPct: omittedWeeklyZero ? 0 : round(num(c.creditUsagePercent)),
       resetsAt: iso(period.end), windowSeconds: Number.isFinite(seconds) ? seconds : null, windowKind: weekly ? 'weekly' : 'monthly',
       detail: products.filter(p => num(p.usagePercent) !== null).map(p => `${p.product} ${p.usagePercent}%`).join(', ') || null }];
     if (products.length > 1) for (const p of products) meters.push({ id: `product_${String(p.product ?? '').toLowerCase()}`, label: String(p.product ?? ''),

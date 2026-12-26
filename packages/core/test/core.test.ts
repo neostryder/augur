@@ -60,8 +60,31 @@ describe('provider parsers', () => {
   it('parses Grok billing', async () => {
     const result = await fetchOne(grok, await fixture('grok'));
     expect(result.meters[0]?.id).toBe('supergrok');
+    expect(result.meters[0]?.usedPct).toBe(48);
     expect(result.meters[0]?.windowSeconds).toBeGreaterThan(0);
     expect(result.money[0]?.id).toBe('prepaid');
+  });
+  it('reads an omitted Grok percentage as zero for a matching weekly period with no extra usage', async () => {
+    const { config } = await fixture('grok');
+    delete config.creditUsagePercent;
+    delete config.productUsage;
+    config.billingPeriodStart = config.currentPeriod.start;
+    config.billingPeriodEnd = config.currentPeriod.end;
+
+    const result = await fetchOne(grok, { config });
+    expect(result.meters[0]).toMatchObject({ usedPct: 0, windowKind: 'weekly', resetsAt: '2026-09-30T23:29:34.031Z' });
+
+    for (const changed of [
+      { onDemandCap: { val: 100 } },
+      { onDemandCap: { val: false } },
+      { onDemandUsed: { val: 100 } },
+      { billingPeriodStart: '2026-09-01T00:00:00Z' },
+      { creditUsagePercent: null },
+      { productUsage: [{ product: 'GrokBuild', usagePercent: 5 }] },
+    ]) {
+      const result = await fetchOne(grok, { config: { ...config, ...changed } });
+      expect(result.meters[0]?.usedPct).toBeNull();
+    }
   });
   it('reads Copilot credits against the spending cap', async () => {
     const data = { copilot_plan: 'enterprise', quota_reset_date_utc: '2026-10-01T00:00:00.000Z', quota_snapshots: { premium_interactions: { credits_used: 253, overage_permitted: true, unlimited: true } } };
