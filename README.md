@@ -6,6 +6,8 @@ One local service, `augurd`, holds those readings and the rules you set for mode
 
 Settings, the job ledger, the MCP server, and the service-served web app are documented in [docs/configuring.md](docs/configuring.md), [docs/job-ledger.md](docs/job-ledger.md), [docs/mcp.md](docs/mcp.md), and [docs/web.md](docs/web.md). Adding a provider or an adapter is covered in [docs/adapting.md](docs/adapting.md), and [CONTRIBUTING.md](CONTRIBUTING.md) has the build.
 
+[Codex custom provider](docs/codex-backup.md)
+
 <p align="center">
   <img src="docs/images/dashboard.jpg" alt="The Augur panel with Claude, Codex, Grok, MiniMax, OpenRouter, fal, and Jev cards" width="300"><br>
   <sub>The panel shows your most-used limit at the top and a card for each provider below it.</sub>

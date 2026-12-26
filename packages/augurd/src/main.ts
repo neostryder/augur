@@ -154,13 +154,17 @@ export async function startService(opts: ServiceOptions = {}) {
     routes: routesNow, policy: policyNow, usage: () => usage.read(), jobsOff, syncShare });
   const smokeAlias = createAliasSmoke({ home, routes: routesNow, policy: () => policy.read(), submit: (request, route) => supervisor.submit(request, route), getJob: id => store.get(id) });
   const views = new ViewHub();
-  const shell = createEngineShell({ views, log, jobUsage: async since => [...usageLedger(store.list({ since, limit: 2147483647 }), routesNow(), policyNow(), rates(), dir), ...gatewayStore?.usage(since) ?? []] });
+  const gatewayPath = join(dir, 'gateway.db');
+  let gatewayStore = config.web.gatewayPort || existsSync(gatewayPath) ? new GatewayStore(gatewayPath) : null;
+  const readGatewayUsage = (since: number) => {
+    if (!gatewayStore && existsSync(gatewayPath)) gatewayStore = new GatewayStore(gatewayPath);
+    return gatewayStore?.usage(since) ?? [];
+  };
+  const shell = createEngineShell({ views, log, jobUsage: async since => [...usageLedger(store.list({ since, limit: 2147483647 }), routesNow(), policyNow(), rates(), dir), ...readGatewayUsage(since)] });
   const listings = { ...providerListings, 'claude-api': async () => (await claudeApi.listModels?.(shell.host, {})) ?? [] };
   const runAliasRefresh = singleFlight(async (label?: string) => refreshAliasFiles(home, listings, label, new Date(), smokeAlias, (provider, modelId) => provider === 'openrouter' ? openRouterEndpoints(modelId) : Promise.resolve(null)));
   const server = new IpcServer(supervisor, store, token, routesNow, rates, registry, agentToken, runAliasRefresh, input => share.command(input));
-  const gatewayPath = join(dir, 'gateway.db');
   let users: UserStore | null = null;
-  let gatewayStore = config.web.gatewayPort || existsSync(gatewayPath) ? new GatewayStore(gatewayPath) : null;
   const gatewayKeys = opts.gatewayKeys ?? ledgerKeys;
   const withUsers = <T>(fn: (store: UserStore) => T): T => {
     if (users) return fn(users);

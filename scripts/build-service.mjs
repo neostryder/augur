@@ -24,6 +24,7 @@ const entries = {
   'fal-call': join(root, 'packages/augurd/src/adapters/fal-call.ts'),
   'chat-call': join(root, 'packages/augurd/src/chat/call.ts'),
   'gateway-call': join(root, 'packages/augurd/src/gateway-call.ts'),
+  'codex-provider': join(root, 'packages/augurd/src/codex-provider-app.ts'),
   augur: join(root, 'packages/dispatch-cli/src/main.ts'),
   'augur-mcp': join(root, 'packages/mcp/src/main.ts'),
   'jev-gateway': join(root, 'packages/jev-gateway/src/main.ts'),
