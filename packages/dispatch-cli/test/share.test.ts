@@ -174,7 +174,8 @@ it('sets and clears a fallback, preserves it on sync, and reports a removed dest
 it.each([
   ['unreachable', 'share_unreachable'], ['server error', 'share_server_error'], ['gate closed', 'gate_closed'], ['unavailable', 'share_unavailable'],
   ['bad request', undefined], ['model not shared', 'model_not_shared'], ['revoked', undefined],
-  ['data tier refused', 'share_server_error'], ['pick refused', 'share_server_error'], ['failover disabled for run', 'share_server_error'],
+  ['data tier refused', 'share_server_error'], ['pick refused', 'share_server_error'],
+  ['failover disabled for run', 'share_server_error'], ['no failover requested', 'share_server_error'],
 ])('handles a share job with %s', async (failure, code) => {
   const t = await boot(), route = 'cogitator-share-chat';
   expect((await t.joinShare()).code).toBe(EXIT_CODES.completed);
@@ -190,7 +191,8 @@ it.each([
   else if (failure === 'model not shared') t.fake.state.grants = [];
   else if (failure === 'revoked') t.fake.state.revoked = true;
   else t.fake.state.jobError = { status: 502 };
-  const flags = failure === 'failover disabled for run' ? ['--no-failover'] : [];
+  const flags = failure === 'failover disabled for run' ? ['--failover', '--no-failover']
+    : failure === 'no failover requested' ? [] : ['--failover'];
   const result = await t.run(['run', route, '--named', '--activity', activity, '--data', 'internal', '--prompt', 'Fixture prompt', '--wait', '--json', ...flags]);
   const retries = ['unreachable', 'server error', 'gate closed', 'unavailable'].includes(failure);
   expect(result.code, result.err || result.out).toBe(retries ? EXIT_CODES.completed : EXIT_CODES.failed);

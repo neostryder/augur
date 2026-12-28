@@ -24,7 +24,7 @@ A role keeps the same route name when the gateway switches engines. An exact mod
 
 The owner can group grants into packs, and Augur builds routes from the effective grant list the gateway returns.
 
-A share route retries on its configured fallback when the endpoint is unreachable, returns an HTTP 5xx error or `gate_closed`, or reports the grant unavailable. The fallback must pass the usual data tier, pick, and route checks. `augur run --wait` reports the route that served the job. Use `--no-failover` to keep a run on the share route. Sync keeps a fallback while both routes exist and reports when it clears a missing destination.
+With `--failover` or `failover: true` on the request, a share route retries on its configured fallback when the endpoint is unreachable, returns an HTTP 5xx error or `gate_closed`, or reports the grant unavailable. The fallback must pass the usual data tier, pick, and route checks. `augur run --wait` reports the route that served the job. Sync keeps a fallback while both routes exist and reports when it clears a missing destination.
 
 | Role | Route | Job activity and result |
 | --- | --- | --- |
