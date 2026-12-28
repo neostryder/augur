@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { tierNote } from '@augur/dispatch-protocol';
 import type { Adapter, ExtractInput, Extraction, JobRequest, LaunchPlan, PlanContext, RouteConfig, UsageReport } from '@augur/dispatch-protocol';
 import { resolveAmbient } from '../charter.js';
+import { browserBridgeGrant } from '../browser-bridge.js';
 import { engineFailure, readTextIfExists, resolveExecutable } from './util.js';
 import type { Toolkit } from '@augur/dispatch-protocol';
 
@@ -69,7 +70,8 @@ export const codexExec: Adapter = {
     const configArgs: string[] = [];
     if (typeof effort === 'string') configArgs.push('-c', `model_reasoning_effort=${effort}`);
     if (typeof o.serviceTier === 'string' && serviceTierActive(typeof o.serviceTierUntil === 'string' ? o.serviceTierUntil : undefined, new Date())) configArgs.push('-c', `service_tier=${o.serviceTier}`);
-    if (ctx.browserBridge && ctx.toolkit?.mcp.augur_browser && request.tools !== 'none') {
+    const browser = ctx.toolkit?.mcp.augur_browser;
+    if (browser && browserBridgeGrant in browser && request.tools !== 'none') {
       // Codex exec cannot prompt. The bridge and extension enforce site and action permissions.
       const tools = ['open', 'navigate', 'read', 'close'];
       if (request.tools === 'write' || request.tools === 'full') tools.push('press', 'fill');
