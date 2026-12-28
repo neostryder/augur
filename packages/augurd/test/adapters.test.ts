@@ -38,6 +38,20 @@ describe('what each harness prints, read from real captured output', () => {
     expect(codexExec.extract(input({ stdout: started, jobDir: dir }))).toEqual({ answer: 'the answer', usage: { inputTokens: 10, outputTokens: 2, source: 'reported' }, sessionId: '0199abcd-1234-5678-9abc-def012345678' });
   });
 
+  it('codex: recovers a completed final answer when the final-message file is empty', () => {
+    const e = setup();
+    const jobDir = e.dir;
+    writeFileSync(join(jobDir, 'last-message.txt'), '');
+    const message = JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', phase: 'final_answer', text: 'recovered' } });
+    const commentary = JSON.stringify({ type: 'item.completed', item: { type: 'agent_message', phase: 'commentary', text: 'progress' } });
+    const completed = JSON.stringify({ type: 'turn.completed' });
+    const failed = JSON.stringify({ type: 'turn.failed' });
+    expect(codexExec.extract(input({ stdout: [message, completed].join('\n'), jobDir })).answer).toBe('recovered');
+    expect(codexExec.extract(input({ stdout: [commentary, completed].join('\n'), jobDir })).answer).toBeNull();
+    expect(codexExec.extract(input({ stdout: [message, failed].join('\n'), jobDir })).answer).toBeNull();
+    expect(codexExec.extract(input({ stdout: [message, completed].join('\n'), jobDir, exitCode: 1 })).answer).toBeNull();
+  });
+
   it('hermes: answer from standard output, tokens and cost from the usage file, cached counts added to input', () => {
     const dir = join(tmpdir(), `hermes-x-${Date.now()}`); mkdirSync(dir, { recursive: true });
     writeFileSync(join(dir, 'usage.json'), JSON.stringify({ estimated_cost_usd: 0.0021, cost_source: 'provider', input_tokens: 20991, output_tokens: 5, cache_read_tokens: 100, cache_write_tokens: 0, reasoning_tokens: 3,
@@ -164,7 +178,7 @@ describe('per-call options', () => {
   });
 
   it('passes a schema file to Codex on first and resumed turns', () => {
-    const schema = { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'] };
+    const schema = { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'], additionalProperties: false };
     const route = { model: 'test/fake', adapter: 'codex-exec', options: { command: process.execPath, effort: 'low' } };
     for (const resume of [undefined, { name: 'test', id: 'thread-1', fresh: false }]) {
       const plan = codexExec.plan(req({ schema, effort: 'high' }), route, { ...ctx('hi'), ...(resume ? { resume } : {}) });
@@ -173,6 +187,13 @@ describe('per-call options', () => {
       expect(plan.files).toContainEqual({ name: 'output-schema.json', content: JSON.stringify(schema) });
     }
     expect(route.options.effort).toBe('low');
+  });
+
+  it('rejects incompatible Codex schemas before launching the CLI', () => {
+    const route = { model: 'test/fake', adapter: 'codex-exec', options: { command: process.execPath } };
+    const schema = { type: 'object', additionalProperties: false, required: ['details'], properties: { details: { type: 'object' } } };
+    expect(() => codexExec.plan(req({ schema }), route, ctx('hi'))).toThrow('additionalProperties: false');
+    expect(() => codexExec.plan(req({ schema: { ...schema, required: [] } }), route, ctx('hi'))).toThrow('every property in required');
   });
 
   it('passes a schema directly to Grok', () => {

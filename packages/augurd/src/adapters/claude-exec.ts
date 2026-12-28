@@ -4,7 +4,7 @@ import type { Adapter, ExtractInput, Extraction, JobRequest, LaunchPlan, PlanCon
 import { resolveAmbient } from '../charter.js';
 import { scriptPath } from '../paths.js';
 import { keyFileOnly, keyFilePath } from '../secrets.js';
-import { MAX_COMMAND_LINE, optNum, optStr, resolveExecutable } from './util.js';
+import { engineFailure, MAX_COMMAND_LINE, optNum, optStr, resolveExecutable } from './util.js';
 
 const SCRIPT = scriptPath(import.meta.url, 'claude-call');
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
@@ -117,13 +117,13 @@ export const claudeExec: Adapter = {
     if (env.is_error || env.subtype !== 'success') {
       if (env.subtype === 'error_max_turns') failure = 'claude stopped because the job reached its turn count';
       else {
-        const detail = [env.result, ...(env.errors ?? [])].filter(s => typeof s === 'string' && s.trim()).join('; ');
+        const detail = [env.result, ...(Array.isArray(env.errors) ? env.errors : [])].filter(s => typeof s === 'string' && s.trim()).join('; ');
         failure = env.api_error_status === 429 ? `claude provider usage limit (HTTP 429)${detail ? `: ${detail}` : ''}`
           : env.api_error_status === 402 ? `claude provider credit balance (HTTP 402)${detail ? `: ${detail}` : ''}`
           : detail || `claude reported ${env.subtype ?? 'an error result'}`;
       }
     }
-    return { answer: typeof env.result === 'string' ? env.result.trim() || null : null, usage, ...(typeof env.usage?.output_tokens !== 'number' ? { outputTokensReported: false } : {}), ...(typeof env.session_id === 'string' ? { sessionId: env.session_id } : {}), ...(failure ? { failure } : {}) };
+    return { answer: !failure && typeof env.result === 'string' ? env.result.trim() || null : null, usage, ...(typeof env.usage?.output_tokens !== 'number' ? { outputTokensReported: false } : {}), ...(typeof env.session_id === 'string' ? { sessionId: env.session_id } : {}), ...(failure ? { failure, ...engineFailure(failure) } : {}) };
   },
   version(route: RouteConfig) {
     const exe = command(route);

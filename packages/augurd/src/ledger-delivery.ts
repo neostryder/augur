@@ -30,6 +30,7 @@ export function cressetPayload(event: LedgerAlert, late = false) {
   const jobId = clean(event.jobId) || 'unknown', id = clean(event.id) || 'unknown';
   const description = `The job ${details.action} on node ${node}${route ? ` using route ${route}` : ''}, with state ${clean(event.state) || 'unknown'} and elapsed time ${duration(event.elapsedMs)}. There are ${event.samples} completed duration samples${event.usualMs === null ? '' : ` with a usual time of ${duration(event.usualMs)}`}.`;
   const at = new Date(event.at).toISOString();
+  const occurrence = event.type === 'job.failed' ? `:${at.slice(0, 10)}` : '';
   const title = text(event.summary, 120, `Augur job ${details.words}.`);
   return {
     host: text(node, 255, 'unknown'),
@@ -41,7 +42,7 @@ export function cressetPayload(event: LedgerAlert, late = false) {
     assessment: 'unknown',
     owner: 'Augur',
     next_step: text(`Open the job in the Augur job ledger (${jobId}).`, 500, 'Open the Augur job ledger.'),
-    fingerprint: text(`augur:${node}:${route || 'none'}:${event.type}`, 256, 'augur:unknown:none:job.failed'),
+    fingerprint: text(`augur:${node}:${route || 'none'}:${event.type}`, 256 - occurrence.length, 'augur:unknown:none:job.failed') + occurrence,
     evidence_tail: text(`jobId=${jobId} alertId=${id}`, 2000, 'Job identifiers are unavailable.'),
     first_seen: at,
     last_seen: at,

@@ -243,7 +243,7 @@ describe('event payload', () => {
       host: 'node', component: 'augur.job:local', class: category, severity, title: 'Read notes',
       description: `The job ${action} on node node using route local, with state ${state} and elapsed time 12 min. There are 12 completed duration samples with a usual time of 1 min.`,
       assessment: 'unknown', owner: 'Augur', next_step: 'Open the job in the Augur job ledger (node:1).',
-      fingerprint: `augur:node:local:${type}`, evidence_tail: 'jobId=node:1 alertId=node:1:job.failed',
+      fingerprint: `augur:node:local:${type}${type === 'job.failed' ? ':1970-01-01' : ''}`, evidence_tail: 'jobId=node:1 alertId=node:1:job.failed',
       first_seen: '1970-01-01T00:00:00.001Z', last_seen: '1970-01-01T00:00:00.001Z', count: 1, kind: 'alert',
     });
     expectCressetShape(payload);
@@ -260,7 +260,7 @@ describe('event payload', () => {
     for (const route of [null, '', '\n\u0000']) {
       const payload = cressetPayload({ ...alert(), type, route, summary: '' });
       expect(payload.title).toBe(`Augur job ${type.slice(4).replaceAll('-', ' ')}.`);
-      expect(payload.component).toBe('augur.job'); expect(payload.fingerprint).toBe(`augur:node:none:${type}`);
+      expect(payload.component).toBe('augur.job'); expect(payload.fingerprint).toBe(`augur:node:none:${type}${type === 'job.failed' ? ':1970-01-01' : ''}`);
       expect(payload.description).not.toContain('using route'); expect(payload.description).not.toContain('usual time of');
       expectCressetShape(payload);
     }
@@ -285,6 +285,14 @@ describe('event payload', () => {
     const event = Object.assign(alert(), { sessionId: 'PRIVATE_SESSION_PROMPT', prompt: 'PRIVATE_PROMPT', answer: 'PRIVATE_ANSWER', error: 'PRIVATE_ERROR', metadata: { text: 'PRIVATE_TEXT' } });
     const payload = cressetPayload(event);
     expect(JSON.stringify(payload)).not.toContain('PRIVATE_'); expect(payload.description).not.toContain(event.summary); expectCressetShape(payload);
+  });
+
+  it('groups same-day failures without reusing an older incident fingerprint', () => {
+    const november = { ...alert(), at: Date.parse('2026-11-20T06:16:23Z') };
+    const december = { ...alert(), at: Date.parse('2026-12-28T20:28:05Z') };
+    const repeat = { ...december, at: december.at + 60_000 };
+    expect(cressetPayload(november).fingerprint).not.toBe(cressetPayload(december).fingerprint);
+    expect(cressetPayload(repeat).fingerprint).toBe(cressetPayload(december).fingerprint);
   });
 });
 
