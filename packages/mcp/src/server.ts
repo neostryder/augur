@@ -9,9 +9,9 @@ import type { ToolResult, Tools } from './tools.js';
 import { REPLAY_TEXT, RESULT_TEXT } from './tools.js';
 
 export const INSTRUCTIONS = [
-  'Augur runs work on other models under the rules its owner set. List the models, pick one for the task, then run it.',
+  'Augur runs jobs on the requested model and provider.',
   'Every run needs an activity and a data tier, and the data tier is never assumed: say how sensitive the task is, and pick the highest tier the task touches. A model is only used for data at or below the tier its rules allow.',
-  'Call augur_pick first, and run the route it points to. A run is refused if its model was not picked for this session in the last hour, or if the rules do not allow it. A refusal names the reason, and the rules cannot be argued with from here.',
+  'When the owner assigns a model, use its exact route. Keep the assignment across follow-ups and resumed sessions. Use augur_pick for recommendations when the model is open. Report a provider or permission problem without changing routes unless the owner asks for a fallback.',
   'A read job cannot change files. Ask for write tools or file output only when the task needs them.',
   'To change the rules, use augur_policy_edit: weights and pauses apply within a minute, and anything that widens what data a model may see waits for the owner to accept it in Augur. Test a change first with augur_pick_preview.',
   'To add a route, use augur_route_add. It never takes a key, it never changes a route that already exists, and its model stays unreviewed until the owner confirms it in Model rules and sets the key with augur key set.',
@@ -21,7 +21,7 @@ const out = (r: ToolResult) => ({ content: [{ type: 'text' as const, text: r.tex
 const runSchema = z.object({
   request_id: z.string().regex(DURABLE_REQUEST_ID).optional().describe(RESULT_TEXT.key),
   persistPrompt: z.boolean().optional().describe(REPLAY_TEXT.persistPrompt),
-  route: z.string().describe('A route name from augur_pick or augur_models.'),
+  route: z.string().describe('The exact route to run. Use augur_routes to find the route for an assigned model.'),
   runtime: z.enum(JOB_RUNTIMES).optional().describe('Choose the harnessed or bare runtime. A paired route defaults to its harness. The call returns an error if the selected runtime is unavailable.'),
   failover: z.boolean().optional().describe('Allow configured fallback routes. By default the job stays on the requested route.'),
   prompt: z.string().describe('The full prompt for the model.'),
