@@ -50,20 +50,21 @@ describe('the usage engine', () => {
     f.shell.host.readHomeFile = async path => path === '.grok/auth.json'
       ? JSON.stringify({ account: { key: 'fixture', expires_at: '2099-01-01T00:00:00Z' } }) : null;
     let reads = 0;
-    const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    let release!: () => void;
+    const held = new Promise<void>(resolve => { release = resolve; });
     f.shell.host.http = async request => {
       if (!request.url.includes('/v1/billing')) return { status: 404, headers: {}, body: '' };
       const used = ++reads;
-      if (used === 2) { entered.resolve(); await release.promise; }
+      if (used === 2) await held;
       return { status: 200, headers: {}, body: JSON.stringify({ config: { creditUsagePercent: used } }) };
     };
     engine = new UsageEngine(f.shell);
     await engine.start();
     await vi.waitFor(() => expect(engine?.state.busy).toBe(false));
     const ongoing = engine.refresh(true);
-    await entered.promise;
+    await vi.waitFor(() => expect(reads).toBe(2));
     const requested = engine.refresh(true, ['grok']);
-    release.resolve();
+    release();
     await Promise.all([ongoing, requested]);
     expect(engine.state.snapshot?.providers.grok?.meters[0]?.usedPct).toBe(3);
   });
