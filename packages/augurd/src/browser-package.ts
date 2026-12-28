@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
-import { lstatSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { atomicWrite } from './home-files.js';
+import { withFileLock } from './file-lock.js';
 
 const PACKAGE_FILES = /^[\w-]+\.(?:html|css|js|json|png|md|ps1)$/i;
 const HASH = /^[a-f0-9]{64}$/;
@@ -31,6 +32,10 @@ export class BrowserPackage {
   }
 
   install(origin: string): boolean {
+    return withFileLock(this.preference, () => this.replace(origin), { keepLive: true });
+  }
+
+  private replace(origin: string): boolean {
     if (!this.available(origin)) return false;
     const manifest = this.stamp(this.source);
     const index: unknown = JSON.parse(manifest);
@@ -47,8 +52,21 @@ export class BrowserPackage {
       return { name, bytes };
     });
     if (this.stamp(this.source) !== manifest || !this.enrolled(origin)) return false;
-    for (const file of files) atomicWrite(join(this.target, file.name), file.bytes);
-    atomicWrite(join(this.target, STAMP), manifest);
+    const stage = mkdtempSync(join(dirname(this.preference), '.extension-stage-'));
+    const candidate = join(stage, 'candidate'), previous = join(stage, 'previous');
+    try {
+      mkdirSync(candidate);
+      for (const file of files) atomicWrite(join(candidate, file.name), file.bytes);
+      atomicWrite(join(candidate, STAMP), manifest);
+      renameSync(this.target, previous);
+      try { renameSync(candidate, this.target); }
+      catch (error) {
+        renameSync(previous, this.target);
+        throw error;
+      }
+    } finally {
+      if (!existsSync(previous)) rmSync(stage, { recursive: true, force: true });
+    }
     return true;
   }
 

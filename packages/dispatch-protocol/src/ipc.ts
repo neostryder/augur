@@ -55,6 +55,8 @@ export const DURABLE_TEXT = {
 export interface Methods {
   browser_poll: { params: unknown; result: unknown };
   browser_claim: { params: unknown; result: unknown };
+  browser_disconnect: { params: unknown; result: unknown };
+  browser_reserve_update: { params: unknown; result: unknown };
   browser_reply: { params: unknown; result: unknown };
   browser_action: { params: unknown; result: unknown };
   code: { params: Pick<JobRequest, 'cwd' | 'dataTier' | 'caller' | 'stamp' | 'parent'> & { prompt: string; routes?: { plan?: string; code?: string; review?: string } }; result: { id: string; warnings: string[] } | { rejected: Rejection } };

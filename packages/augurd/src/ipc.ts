@@ -146,10 +146,14 @@ export class IpcServer {
     switch (method) {
       case 'browser_poll':
       case 'browser_claim':
+      case 'browser_disconnect':
+      case 'browser_reserve_update':
       case 'browser_reply': {
         if (!this.browser) throw new Error('The Augur browser bridge is unavailable.');
         if (method === 'browser_poll') return this.browser.poll(params);
         if (method === 'browser_claim') return this.browser.claim(params);
+        if (method === 'browser_disconnect') return this.browser.disconnect(params);
+        if (method === 'browser_reserve_update') return this.browser.reserveUpdate(params);
         return this.browser.reply(params);
       }
       case 'ledger_list': return this.store.ledger.list(params as never);

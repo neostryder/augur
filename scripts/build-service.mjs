@@ -84,7 +84,7 @@ if (process.platform === 'win32' && !terminal) {
     chmodSync(join(out, name), 0o755);
   }
   const browserHost = join(out, 'augur-browser-host');
-  writeFileSync(browserHost, launcher('browser-native'));
+  writeFileSync(browserHost, launcher('browser-native.mjs'));
   chmodSync(browserHost, 0o755);
 }
 if (terminal) {

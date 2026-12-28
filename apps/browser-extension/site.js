@@ -16,7 +16,7 @@ export function captureVisiblePage(expectedOrigin, interaction) {
   const kindOf = node => {
     if (node instanceof HTMLButtonElement) {
       const target = node.getAttribute('formtarget') ?? node.form?.getAttribute('target');
-      return target && target !== '_self' ? null : 'press';
+      return (node.form && node.type !== 'button') || (target && target !== '_self') ? null : 'press';
     }
     if (!(node instanceof HTMLTextAreaElement) && !(node instanceof HTMLInputElement && ['text', 'search', 'url'].includes(node.type))) return null;
     if (node.readOnly || /password|passcode|captcha|security.?code|verif|token|credit|cc-|card|one-time/i.test(
