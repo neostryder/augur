@@ -403,7 +403,11 @@ export async function main(argv: string[], io: Io): Promise<number> {
         say((rows.length ? [...rows, ...recent] : ['No jobs yet.']).join('\n'), r); return 0;
       }
       case 'update': return await updateCmd(p.flags.has('force'), io, opts, say);
-      case 'refresh': { await engineCall('refresh', [true], io, opts); say(STATUS_TEXT.refreshed, { ok: true }); return 0; }
+      case 'refresh': {
+        await engineCall('refresh', [true], io, { ...opts, timeoutMs: 120_000 });
+        say(STATUS_TEXT.refreshed, { ok: true });
+        return 0;
+      }
       case 'alerts': {
         if (rest[0] === 'dismiss') return await alertsCmd(rest, p.flags.has('all'), io, opts, say);
         const since = opt('since') === undefined ? null : ledgerTime(opt('since')!);

@@ -167,6 +167,7 @@ export class UsageEngine implements EngineApi {
   private pendingResets: ResetEvent[] = [];
   private resetAppend: Promise<void> = Promise.resolve();
   private updateCheckId = 0;
+  private activeRefresh: Promise<void> | undefined;
 
   constructor(private shell: EngineShell, options: EngineOptions = {}) {
     this.device = options.device ?? 'desktop';
@@ -276,7 +277,17 @@ export class UsageEngine implements EngineApi {
   // ------------------------------------------------------------------ refresh
 
   async refresh(force = false, only?: string[]): Promise<void> {
-    if (this.state.busy) return;
+    while (this.activeRefresh) {
+      if (!force) return;
+      await this.activeRefresh.catch(() => undefined);
+    }
+    const active = Promise.resolve().then(() => this.collectUsage(force, only));
+    this.activeRefresh = active;
+    try { await active; }
+    finally { this.activeRefresh = undefined; }
+  }
+
+  private async collectUsage(force: boolean, only?: string[]): Promise<void> {
     this.state.busy = true;
     this.emit('busy');
     try {
