@@ -1,5 +1,5 @@
 import type { AwaitingItem } from '@augur/view-model';
-import { credentialFailure, type AppConfig, type Meter, type ProviderPlugin, type ProviderSnapshot, type Snapshot } from '@augur/core';
+import { credentialFailure, providerSessionIssues, type AppConfig, type Meter, type ProviderPlugin, type ProviderSnapshot, type Snapshot } from '@augur/core';
 import type { UpdateState } from '../app';
 import { series, type HistoryRow } from '../core';
 import { BACKLOG_TEXT, COMPUTER_TEXT, USAGE_TEXT, errorText, localCard, paceInfo, statusLabel, tightest as tightestMeter, openaiDays, usageRows, windowed } from '@augur/view-model';
@@ -60,28 +60,38 @@ function readAge(p: ProviderSnapshot): string {
   return p.fetchedAt ? `Last good reading ${ago(p.fetchedAt)}` : 'No previous reading';
 }
 
-type Credential = { label: string; kind: 'key' | 'web' | 'login' | 'cli' | 'desktop'; value: string; action: string };
+type Credential = { id: string; label: string; kind: 'key' | 'web' | 'login' | 'cli' | 'desktop'; value: string; action: string; detail?: string };
 
-function credential(model: DashboardModel, p: ProviderSnapshot): Credential | null {
+function credentials(model: DashboardModel, p: ProviderSnapshot): Credential[] {
   const plugin = model.plugins.get(p.id);
   const web = plugin?.fields.find(f => f.kind === 'signin');
-  const webRequired = !!(p.notes?.consoleSignIn || p.notes?.consoleChallenge || p.notes?.openaiSignIn || p.notes?.openaiChallenge ||
-    p.notes?.resetsSignIn || p.notes?.resetsChallenge || p.notes?.signInNeeded || p.notes?.cloudflareCheck);
   const issue = p.credentialIssue ?? (plugin && p.error ? credentialFailure(plugin, p.error) : undefined);
-  if (!webRequired && !issue) return null;
-  if (issue === 'session') {
-    const kind = model.signIn?.status && p.id in model.signIn.status ? 'login' : model.shellKind === 'desktop' ? 'cli' : 'desktop';
-    return { label: 'Sign-in required', kind, value: p.id, action: 'Sign in' };
+  const sessions = providerSessionIssues(issue === p.credentialIssue ? p : { ...p, credentialIssue: issue });
+  const out: Credential[] = [];
+  if (sessions.includes('cli')) {
+    const tool = p.id === 'claude' ? 'Claude Code' : 'Codex CLI';
+    const detail = p.id === 'claude' ? 'claude auth login' : 'codex login';
+    out.push({ id: 'cli', label: `${tool} sign-in required`, kind: model.shellKind === 'desktop' ? 'cli' : 'desktop', value: p.id, action: 'Sign in', detail });
   }
-  if (!issue && webRequired && web) return { label: 'Web sign-in required', kind: model.canWebSignIn ? 'web' : 'desktop', value: web.site ?? p.id, action: 'Sign in' };
+  if (sessions.includes('usage')) {
+    const kind = model.signIn?.status[p.id] === 'own' ? 'login' : model.shellKind === 'desktop' ? 'cli' : 'desktop';
+    out.push({ id: 'usage', label: 'Sign-in required', kind, value: p.id, action: 'Sign in', detail: readAge(p) });
+  }
+  if (sessions.includes('web') || sessions.includes('verification')) {
+    const verification = sessions.includes('verification');
+    out.push({ id: 'web', label: verification ? 'Browser verification required' : 'Web sign-in required',
+      kind: web && model.canWebSignIn ? 'web' : 'desktop', value: web?.site ?? p.id, action: verification ? 'Open browser' : 'Sign in' });
+  }
   const key = plugin?.fields.find(f => f.kind === 'secret');
-  if (!issue || !key) return null;
-  return { label: issue === 'missing' ? 'Key missing' : 'Key rejected', kind: 'key', value: key.key, action: issue === 'missing' ? 'Add key' : 'Replace key' };
+  if (key && (issue === 'missing' || issue === 'rejected')) out.push({ id: 'key', label: issue === 'missing' ? 'Key missing' : 'Key rejected',
+    kind: 'key', value: key.key, action: issue === 'missing' ? 'Add key' : 'Replace key', detail: readAge(p) });
+  return out;
 }
 
 function credentialAction(p: ProviderSnapshot, c: Credential, place: 'card' | 'attention'): string {
   if (c.kind === 'desktop') return '<span class="chip caution">Sign in on desktop</span>';
-  return `<button id="${place}-credential-${esc(p.id)}" class="btn small caution" data-action="usage-credential" data-value="${esc(p.id)}" data-credential="${c.kind}" data-field-key="${esc(c.value)}" aria-label="${esc(c.action)} for ${esc(p.name)}">${c.action}</button>`;
+  const id = place === 'card' ? `card-credential-${esc(p.id)}` : `attention-credential-${esc(p.id)}-${c.id}`;
+  return `<button id="${id}" class="btn small caution" data-action="usage-credential" data-value="${esc(p.id)}" data-credential="${c.kind}" data-field-key="${esc(c.value)}" aria-label="${esc(p.name)}: ${esc(c.label)}">${c.action}</button>`;
 }
 
 export function ringOrder(meters: readonly Meter[]): { outer?: Meter; inner?: Meter } {
@@ -144,7 +154,7 @@ function cardHtml(model: DashboardModel, pid: string): string {
   const plugin = model.plugins.get(pid);
   const name = p?.name ?? plugin?.name ?? pid;
   const collapsed = model.config.layout.collapsed.includes(pid);
-  const issue = p ? credential(model, p) : null;
+  const issue = p ? credentials(model, p)[0] : undefined;
   const rows = p ? usageRows(p, model.config.layout) : null;
   const meters = rows?.meters ?? [];
   const usage = p?.links?.usage ?? plugin?.links.usage;
@@ -180,10 +190,10 @@ function cardHtml(model: DashboardModel, pid: string): string {
       <span class="dot" style="background:${esc(colorOf(model, pid))}"></span><h3>${esc(name)}</h3><span class="grow"></span>
       ${usage ? `<a class="ext" id="usage-link-${esc(pid)}" href="${esc(usage)}" data-open="${esc(usage)}" title="Open ${esc(name)} usage page" aria-label="Open ${esc(name)} usage page">${ICON.ext}</a>` : ''}
       <button class="link" id="collapse-${esc(pid)}" data-collapse="${esc(pid)}" aria-expanded="${!collapsed}" aria-label="${collapsed ? 'Show' : 'Hide'} ${esc(name)} details">${ICON.chevron}</button></header>
-    <div class="usage-reading">${ring(model, pid, meters, !!issue && issue.label !== 'Web sign-in required')}<div>
+    <div class="usage-reading">${ring(model, pid, meters, !!issue && (issue.id === 'usage' || issue.id === 'key'))}<div>
       <div class="usage-status">${badge}${p?.plan ? `<span>${esc(p.plan)}</span>` : ''}${p && issue ? credentialAction(p, issue, 'card') : ''}</div>
       ${meters.slice(0, 2).map(m => meterHtml(model, pid, m)).join('')}
-      ${p?.fetchedAt || issue ? `<p class="age">${p!.stale || (issue && issue.label !== 'Web sign-in required') ? readAge(p!) : `Updated ${ago(p!.fetchedAt)}`}</p>` : ''}
+      ${p?.fetchedAt || issue ? `<p class="age">${p!.stale || !p!.fetchedAt ? readAge(p!) : `Updated ${ago(p!.fetchedAt)}`}</p>` : ''}
     </div></div>
     ${login ? renderProviderLogin({ signIn: model.signIn ?? null }, pid, name) : ''}
     <div class="body">${body}</div></article>`;
@@ -206,11 +216,11 @@ export function renderDashboard(model: DashboardModel): string {
     `<li><span class="attention-icon" aria-hidden="true">${ICON.warn}</span><div><b>${esc(label)}</b>${detail ? `<span>${esc(detail)}</span>` : ''}</div>${button}</li>`;
   let signIns = 0;
   for (const p of snapshots) {
-    const c = credential(model, p);
-    if (!c) continue;
+    const providerCredentials = credentials(model, p);
+    if (!providerCredentials.length) continue;
     issues.add(p.id);
-    if (c.kind !== 'key') signIns++;
-    attention.push(row(`${p.name}: ${c.label}`, c.label === 'Web sign-in required' ? '' : readAge(p), credentialAction(p, c, 'attention')));
+    if (providerCredentials.some(c => c.kind !== 'key')) signIns++;
+    for (const c of providerCredentials) attention.push(row(`${p.name}: ${c.label}`, c.detail ?? '', credentialAction(p, c, 'attention')));
   }
   for (const p of snapshots) {
     const status = statusLabel(p);
@@ -225,7 +235,7 @@ export function renderDashboard(model: DashboardModel): string {
   if (pending) attention.push(row(`${pending} ${pending === 1 ? 'rule needs' : 'rules need'} review`, '', '<button class="btn small" id="review-rules" data-action="rules" data-value="needs">Review</button>'));
   for (const item of model.awaiting ?? []) attention.push(row(BACKLOG_TEXT.item(item), '', `<button class="btn small" id="approve-${esc(item.id)}" data-action="backlog-approve" data-backlog="${esc(item.id)}">${BACKLOG_TEXT.approve}</button>`));
 
-  const headline = signIns ? `${signIns === 1 ? 'One provider needs' : signIns === 2 ? 'Two providers need' : `${signIns} providers need`} you to sign in.`
+  const headline = signIns ? 'Provider sign-ins need attention.'
     : attention.length ? `${attention.length === 1 ? 'One item needs' : `${attention.length} items need`} your attention.`
     : !enabled.length ? 'Choose what to track.' : snapshots.length < enabled.length ? 'Waiting for usage readings.' : 'Everything is calm.';
   const highest = tightest(model);

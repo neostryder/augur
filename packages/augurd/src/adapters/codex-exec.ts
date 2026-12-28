@@ -94,13 +94,12 @@ export const codexExec: Adapter = {
     return { command, args, cwd: request.cwd, env: {}, files, stdin: tierNote(request.tools, ctx.prompt), doneMarker: 'turn.completed' };
   },
   extract(input: ExtractInput): Extraction {
-    const { streamedAnswer, ...metrics } = codexMetrics(input.stdout);
+    const { streamedAnswer, toolHostFailed, ...metrics } = codexMetrics(input.stdout);
     const sessionId = codexThreadId(input.stdout) ?? codexThreadFromFile(input.stdoutPath);
     const answer = readTextIfExists(join(input.jobDir, 'last-message.txt'))?.trim() || (input.exitCode === 0 ? streamedAnswer : null);
     const base = { answer, ...metrics, ...(sessionId ? { sessionId } : {}) };
     if (input.exitCode !== null && input.exitCode !== 0) return { ...base, ...(sessionId ? codexFailure(sessionId) : {}) };
-    // Codex reports a broken tool host as ordinary tool output, then answers politely and exits 0.
-    if (/failed to spawn code-mode host/.test(input.stdout + input.stderr)) {
+    if (toolHostFailed || /^failed to spawn code-mode host(?:[:\r]|$)/im.test(input.stderr)) {
       return { ...base, failure: 'codex could not start its workspace tool host, so it answered without being able to read or write files' };
     }
     return base;
@@ -198,14 +197,16 @@ function codexThreadId(stdout: string): string | null {
   return null;
 }
 
-function codexMetrics(stdout: string): Pick<Extraction, 'usage' | 'toolCalls' | 'outputTokensReported'> & { streamedAnswer: string | null } {
+function codexMetrics(stdout: string): Pick<Extraction, 'usage' | 'toolCalls' | 'outputTokensReported'> & { streamedAnswer: string | null; toolHostFailed: boolean } {
   let total: UsageReport | null = null, outputTokensReported = true;
   let finalMessage: string | null = null, streamedAnswer: string | null = null;
+  let toolHostFailed = false;
   const toolCalls: string[] = [], seen = new Set<string>();
   for (const line of stdout.split(String.fromCharCode(10))) {
-    let e: { type?: string; usage?: TurnUsage; item?: { id?: string; type?: string; tool?: string; phase?: string; text?: string } };
+    let e: { type?: string; usage?: TurnUsage; message?: string; error?: { message?: string }; item?: { id?: string; type?: string; tool?: string; phase?: string; text?: string } };
     try { e = JSON.parse(line) as typeof e; } catch { continue; }
     const item = e?.item;
+    if ((e?.type === 'error' || e?.type === 'turn.failed') && /^failed to spawn code-mode host\b/i.test(e.message ?? e.error?.message ?? '')) toolHostFailed = true;
     if (e?.type === 'turn.started' || e?.type === 'turn.failed') {
       finalMessage = null;
       streamedAnswer = null;
@@ -231,5 +232,5 @@ function codexMetrics(stdout: string): Pick<Extraction, 'usage' | 'toolCalls' | 
     if (u.cache_write_input_tokens) total.cachedWriteTokens = (total.cachedWriteTokens ?? 0) + u.cache_write_input_tokens;
     if (u.reasoning_output_tokens !== undefined) { total.reasoningTokens = (total.reasoningTokens ?? 0) + u.reasoning_output_tokens; total.reasoningInOutput = true; }
   }
-  return { streamedAnswer, usage: total, ...(toolCalls.length ? { toolCalls } : {}), ...(!outputTokensReported ? { outputTokensReported } : {}) };
+  return { streamedAnswer, toolHostFailed, usage: total, ...(toolCalls.length ? { toolCalls } : {}), ...(!outputTokensReported ? { outputTokensReported } : {}) };
 }

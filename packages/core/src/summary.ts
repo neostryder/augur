@@ -1,5 +1,6 @@
 // Short text forms of a snapshot: the one-line summary other tools read from the usage file, and the tray tooltip.
 import type { AppConfig, Snapshot } from './types.js';
+import { providerSessionIssues } from './session-health.js';
 
 /** A duration as "2d 3h", "4h 12m" or "35m". */
 export function span(ms: number): string {
@@ -15,16 +16,22 @@ export function shortWindow(kind: string | undefined): string {
 /** One line per provider for the tray tooltip (Windows caps tooltips at 127 characters). */
 export function tooltip(snap: Snapshot, config: AppConfig): string {
   const lines: string[] = [];
+  const signIns: string[] = [], verification: string[] = [];
   for (const pc of config.providers) {
     const p = snap.providers[pc.id];
     if (!pc.enabled || !p) continue;
+    const sessions = providerSessionIssues(p);
+    if (sessions.some(issue => issue !== 'verification')) signIns.push(p.name);
+    if (sessions.includes('verification') && !signIns.includes(p.name)) verification.push(p.name);
     const bits = p.meters.filter((m) => m.usedPct != null && m.windowKind !== 'credits').slice(0, 2).map((m) => `${Math.round(m.usedPct!)}% ${shortWindow(m.windowKind)}`.trim());
     const bal = p.money.find((m) => m.id === 'balance');
     if (bal?.amount != null) bits.push(`$${bal.amount.toFixed(2)}`);
     lines.push(`${p.name.split(' /')[0]} ${bits.join(', ') || (p.error ? 'error' : '-')}`);
   }
-  const text = lines.join('\n');
-  return text.length <= 127 ? text : text.slice(0, 127);
+  const warnings = [...signIns.map(name => `${name}: Sign-in required`), ...verification.map(name => `${name}: Browser verification required`)];
+  const warningText = warnings.join('\n');
+  if (warningText.length > 127) return `${warnings.length} providers need sign-in or browser verification. Open Augur.`;
+  return [...warnings, ...lines].join('\n').slice(0, 127).trimEnd();
 }
 
 /** Compact one-line summary for other tools, such as a terminal hook that prints it on every prompt. */

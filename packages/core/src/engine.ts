@@ -4,6 +4,8 @@ import { genericProvider } from './generic.js';
 import { fetchStatus } from './status.js';
 import { HttpError, userError } from './util.js';
 import { withResetSettings } from './reset-weeks.js';
+import { ownSession } from './signin.js';
+import { cliSignInNeeded } from './session-health.js';
 
 export interface CollectOptions {
   /** Refresh every provider now, ignoring per-provider intervals. */
@@ -58,19 +60,26 @@ export async function collect(host: Host, config: AppConfig, previous?: Snapshot
     const last = previous?.providers[row.id];
     if (!options.force && last && !isDue(refreshInterval(config, plugin), last, now)) return [row.id, last] as const;
     const attemptedAt = new Date(now).toISOString();
-    const status = await fetchStatus(host, plugin.links);
+    const [status, cliNeedsSignIn, usesOwnSession] = await Promise.all([
+      fetchStatus(host, plugin.links),
+      cliSignInNeeded(host, plugin.id),
+      plugin.id === 'claude' || plugin.id === 'codex' ? ownSession(host, plugin.id).catch(() => null) : null,
+    ]);
+    const sessionNotes = { cliSignInNeeded: cliNeedsSignIn, ownUsageSignIn: usesOwnSession ? true : undefined };
     try {
       const result = await plugin.fetch(host, row.settings, { force: options.force === true });
       const item: ProviderSnapshot = { ...result, id: plugin.id, name: plugin.name, ok: true, stale: false,
+        ...(usesOwnSession || cliNeedsSignIn !== undefined ? { notes: { ...result.notes, ...sessionNotes } } : {}),
         fetchedAt: (host.now?.() ?? new Date()).toISOString(), attemptedAt, error: null, links: plugin.links, status, refreshSeconds: refreshInterval(config, plugin) };
       return [row.id, item] as const;
     } catch (error) {
       const old = previous?.providers[row.id];
       const credentialIssue = credentialFailure(plugin, error);
       const carried = old?.fetchedAt ? { ...old, id: plugin.id, name: plugin.name, ok: false, stale: true, attemptedAt,
-        error: userError(error), credentialIssue, links: plugin.links, status: status ?? old.status, refreshSeconds: refreshInterval(config, plugin) } :
+        error: userError(error), credentialIssue, links: plugin.links, status: status ?? old.status, refreshSeconds: refreshInterval(config, plugin),
+        ...(plugin.id === 'claude' || plugin.id === 'codex' ? { notes: { ...old.notes, ...sessionNotes } } : {}) } :
         { id: plugin.id, name: plugin.name, ok: false, stale: false, fetchedAt: null, attemptedAt, error: userError(error), credentialIssue, links: plugin.links,
-          status, plan: null, meters: [], money: [], notes: {}, refreshSeconds: refreshInterval(config, plugin) };
+          status, plan: null, meters: [], money: [], notes: usesOwnSession || cliNeedsSignIn !== undefined ? sessionNotes : {}, refreshSeconds: refreshInterval(config, plugin) };
       return [row.id, carried as ProviderSnapshot] as const;
     }
   }));

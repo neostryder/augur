@@ -43,4 +43,10 @@ describe('the tray update arrow', () => {
     expect(long.length).toBeLessThanOrEqual(127);
     expect(long).toMatch(/\nUpdate available: 1\.6\.0-edge\.4$/);
   });
+
+  it('keeps sign-in and verification warnings intact when an update is available', () => {
+    const warnings = ['Claude: Sign-in required', 'Codex: Sign-in required', 'SpaceXSI: Browser verification required', 'OpenAI: Browser verification required'].join('\n');
+    expect(warnings.length).toBeLessThanOrEqual(127);
+    expect(trayTooltip(warnings, available)).toBe(warnings);
+  });
 });

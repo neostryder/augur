@@ -12,6 +12,7 @@ import { claudeInstall, claudeRemove, claudeStatus, defaultClaudePaths, type Cla
 import { atomicWrite, routeFile, isCredentialFile, readText, resolveHomePath } from './home-files.js';
 import { createKeyStore, runHelper, type KeyStore } from './keystore.js';
 import { appDirs } from './paths.js';
+import { findMaintainedCodex } from './adapters/codex-exec.js';
 import type { ViewHub } from './views.js';
 
 const execute = promisify(execFile);
@@ -102,9 +103,11 @@ export async function httpsRequest(req: HttpRequest, defaultTimeoutMs = 30000): 
 }
 
 /** Finds an allowed program on PATH, with the places Windows installers put them when PATH lacks them. */
-function program(command: 'grok' | 'bws' | 'gh'): string {
+function program(command: 'grok' | 'bws' | 'gh' | 'claude' | 'codex'): string {
+  if (command === 'codex') return findMaintainedCodex() ?? command;
   if (process.platform !== 'win32') return command;
-  const fallback = { grok: join(homedir(), '.grok', 'bin', 'grok.exe'), bws: join(homedir(), '.local', 'bin', 'bws.exe'), gh: 'C:/Program Files/GitHub CLI/gh.exe' }[command];
+  const fallback = { grok: join(homedir(), '.grok', 'bin', 'grok.exe'), bws: join(homedir(), '.local', 'bin', 'bws.exe'), gh: 'C:/Program Files/GitHub CLI/gh.exe',
+    claude: join(homedir(), '.local', 'bin', 'claude.exe') }[command];
   const onPath = (process.env.PATH ?? '').split(';').some(d => d && existsSync(join(d, `${command}.exe`)));
   return onPath || !existsSync(fallback) ? command : fallback;
 }
@@ -164,10 +167,11 @@ export function createEngineShell(opts: EngineShellOptions): NodeEngineShell {
     },
     async run(command, args, timeoutMs = 30000) {
       const allowed = (command === 'grok' && args.length === 1 && args[0] === 'models')
+        || (args.length === 2 && args[1] === 'status' && ((command === 'claude' && args[0] === 'auth') || (command === 'codex' && args[0] === 'login')))
         || (command === 'bws' && args.length === 5 && args[0] === 'secret' && args[1] === 'list' && isUuid(args[2]) && args[3] === '-o' && args[4] === 'json');
       if (!allowed) throw new Error('Command and arguments are not allowed');
       try {
-        const r = await execute(program(command as 'grok' | 'bws'), args, { timeout: Math.min(Math.max(timeoutMs, 1), 300000), windowsHide: true, maxBuffer: 10 * 1024 * 1024 });
+        const r = await execute(program(command as 'grok' | 'bws' | 'claude' | 'codex'), args, { timeout: Math.min(Math.max(timeoutMs, 1), 300000), windowsHide: true, maxBuffer: 10 * 1024 * 1024 });
         return { code: 0, stdout: r.stdout, stderr: r.stderr };
       } catch (e) {
         const x = e as { code?: unknown; stdout?: string; stderr?: string };

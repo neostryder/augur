@@ -16,6 +16,8 @@ export function trayTooltip(usage: string, update: UpdateState): string {
   const version = update.available?.version;
   if (!showTrayUpdate(update) || !version) return usage;
   const line = `Update available: ${version}`;
+  const warnings = usage.split('\n').filter(entry => /(?:Sign-in required|Browser verification required|need sign-in or browser verification)/.test(entry));
+  if (warnings.length && warnings.join('\n').length + line.length + 1 > 127) return usage;
   // Windows caps the tooltip at 127 characters.
   const prefix = usage.slice(0, Math.max(0, 126 - line.length)).trimEnd();
   return prefix ? `${prefix}\n${line}` : line;
