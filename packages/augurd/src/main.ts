@@ -26,6 +26,7 @@ import type { NodeEngineShell } from './engine-shell.js';
 import { usageLedger } from './usage-ledger.js';
 import { routeFile } from './home-files.js';
 import { IpcServer, ensureToken, webToken } from './ipc.js';
+import { BrowserBridge } from './browser-bridge.js';
 import { webCertNames } from './web-cert.js';
 import { MAX_BODY, WebServer, gatewayTlsAuto, webDir } from './web.js';
 import { Gateway, gatewayAdminModels } from './gateway.js';
@@ -152,14 +153,15 @@ export async function startService(opts: ServiceOptions = {}) {
   const jobsOff = () => engine && engine.state.config.dispatch?.runJobs !== true ? 'Augur is set to usage only, so it does not run jobs. Choose Also run jobs in its settings to turn them on.' : null;
   const ledgerKeys = createKeyStore({ dir: appDirs().config });
   const cogitatorKey = () => engine ? ledgerKeys.get('cogitator.manageKey') : Promise.resolve(null);
-  const supervisor = new Supervisor({ summarizer: new LocalJobSummarizer('http://127.0.0.1:8470', fetch, cogitatorKey), rates, store, config, dir, home, adapters: enabledAdapters(config.adapters, local.adapters), ...(decision ? { decision } : {}), decisions,
+  const browser = new BrowserBridge(token, id => store.get(id));
+  const supervisor = new Supervisor({ summarizer: new LocalJobSummarizer('http://127.0.0.1:8470', fetch, cogitatorKey), rates, store, config, dir, home, adapters: enabledAdapters(config.adapters, local.adapters), ...(decision ? { decision } : {}), decisions, browser, browserPipe: opts.pipe ?? pipeName(dir),
     routes: routesNow, policy: policyNow, usage: () => usage.read(), jobsOff, syncShare });
   const smokeAlias = createAliasSmoke({ home, routes: routesNow, policy: () => policy.read(), submit: (request, route) => supervisor.submit(request, route), getJob: id => store.get(id) });
   const views = new ViewHub();
   const shell = createEngineShell({ views, log, jobUsage: async since => [...usageLedger(store.list({ since, limit: 2147483647 }), routesNow(), policyNow(), rates(), dir), ...gatewayStore?.usage(since) ?? []] });
   const listings = { ...providerListings, 'claude-api': async () => (await claudeApi.listModels?.(shell.host, {})) ?? [] };
   const runAliasRefresh = singleFlight(async (label?: string) => refreshAliasFiles(home, listings, label, new Date(), smokeAlias, (provider, modelId) => provider === 'openrouter' ? openRouterEndpoints(modelId) : Promise.resolve(null)));
-  const server = new IpcServer(supervisor, store, token, routesNow, rates, registry, agentToken, runAliasRefresh, input => share.command(input));
+  const server = new IpcServer(supervisor, store, token, routesNow, rates, registry, agentToken, runAliasRefresh, input => share.command(input), browser);
   const gatewayPath = join(dir, 'gateway.db');
   let users: UserStore | null = null;
   let gatewayStore = config.web.gatewayPort || existsSync(gatewayPath) ? new GatewayStore(gatewayPath) : null;

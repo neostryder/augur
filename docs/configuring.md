@@ -400,6 +400,7 @@ Runs codex exec. A read-only job is stated in the prompt, and Codex is not held 
 | `sandbox` | read-only, workspace-write, danger-full-access | The sandbox codex runs in. On Windows the stricter ones can fail to start, which is why the default is danger-full-access. |
 | `prefixArgsJson` | json | A JSON array of arguments placed before exec, for wrappers. |
 | `ambient` | keep, trim | Whether the harness loads its own extra instructions, tools and plugins on this route. trim turns them off, keep leaves them on, and Default follows the service's Harness context setting. |
+| `browserBridge` | false, true | Give tool-enabled public and internal jobs access to their own tab group in the paired browser. |
 
 #### `codex-api-exec`: Codex CLI (OpenAI API)
 
@@ -410,6 +411,7 @@ Runs Codex with the paired OpenAI API route's model and stored API key. Patch jo
 | `keySource` (required) | text | Set to runtime-peer to use the stored key from the paired OpenAI API route. |
 | `command` | text | Full path to the harness, for when it is not on the search path. |
 | `effort` | text | Passed to the harness as its effort setting. Leave empty for its default. |
+| `browserBridge` | false, true | Give tool-enabled public and internal jobs access to their own tab group in the paired browser. |
 
 #### `copilot-exec`: GitHub Copilot CLI
 
@@ -438,6 +440,7 @@ Runs Claude models through the local Claude Code executable. Labels under claude
 | `ambient` | keep, trim | Ambient trim applies to API-key runs only. Subscription runs use Claude Code's regular mode because bare mode skips subscription login. |
 | `allowWeb` | false, true | A boolean, false by default. true adds WebSearch and WebFetch to read jobs. A none job still has no built-in tools. |
 | `chrome` | false, true | Connect research or web-enabled Claude subscription jobs to the Claude in Chrome extension. |
+| `browserBridge` | false, true | Give tool-enabled public and internal jobs access to their own tab group in the paired browser. |
 | `envAllow` | text | Extra environment variable names, separated by commas. ANTHROPIC_ and CLAUDE_CODE_ names are refused; the wrapper controls Anthropic authentication. |
 
 The claude executable must be on PATH or configured on the route. Runs default to 400 max turns with no dollar cap.

@@ -71,7 +71,7 @@ export function routeFile(path: string): RouteFile {
 }
 
 /** Writes beside the target and renames over it, so a reader sees the old file or the new one and never half of one. */
-export function atomicWrite(path: string, text: string, mode?: number): void {
+export function atomicWrite(path: string, text: string | Buffer, mode?: number): void {
   mkdirSync(dirname(path), mode === undefined ? { recursive: true } : { recursive: true, mode: 0o700 });
   const tmp = join(dirname(path), `.augur-${randomUUID()}.tmp`);
   writeFileSync(tmp, text, mode === undefined ? undefined : { mode });

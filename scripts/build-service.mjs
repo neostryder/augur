@@ -4,6 +4,7 @@
 // With --terminal it builds the terminal package instead, in dist/terminal: the same files and the Claude Code mod, with no job host. It carries
 // a runtime only when AUGUR_NODE is set (the macOS package); otherwise the launchers use the node on the PATH, which the Arch package depends on.
 import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,6 +27,8 @@ const entries = {
   'gateway-call': join(root, 'packages/augurd/src/gateway-call.ts'),
   augur: join(root, 'packages/dispatch-cli/src/main.ts'),
   'augur-mcp': join(root, 'packages/mcp/src/main.ts'),
+  'browser-mcp': join(root, 'packages/mcp/src/browser.ts'),
+  'browser-native': join(root, 'packages/augurd/src/browser-native.ts'),
   'jev-gateway': join(root, 'packages/jev-gateway/src/main.ts'),
 };
 // Adapters kept on one computer are bundled beside the service when their folder is present, and are absent from every other build.
@@ -46,12 +49,21 @@ await build({
 // the web API, but has no page to serve. Build the app first with `pnpm --filter @augur/ui build`.
 const ui = join(root, 'apps/ui/dist');
 if (existsSync(join(ui, 'index.html'))) cpSync(ui, join(out, 'web'), { recursive: true });
+const extensionDir = join(out, 'browser-extension');
+cpSync(join(root, 'apps/browser-extension'), extensionDir, { recursive: true });
+const extensionFiles = Object.fromEntries(readdirSync(extensionDir).sort().map(name =>
+  [name, createHash('sha256').update(readFileSync(join(extensionDir, name))).digest('hex')]));
+writeFileSync(join(extensionDir, 'bundle.json'), JSON.stringify(extensionFiles) + '\n');
 
 if (process.platform === 'win32' && !terminal) {
   const host = join(root, 'packages/augurd/native/bin/jobhost.exe'), cred = join(root, 'packages/augurd/native/bin/credread.exe');
   if (!existsSync(host) || !existsSync(cred)) execFileSync('pnpm', ['--filter', '@augur/augurd', 'build:jobhost'], { cwd: root, stdio: 'inherit', windowsHide: true, shell: true });
   copyFileSync(host, join(out, 'jobhost.exe'));
   copyFileSync(cred, join(out, 'credread.exe'));
+  const browserHost = join(root, 'packages/augurd/native/browserhost/main_windows.go');
+  execFileSync('go', ['build', '-ldflags', '-H=windowsgui -s -w', '-o', join(out, 'augur-browser-host.exe'), browserHost], {
+    cwd: root, stdio: 'inherit', windowsHide: true,
+  });
 }
 // The runtime is copied under its own name so an installer can tell the service's processes from anyone else's node.
 const runtime = terminal ? process.env.AUGUR_NODE : process.env.AUGUR_NODE || process.execPath;
@@ -71,6 +83,9 @@ if (process.platform === 'win32' && !terminal) {
     writeFileSync(join(out, name), launcher(script));
     chmodSync(join(out, name), 0o755);
   }
+  const browserHost = join(out, 'augur-browser-host');
+  writeFileSync(browserHost, launcher('browser-native'));
+  chmodSync(browserHost, 0o755);
 }
 if (terminal) {
   // The mod is installed from here by `augur claude install code`, which looks for claude-mod beside the service files.

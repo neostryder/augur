@@ -46,6 +46,7 @@ import { SMOKE_EVAL_PROMPT, SMOKE_EVAL_VERSION, SMOKE_FILE, smokeFileProblem } f
 import { MAX_HOPS, classifyFailure, classifyNetworkFailure, networkBackoffS } from './failover.js';
 import { RouteLimits, isUsageLimit } from './route-limits.js';
 import { augurHome, scriptPath } from './paths.js';
+import type { BrowserBridge } from './browser-bridge.js';
 import { hasStoredKey } from './secrets.js';
 import { RubricStore } from './rubrics.js';
 import { ProseQueue } from './prose-queue.js';
@@ -70,6 +71,8 @@ export const REPLAY_TEXT = {
 };
 
 export interface SupervisorDeps {
+  browser?: BrowserBridge;
+  browserPipe?: string;
   summarizer?: JobSummarizer;
   syncShare?: (keyName: string) => Promise<void>;
   store: Store; config: ServiceConfig; dir: string; adapters: Map<string, Adapter>;
@@ -748,13 +751,23 @@ export class Supervisor {
     const launchRequest = coding && workspace ? { ...req, cwd: workspace } : req;
     const runtimeRoute = credentials ? this.withRuntimeModel(route, credentials) : route;
     const launchRoute = readSandbox ? { ...runtimeRoute, options: { ...runtimeRoute.options, sandbox: 'read-only' } } : runtimeRoute;
-    try { plan = adapter.plan(launchRequest, launchRoute, { jobDir: dir, prompt: sent, workspace, ambient: this.d.config.runner.ambient, ...(credentials ? { runtimeKeyName: credentials.keyName } : {}), ...(conv.resume ? { resume: conv.resume } : {}), ...(attachments.length ? { attachments } : {}), ...(!coding && kit && adapter.toolkit ? { toolkit: kit } : {}) }); } catch (e) { return reject('bad_request', `Route ${req.route}: ${(e as Error).message}`); }
+    const browser = this.d.browser;
+    const browserGrant = browser && this.d.browserPipe && !route.share && smokeVersion === undefined && adapter.toolkit === 'inject' &&
+      route.options?.browserBridge === true && route.options?.chrome !== true && route.options?.allowWeb !== false &&
+      req.tools !== 'none' && (req.dataTier === 'public' || req.dataTier === 'internal')
+      ? join(dir, 'browser-grant') : null;
+    const baseKit = !coding && kit && adapter.toolkit ? kit : undefined;
+    const launchKit = browserGrant ? { ...baseKit, mcp: { ...baseKit?.mcp, augur_browser: {
+      command: process.execPath, args: [scriptPath(import.meta.url, 'browser-mcp', '../../mcp/src/browser.ts'), id, browserGrant, this.d.browserPipe!, req.tools],
+    } } } : baseKit;
+    try { plan = adapter.plan(launchRequest, launchRoute, { jobDir: dir, prompt: sent, workspace, ambient: this.d.config.runner.ambient, ...(credentials ? { runtimeKeyName: credentials.keyName } : {}), ...(conv.resume ? { resume: conv.resume } : {}), ...(attachments.length ? { attachments } : {}), ...(launchKit ? { toolkit: launchKit } : {}) }); } catch (e) { return reject('bad_request', `Route ${req.route}: ${(e as Error).message}`); }
     if (req.schema && !plan.files?.some(f => f.name === 'output-schema.json')) plan.files = [...(plan.files ?? []), { name: 'output-schema.json', content: JSON.stringify(req.schema) }];
     if (process.platform === 'win32') {
       const len = plan.command.length + 1 + plan.args.reduce((n, a) => n + a.length + 3, 0);
       if (len > MAX_COMMAND_LINE) return reject('prompt_too_large', `The command for ${adapter.id} would be ${len} characters, over the Windows limit of about 32767. This harness takes its prompt as an argument.`);
     }
     mkdirSync(dir, { recursive: true });
+    if (browserGrant && browser) writeFileSync(browserGrant, browser.grant(id), { mode: 0o600, flag: 'wx' });
     for (let i = 0; i < inputFiles.length; i++) cpSync(attached.items[i]!.path, join(dir, inputFiles[i]!));
     const file: JobFile = { command: plan.command, args: plan.args, cwd: plan.cwd, stdin: plan.stdin === null ? 'none' : 'prompt', timeoutS: req.timeoutS ?? null,
       jobhost: this.d.config.jobhostPath, env: plan.env, files: plan.files ?? [], promptArgs: plan.promptArgs ?? [], redact: !req.persistPrompt, inputFiles,
@@ -1818,6 +1831,7 @@ export class Supervisor {
     this.submitted.delete(id);
     this.codingTripwires.delete(id);
     const file = readJobFile(join(this.jobDir(id), 'job.json')), rec = this.d.store.get(id);
+    try { unlinkSync(join(this.jobDir(id), 'browser-grant')); } catch { /* the job did not use the browser */ }
     if (file && !file.redact) return;
     if (file) atomicWrite(join(this.jobDir(id), 'job.json'), JSON.stringify({ ...file,
       args: file.args.map((a, i) => file.promptArgs.includes(i) ? '<prompt>' : a), files: file.files.map(f => ({ ...f, content: '' })),

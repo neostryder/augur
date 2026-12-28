@@ -1,0 +1,60 @@
+export function site(value) {
+  const url = new URL(value);
+  const local = ['localhost', '127.0.0.1'].includes(url.hostname);
+  if (url.username || url.password || (url.protocol !== 'https:' && !(local && url.protocol === 'http:'))) {
+    throw new Error('Use HTTPS, or HTTP for a local development site.');
+  }
+  return { url: url.href, origin: url.origin, permission: `${url.protocol}//${url.hostname}/*` };
+}
+
+export function captureVisiblePage(expectedOrigin, interaction) {
+  if (location.origin !== expectedOrigin) return null;
+  const enabled = node => node.isConnected && node.getClientRects().length && !node.disabled &&
+    !node.closest('[inert], [aria-hidden="true"]') && getComputedStyle(node).visibility === 'visible';
+  const labelOf = node => (node.getAttribute('aria-label') || [...(node.labels ?? [])].map(label => label.innerText).join(' ') ||
+    node.innerText || node.getAttribute('placeholder') || '').trim().slice(0, 150);
+  const kindOf = node => {
+    if (node instanceof HTMLButtonElement) {
+      const target = node.getAttribute('formtarget') ?? node.form?.getAttribute('target');
+      return target && target !== '_self' ? null : 'press';
+    }
+    if (!(node instanceof HTMLTextAreaElement) && !(node instanceof HTMLInputElement && ['text', 'search', 'url'].includes(node.type))) return null;
+    if (node.readOnly || /password|passcode|captcha|security.?code|verif|token|credit|cc-|card|one-time/i.test(
+      [node.name, node.id, node.autocomplete, labelOf(node)].join(' '),
+    )) return null;
+    return 'fill';
+  };
+  if (interaction) {
+    const entry = globalThis.augurDocumentControls?.get(interaction.control);
+    if (!entry || !enabled(entry.node) || kindOf(entry.node) !== interaction.kind || labelOf(entry.node) !== interaction.label ||
+        (entry.destination !== undefined && entry.destination !== (entry.node.getAttribute('formaction') || entry.node.form?.action || location.href))) return null;
+    if (interaction.kind === 'press') entry.node.click();
+    else {
+      const prototype = entry.node instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+      Object.getOwnPropertyDescriptor(prototype, 'value').set.call(entry.node, interaction.text);
+      entry.node.dispatchEvent(new Event('input', { bubbles: true }));
+      entry.node.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+    return { changed: true };
+  }
+  const controls = [];
+  const observed = new Map();
+  for (const node of document.querySelectorAll('button,input,textarea')) {
+    if (controls.length === 48) break;
+    if (!enabled(node)) continue;
+    const kind = kindOf(node);
+    const label = labelOf(node);
+    if (!kind || !label) continue;
+    const control = crypto.randomUUID();
+    const destination = kind === 'press' ? node.getAttribute('formaction') || node.form?.action || location.href : undefined;
+    observed.set(control, { node, destination });
+    controls.push({ control, label, kind });
+  }
+  globalThis.augurDocumentControls = observed;
+  const text = document.body?.innerText ?? '';
+  const links = [...document.links]
+    .filter(link => link.getClientRects().length && link.textContent?.trim())
+    .slice(0, 60)
+    .map(link => ({ text: link.textContent.trim().slice(0, 150), href: link.href.slice(0, 300) }));
+  return { title: document.title.slice(0, 200), origin: location.origin, text: text.slice(0, 18_000), links, controls };
+}
