@@ -26,7 +26,7 @@ it('retries a provider sign-in incident across restart, resolves it on recovery,
   await alerts.tick(snapshot({ cliSignInNeeded: true }));
   expect(deliveries).toHaveLength(2);
   expect(deliveries[0]).toEqual(deliveries[1]);
-  expect(deliveries[1]?.body).toMatchObject({ class: 'sign_in_required', next_step: expect.stringContaining('claude auth login') });
+  expect(deliveries[1]?.body).toMatchObject({ class: 'sign_in_required', body: expect.stringContaining('claude auth login'), next_step: expect.stringContaining('claude auth login') });
   await alerts.tick(snapshot({}));
   await alerts.tick(snapshot({ cliSignInNeeded: true }));
   expect(deliveries).toHaveLength(2);

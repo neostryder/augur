@@ -34,7 +34,7 @@ function alert(p: ProviderSnapshot, session: Session, host: string, at: number, 
     description: closed ? `${label} is signed in again.` : `${label} is signed out or its login has expired.`,
     first_seen: new Date(at).toISOString(), last_seen: new Date(at).toISOString(),
     ...(closed ? { fingerprint: `${fingerprint}:recovered`, recovers: [fingerprint] } :
-      { fingerprint, next_step: nextStep, ...(link ? { link } : {}) }),
+      { fingerprint, body: nextStep, next_step: nextStep, ...(link ? { link } : {}) }),
   };
 }
 
