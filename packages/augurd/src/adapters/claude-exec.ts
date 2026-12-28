@@ -94,10 +94,11 @@ export const claudeExec: Adapter = {
     if (subscription && (request.tools === 'none' || request.tools === 'read')) {
       args.push('--settings', JSON.stringify({ disableAllHooks: true }));
     }
+    const allowed = chrome ? [...CHROME_READ_TOOLS] : [];
     if (request.tools === 'none' || request.tools === 'read') {
-      const allowed = [...webTools, ...(chrome ? CHROME_READ_TOOLS : []), ...Object.keys(ctx.toolkit?.mcp ?? {}).map(name => `mcp__${name}`)];
-      if (allowed.length) args.push('--allowedTools', allowed.join(','));
+      allowed.push(...webTools, ...Object.keys(ctx.toolkit?.mcp ?? {}).map(name => `mcp__${name}`));
     }
+    if (allowed.length) args.push('--allowedTools', allowed.join(','));
     if (effort) args.push('--effort', effort);
     if (ctx.resume) {
       if (!ctx.resume.id) throw new Error(`conversation ${ctx.resume.name} has no session id${ctx.resume.fresh ? '' : ' to resume'}`);

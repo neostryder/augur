@@ -70,6 +70,22 @@ describe('toolkit flags per harness', () => {
     expect(a.slice(2)).toEqual(['--deny-tool=rea(start_frida_session)', '--deny-tool=rea(instrument_with_frida)']);
   });
 
+  it.each(['read', 'write'] as const)('lets Codex forward %s browser tools to the granted bridge', tools => {
+    const route: RouteConfig = { model: 'gpt', adapter: 'codex-exec', options: {} };
+    const toolkit: Toolkit = { mcp: { ...kit.mcp, augur_browser: { command: 'node', args: ['browser.mjs'] } } };
+    const ctx = { jobDir: 'C:/jobs/j1', prompt: 'go', workspace: null, toolkit };
+    const req = request({ tools }, tmpdir());
+    expect(codexExec.plan(req, route, ctx).args.some(arg => arg.includes('approval_mode'))).toBe(false);
+    const approved = ['open', 'navigate', 'read', 'close', ...(tools === 'write' ? ['press', 'fill'] : [])];
+    for (const resume of [undefined, { id: 'thread', fresh: false, name: 'browser' }]) {
+      const { args } = codexExec.plan(req, route, { ...ctx, resume, browserBridge: true });
+      expect(args.filter(arg => arg.includes('approval_mode'))).toEqual(
+        approved.map(tool => `mcp_servers.augur_browser.tools.browser_${tool}.approval_mode="approve"`),
+      );
+      expect(args).toContain('mcp_servers.augur_browser.tool_timeout_sec=100');
+    }
+  });
+
   it('plans carry the kit only on harnesses that can take it', () => {
     const req = (over: Partial<JobRequest> = {}): JobRequest => request(over, tmpdir());
     const ctx = { jobDir: 'C:/jobs/j1', prompt: 'go', workspace: null, toolkit: kit };

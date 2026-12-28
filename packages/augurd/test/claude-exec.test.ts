@@ -123,6 +123,7 @@ describe('claude launch plans', () => {
     expect(claudeExec.validate(route({ chrome: true }))).toContain('requires a Claude subscription');
     const writeArgs = claudeArgs(claudeExec.plan(req({ activity: 'research' }), subscription, ctx()).args);
     expect(value(writeArgs, '--permission-mode')).toBe('default');
+    expect(value(writeArgs, '--allowedTools')).toBe(value(args, '--allowedTools'));
   });
 
   it('applies route caps, effort precedence, and ambient precedence', () => {

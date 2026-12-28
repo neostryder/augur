@@ -760,7 +760,7 @@ export class Supervisor {
     const launchKit = browserGrant ? { ...baseKit, mcp: { ...baseKit?.mcp, augur_browser: {
       command: process.execPath, args: [scriptPath(import.meta.url, 'browser-mcp', '../../mcp/src/browser.ts'), id, browserGrant, this.d.browserPipe!, req.tools],
     } } } : baseKit;
-    try { plan = adapter.plan(launchRequest, launchRoute, { jobDir: dir, prompt: sent, workspace, ambient: this.d.config.runner.ambient, ...(credentials ? { runtimeKeyName: credentials.keyName } : {}), ...(conv.resume ? { resume: conv.resume } : {}), ...(attachments.length ? { attachments } : {}), ...(launchKit ? { toolkit: launchKit } : {}) }); } catch (e) { return reject('bad_request', `Route ${req.route}: ${(e as Error).message}`); }
+    try { plan = adapter.plan(launchRequest, launchRoute, { jobDir: dir, prompt: sent, workspace, ambient: this.d.config.runner.ambient, ...(credentials ? { runtimeKeyName: credentials.keyName } : {}), ...(conv.resume ? { resume: conv.resume } : {}), ...(attachments.length ? { attachments } : {}), ...(launchKit ? { toolkit: launchKit } : {}), ...(browserGrant ? { browserBridge: true } : {}) }); } catch (e) { return reject('bad_request', `Route ${req.route}: ${(e as Error).message}`); }
     if (req.schema && !plan.files?.some(f => f.name === 'output-schema.json')) plan.files = [...(plan.files ?? []), { name: 'output-schema.json', content: JSON.stringify(req.schema) }];
     if (process.platform === 'win32') {
       const len = plan.command.length + 1 + plan.args.reduce((n, a) => n + a.length + 3, 0);

@@ -90,6 +90,8 @@ export interface PlanContext {
   attachments?: ResolvedAttachment[];
   /** The toolkit for the job's activity, when one is set. */
   toolkit?: Toolkit;
+  /** Set only by the supervisor when it grants the job access to the local browser bridge. */
+  browserBridge?: true;
 }
 
 export interface LaunchPlan {
