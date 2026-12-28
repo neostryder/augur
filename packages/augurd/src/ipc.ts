@@ -169,7 +169,7 @@ export class IpcServer {
         if (request?.released !== undefined) throw new Error('Only the service runner may set released.');
         if (role === 'agent' && request?.allow?.includes('unpicked')) throw new Error('An agent cannot skip the pick check.');
         const attested = role === 'agent' ? attestAgentRequest(request) : request;
-        const result = requestId ? this.sup.submitDurable(requestId, attested) : this.sup.submit(attested);
+        const result = requestId ? this.sup.submitDurable(requestId, attested) : this.sup.submit(attested, undefined, null, undefined, true);
         if ('id' in result && !existing) this.sup.attributeJob(result.id, peer);
         return result;
       }
@@ -188,7 +188,7 @@ export class IpcServer {
       }
       case 'replay': {
         const caller = role === 'agent' ? attestAgentRequest({ caller: p.caller } as JobRequest).caller : p.caller as JobRequest['caller'];
-        return this.sup.replay(p.job as string, p.route as string, caller, p.parent as JobRequest['parent']);
+        return this.sup.replay(p.job as string, p.route as string, caller, p.parent as JobRequest['parent'], true);
       }
       case 'share': {
         if (!this.share || !isObj(params)) throw new Error('Cogitator share commands are unavailable.');

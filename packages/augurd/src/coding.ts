@@ -16,13 +16,14 @@ export interface CodingStep { parentId: string; role: CodingRole; coder?: { rout
 
 const canonicalLabel = (label: string): string => CATALOG.find(model => model.aliases.includes(label))?.label ?? label;
 
-export function codingRouteProblem(policy: PolicyFile, step: CodingStep, tier: DataTier, name: string, route: RouteConfig): string | null {
+export function codingRouteProblem(policy: PolicyFile, step: CodingStep, tier: DataTier, name: string, route: RouteConfig, requested = false): string | null {
   const candidates = policy.roles?.[`coding-${step.role}`]?.candidates ?? CODING_ROLES[step.role].candidates;
   const model = canonicalLabel(route.model);
-  if (!candidates.some(candidate => canonicalLabel(candidate) === model)) return `Route ${name} is outside the coding ${step.role} pool.`;
-  if (step.coder && (name === step.coder.route || model === canonicalLabel(step.coder.model))) return `The reviewer must use a different model and route from the coder (${name}).`;
+  if (!requested && !candidates.some(candidate => canonicalLabel(candidate) === model)) return `Route ${name} is outside the coding ${step.role} pool.`;
+  if (!requested && step.coder && (name === step.coder.route || model === canonicalLabel(step.coder.model))) return `The reviewer must use a different model and route from the coder (${name}).`;
   if (route.adapter === 'mcode-exec' || model.startsWith('minimax/')) {
-    if (step.role === 'plan' || (tier !== 'public' && tier !== 'internal')) return 'MiniMax is available for coding and review on public or internal data only.';
+    if (tier !== 'public' && tier !== 'internal') return 'MiniMax is available for coding and review on public or internal data only.';
+    if (!requested && step.role === 'plan') return 'MiniMax is available for coding and review on public or internal data only.';
     if (route.adapter !== 'mcode-exec') return `Coding requires mcode-exec for MiniMax route ${name}.`;
   }
   if (model.startsWith('claude-api/') && route.adapter !== 'claude-exec') return `Coding cannot use route ${name} on ${route.adapter}. Use a claude-exec route for ${model}.`;

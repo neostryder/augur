@@ -129,11 +129,10 @@ describe('smoke', () => {
 
   it('prints a refusal as JSON and exits with the rejected code', async () => {
     const { e, run } = await boot();
-    e.writePolicy(false);
-    const refused = await run(['smoke', 'fake', '--json']);
+    const refused = await run(['smoke', 'ghost', '--json']);
     expect(refused).toMatchObject({ code: 2, err: '' });
     expect(JSON.parse(refused.out)).toEqual({
-      route: 'fake', model: 'test/fake', jobId: null, version: 1, status: 'not-runnable', failureReason: expect.stringMatching(/confirm/i),
+      route: 'ghost', model: 'test/none', jobId: null, version: 1, status: 'not-runnable', failureReason: expect.stringMatching(/policy\.json/i),
       toolCalls: [], outputTokens: null, wallTimeMs: 0, overhead: 'minimal',
     });
   });
@@ -328,37 +327,38 @@ describe('augur run', () => {
 
   it('exits 2 with the reason when a rule rejects the job, and 1 for a bad command line', async () => {
     const { run } = await boot();
-    const rej = await run(['run', 'ask', '--prompt', 'x']);
+    const rej = await run(['run', 'missing', '--prompt', 'x']);
     expect(rej.code).toBe(2);
-    expect(rej.err).toContain('ask_first');
-    expect((await run(['run', 'ask', '--prompt', 'x', '--named'])).code).toBe(0);
+    expect(rej.err).toContain('unknown_route');
+    expect((await run(['run', 'ask', '--prompt', 'x'])).code).toBe(0);
     expect((await run(['run', 'fake'])).code).toBe(1);
     expect((await run(['run', 'fake', '--prompt', 'x', '--activity', 'nonsense'])).code).toBe(1);
     expect((await run(['nonsense'])).code).toBe(1);
   });
 
-  it('blocks an automated premium run from the CLI', async () => {
+  it('uses the explicitly requested premium route in automated CLI work', async () => {
     const { run, e } = await boot(), path = join(e.home, 'policy.json'), policy = JSON.parse(readFileSync(path, 'utf8'));
     policy.balance = { gate: { premium: ['test/fake'], paceLift: ['test/fake'], open: 20, close: 10 } };
     writeFileSync(path, JSON.stringify(policy));
-    const result = await run(['run', 'fake', '--prompt', 'x', '--caller', 'automated']);
-    expect(result.code).toBe(2);
-    expect(result.err).toContain('Premium models are not used for automated tasks');
+    const result = await run(['run', 'fake', '--prompt', 'x', '--caller', 'automated', '--json']);
+    expect(result.code).toBe(0);
+    const id = (JSON.parse(result.out) as { id: string }).id;
+    expect(JSON.parse((await run(['status', id, '--json'])).out)).toMatchObject({ route: 'fake', caller: { intent: 'automated' } });
   });
 
-  it('best effort: a run inside a job stays automated whatever --caller says, and cannot waive the pick', async () => {
+  it('records the automated caller while keeping explicit dispatch available', async () => {
     const { run, e } = await boot(), path = join(e.home, 'policy.json'), policy = JSON.parse(readFileSync(path, 'utf8'));
     policy.balance = { gate: { premium: ['test/fake'], paceLift: ['test/fake'], open: 20, close: 10 } };
     writeFileSync(path, JSON.stringify(policy));
     for (const env of [{ AUGUR_IN_JOB: '1' }, { AUGUR_CALLER: 'automated' }]) {
-      const result = await run(['run', 'fake', '--prompt', 'x', '--caller', 'interactive'], '', env);
-      expect(result.code).toBe(2);
-      expect(result.err).toContain('Premium models are not used for automated tasks');
+      const result = await run(['run', 'fake', '--prompt', 'x', '--caller', 'interactive', '--json'], '', env);
+      expect(result.code).toBe(0);
+      const id = (JSON.parse(result.out) as { id: string }).id;
+      expect(JSON.parse((await run(['status', id, '--json'])).out)).toMatchObject({ route: 'fake', caller: { intent: 'automated' } });
       const waived = await run(['run', 'fake', '--prompt', 'x', '--allow', 'unpicked'], '', env);
       expect(waived.code).toBe(1);
       expect(waived.err).toContain('--allow unpicked is for the owner');
     }
-    expect((await run(['run', 'fake', '--prompt', 'x', '--caller', 'automated'])).err).toContain('Premium models are not used for automated tasks');
   });
 
   it('uses the job identity in its environment as the parent of the jobs it starts', async () => {
@@ -458,7 +458,7 @@ describe('a job retried after it failed', () => {
   it('follows the chain from wait, result and run --wait', async () => {
     const { run, e } = await boot({ runner: { failover: 'on' } });
     e.writeRoutes({ ...ROUTES, limited: limit, limitedtoo: limit });
-    const start = await run(['run', 'limited', '--prompt', 'SLEEP 0', '--json']);
+    const start = await run(['run', 'limited', '--prompt', 'SLEEP 0', '--failover', '--json']);
     expect(start.code).toBe(0);
     const id = (JSON.parse(start.out) as { id: string }).id;
     const wait = await run(['wait', id, '--timeout', '40']);
@@ -479,12 +479,12 @@ describe('a job retried after it failed', () => {
     expect(body.answer).toBe('final message');
     expect(body.job.state).toBe('completed');
     // A route that reported a spent allowance is held for a day, so the next job on it goes straight to the fallback and no retry is needed.
-    const held = await run(['run', 'limited', '--prompt', 'SLEEP 0', '--wait']);
+    const held = await run(['run', 'limited', '--prompt', 'SLEEP 0', '--wait', '--failover']);
     expect(held.code).toBe(0);
     expect(held.out).not.toMatch(/retried on/);
     expect(held.out).toContain('final message');
     // Another route with its own limit still fails first and follows the chain.
-    const waited = await run(['run', 'limitedtoo', '--prompt', 'SLEEP 0', '--wait']);
+    const waited = await run(['run', 'limitedtoo', '--prompt', 'SLEEP 0', '--wait', '--failover']);
     expect(waited.code).toBe(0);
     expect(waited.out).toMatch(/retried on fake as [0-9a-f]+/);
     expect(waited.out).toContain('final message');

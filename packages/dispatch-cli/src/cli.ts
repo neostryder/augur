@@ -49,7 +49,7 @@ export const REPLAY_TEXT = {
 
 const HELP = `augur                   at a terminal, opens the full-screen app
 augur smoke <route> [--json]          Run a fixed write check in a temporary directory
-augur code --data <tier> (--prompt <text> | --prompt-file <file|->) [--cwd <dir>] [--wait]
+augur code --data <tier> (--prompt <text> | --prompt-file <file|->) [--plan-route <route>] [--code-route <route>] [--review-route <route>] [--wait]
 augur run <route> --prompt-file <file|-> | --prompt <text> [options]
   --activity <a>     required. One of: ${ACTIVITIES.join(', ')}
   --data <tier>      required. ${DATA_TIERS.join(' | ')}
@@ -69,7 +69,7 @@ augur run <route> --prompt-file <file|-> | --prompt <text> [options]
   --named            the route was named for this task by the person
   --caller <kind>    interactive or automated (default: AUGUR_CALLER or interactive; inside a job always automated)
   --allow <checks>   skip checks, comma separated: unpicked, exhausted (each use is recorded with the job)
-  --no-failover      no fallback route at submit and no retry after a failure
+  --failover         allow configured fallback routes
   --pack <names>     charter packs, comma separated
   --no-charter       send the prompt with no charter
   --conversation <n> open or resume a named conversation (Grok and Codex routes)
@@ -149,7 +149,7 @@ Every command takes --json. Exit codes: 0 completed, 1 usage, 2 rejected, 3 need
 interface Parsed { cmd: string[]; flags: Map<string, string | true>; /** Values of the flags that may be given more than once, in order. */ repeated: Map<string, string[]> }
 const REPEATABLE = new Set(['attach', 'fact', 'must-include', 'must-avoid']);
 export function parse(argv: string[]): Parsed {
-  const cmd: string[] = [], flags = new Map<string, string | true>(), repeated = new Map<string, string[]>(), boolean = new Set(['json', 'watch', 'refresh', 'running', 'wait', 'named', 'follow', 'stderr', 'help', 'if-idle', 'keep-jobs', 'keep-prompt', 'no-failover', 'no-charter', 'urgent', 'waybar', 'all', 'force', 'stdin', 'dry-run', 'no-key', 'best', 'snippet', 'report', 'can-land-later', 'caller-chooses', 'untested', 'yes', 'enable', 'disable', 'purge', 'replace', 'clear']);
+  const cmd: string[] = [], flags = new Map<string, string | true>(), repeated = new Map<string, string[]>(), boolean = new Set(['json', 'watch', 'refresh', 'running', 'wait', 'named', 'follow', 'stderr', 'help', 'if-idle', 'keep-jobs', 'keep-prompt', 'failover', 'no-failover', 'no-charter', 'urgent', 'waybar', 'all', 'force', 'stdin', 'dry-run', 'no-key', 'best', 'snippet', 'report', 'can-land-later', 'caller-chooses', 'untested', 'yes', 'enable', 'disable', 'purge', 'replace', 'clear']);
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i] as string;
     if (a === '-') { cmd.push(a); continue; }
@@ -742,8 +742,13 @@ async function code(rest: string[], p: Parsed, io: Io, opts: Opts, say: (h: stri
   }
   const prompt = promptText(io, opt);
   if (prompt === null) return EXIT_CODES.usage;
+  const routes = Object.fromEntries(['plan', 'code', 'review'].flatMap(stage => {
+    const route = opt(`${stage}-route`);
+    return route === undefined ? [] : [[stage, route]];
+  }));
   const parentId = io.env.AUGUR_JOB_ID;
   const res = await call('code', { prompt, dataTier, cwd: resolve(io.cwd, opt('cwd') ?? '.'), stamp: opts.stamp,
+    ...(Object.keys(routes).length ? { routes } : {}),
     caller: { kind: parentId ? 'job' : 'cli', intent, session: opts.stamp?.sessionId },
     ...(parentId ? { parent: { jobId: parentId, rootJobId: io.env.AUGUR_ROOT_JOB_ID ?? parentId, depth: 0 } } : {}) }, opts);
   if ('rejected' in res) { io.err(`Rejected (${res.rejected.code}): ${res.rejected.reason}\n`); if (json) io.out(JSON.stringify(res) + '\n'); return EXIT_CODES.rejected; }
@@ -798,7 +803,7 @@ async function run(rest: string[], p: Parsed, io: Io, opts: Opts, say: (h: strin
     ...(opt('expect-file') ? { expectFile: opt('expect-file') as string } : {}), ...(opt('timeout') ? { timeoutS: Number(opt('timeout')) } : {}),
     ...(p.flags.has('named') ? { named: true } : {}), ...(attach.length ? { attach } : {}), ...(p.flags.has('urgent') ? { urgent: true } : {}),
     caller: { kind: parentId ? 'job' : 'cli', intent: caller, ...(parentId ? { label: parentId } : {}), ...((opts.stamp?.sessionId ?? io.env.CLAUDE_CODE_SESSION_ID) ? { session: opts.stamp?.sessionId ?? io.env.CLAUDE_CODE_SESSION_ID } : {}), ...(io.interactive ? { interactive: true } : {}) },
-    ...(allow.length ? { allow } : {}), ...(p.flags.has('no-failover') ? { failover: false } : {}),
+    ...(allow.length ? { allow } : {}), ...(p.flags.has('no-failover') ? { failover: false } : p.flags.has('failover') ? { failover: true } : {}),
     ...(packs?.length ? { packs } : {}), ...(p.flags.has('no-charter') ? { noCharter: true } : {}), ...(opt('conversation') ? { conversation: opt('conversation') } : {}),
     ...(parentId ? { parent: { jobId: parentId, rootJobId: io.env.AUGUR_ROOT_JOB_ID ?? parentId, depth: 0 } } : {}),
   };
