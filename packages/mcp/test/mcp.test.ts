@@ -612,6 +612,8 @@ describe('the server', () => {
     expect(ledger.structuredContent).toEqual({ events: [], summary: { rows: 0, meters: [] } });
     expect(JSON.stringify(ledger.content)).toContain('No reset events.');
     expect(client.getInstructions()).toContain('data tier is never assumed');
+    expect(client.getInstructions()).toContain('When the owner assigns a model, use its exact route.');
+    expect(client.getInstructions()).not.toContain('Call augur_pick first');
     expect(client.getInstructions()).toContain('augur_route_add');
     const add = tools.find(t => t.name === 'augur_route_add')!;
     expect(add.inputSchema.required).toEqual(expect.arrayContaining(['name', 'adapter', 'provider']));
