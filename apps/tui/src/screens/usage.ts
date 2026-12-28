@@ -1,6 +1,6 @@
 // The usage page: one block per provider with a bar for each limit, the most-used limit at the top, and a seven-day chart for the
 // selected limit. The arrow keys move between providers and limits; the selection follows the item, not the row, as figures change.
-import { OPENAI_USAGE_TEXT, allPlugins, type AppConfig, type HistoryRow, type Meter, type ProviderSnapshot } from '@augur/core';
+import { OPENAI_USAGE_TEXT, allPlugins, providerSessionIssues, type AppConfig, type HistoryRow, type Meter, type ProviderSnapshot } from '@augur/core';
 import { bar, box, center, spans, textWidth, wrap, type Key, type Rect, type Screen, type Spans, type Style } from '@augur/terminal';
 import { BACKLOG_TEXT, USAGE_TEXT, ago, errorText, money, paceInfo, series, sevOf, statusLabel, tightest, until, openaiDays, usageRows, windowed, type AwaitingItem } from '@augur/view-model';
 import type { Ctx, Hint, Overlay, Page } from '../page.js';
@@ -100,6 +100,8 @@ export class UsagePage implements Page {
   private header(s: Screen, x: number, y: number, w: number, sel: boolean, theme: Theme, pid: string, p: ProviderSnapshot | undefined, name: string, collapsed: boolean, now: number): void {
     const st = p ? statusLabel(p) : null;
     const left: Array<readonly [string, Style?]> = [[collapsed ? '+ ' : '  ', { dim: true }], [s.glyphs.dot + ' ', theme.provider(pid)], [name, { bold: true, inverse: sel }]];
+    const sessions = p ? providerSessionIssues(p) : [];
+    if (sessions.length) left.push(['  ' + (sessions.some(issue => issue !== 'verification') ? 'Sign-in required' : 'Browser verification required'), theme.warn]);
     if (p?.plan) left.push(['  ' + p.plan, { dim: true }]);
     if (st) left.push(['  ' + st.label, st.severe ? theme.crit : theme.warn]);
     const right = p?.fetchedAt ? `${p.stale ? 'Stale, updated ' : ''}${ago(p.fetchedAt, now)}` : '';

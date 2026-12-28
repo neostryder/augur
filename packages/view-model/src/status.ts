@@ -1,6 +1,6 @@
 // The one-line summary of usage and alerts that `augur status` prints and a status bar shows. It reads the same snapshot and feed as the
 // apps, and keeps to the shape of the line the Claude Code mod writes.
-import type { AppConfig, FeedAlert, Meter, Snapshot } from '@augur/core';
+import { providerSessionIssues, type AppConfig, type FeedAlert, type Meter, type Snapshot } from '@augur/core';
 import { windowed } from './usage.js';
 
 /** A provider joins the line beside Claude once one of its meters reaches this percent. */
@@ -39,7 +39,16 @@ export function statusLine(config: AppConfig, snapshot: Snapshot | null, alerts:
   const raise = (to: StatusLine['level']) => { if (to === 'crit' || level === 'ok') level = to; };
   const enabled = new Set(config.providers.filter((p) => p.enabled).map((p) => p.id));
   const shown = (id: string): boolean => enabled.size === 0 || enabled.has(id);
-  for (const p of Object.values(snapshot?.providers ?? {}).filter((x) => shown(x.id))) {
+  const providers = Object.values(snapshot?.providers ?? {}).filter((x) => shown(x.id));
+  for (const p of providers) {
+    const sessions = providerSessionIssues(p);
+    if (!sessions.length) continue;
+    const warning = `${p.name}: ${sessions.some(issue => issue !== 'verification') ? 'Sign-in required' : 'Browser verification required'}`;
+    parts.push(warning);
+    tips.push(warning);
+    raise('warn');
+  }
+  for (const p of providers) {
     const hidden = config.layout.hiddenMeters[p.id] ?? [];
     const meters = p.meters.filter((m) => windowed(m) && !hidden.includes(m.id));
     const top = [...meters].sort((a, b) => (b.usedPct ?? 0) - (a.usedPct ?? 0))[0];

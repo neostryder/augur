@@ -10,6 +10,8 @@ import { evaluateAlerts } from '../src/alerts.js';
 import { collect, dueProviders, refreshInterval, DEFAULT_REFRESH_SECONDS, RETRY_SECONDS } from '../src/engine.js';
 import { defaultConfig, migrateConfig } from '../src/config.js';
 import { compareVersions, releaseChanges } from '../src/changelog.js';
+import { providerSessionIssues } from '../src/session-health.js';
+import { tooltip } from '../src/summary.js';
 
 const fixture = async (name: string) => JSON.parse(await readFile(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8'));
 const at = new Date('2026-09-26T12:00:00Z');
@@ -26,6 +28,27 @@ const fetchOne = async (plugin: ProviderPlugin, data: unknown, extra?: unknown, 
   }
   return plugin.fetch(host, settings);
 };
+
+it('reports an expired Claude Code session despite a healthy usage reading, then clears on sign-in', async () => {
+  const host = fakeHost(() => ({}));
+  const config = defaultConfig();
+  config.providers = [{ id: 'claude', enabled: true, settings: {} }];
+  const plugin: ProviderPlugin = { ...claude, fetch: async () => ({ meters: [], money: [], notes: { resetsChallenge: true } }) };
+  let expires = '2026-09-25T00:00:00Z';
+  host.run = async (command, args) => {
+    expect([command, ...args]).toEqual(['claude', 'auth', 'status']);
+    return { code: 0, stdout: JSON.stringify({ loggedIn: true, loginExpiresAt: expires, email: 'PRIVATE_ACCOUNT' }), stderr: '' };
+  };
+  const expired = await collect(host, config, null, [plugin]);
+  expect(expired.providers.claude?.ok).toBe(true);
+  expect(providerSessionIssues(expired.providers.claude!)).toEqual(['cli', 'verification']);
+  expect(tooltip(expired, config)).toMatch(/^Claude: Sign-in required/);
+  expect(JSON.stringify(expired)).not.toContain('PRIVATE_ACCOUNT');
+  expires = '2026-10-25T00:00:00Z';
+  const signedIn = await collect(host, config, expired, [plugin], { force: true });
+  expect(providerSessionIssues(signedIn.providers.claude!)).toEqual(['verification']);
+  expect(tooltip(signedIn, config)).toMatch(/^Claude: Browser verification required/);
+});
 
 describe('provider parsers', () => {
   it('parses Claude usage', async () => {

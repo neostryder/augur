@@ -2184,7 +2184,8 @@ export class App {
         (document.getElementById('login-link') ?? document.getElementById('login-cancel'))?.focus();
         break;
       case 'cli': {
-        const help = pid === 'copilot' ? 'Run gh auth login on this computer.' : `Sign in to the ${plugin.name} command-line app on this computer.`;
+        const command = ({ claude: 'claude auth login', codex: 'codex login', copilot: 'gh auth login' } as Record<string, string>)[pid];
+        const help = command ? `Run ${command} on this computer.` : `Sign in to the ${plugin.name} command-line app on this computer.`;
         const dialog = this.showDialog(`Sign in to ${plugin.name}`, `<p>${esc(help)} Then retry the reading here.</p><button type="button" class="btn primary">Retry reading</button>`, button);
         dialog.querySelector('.primary')?.addEventListener('click', () => { dialog.close(); void this.refresh(true, [pid]); });
         break;

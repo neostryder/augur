@@ -33,7 +33,10 @@ describe('what each harness prints, read from real captured output', () => {
     writeFileSync(join(dir, 'last-message.txt'), 'the answer\n');
     const out = '{"type":"turn.completed","usage":{"input_tokens":253105,"cached_input_tokens":209152,"output_tokens":4034,"reasoning_output_tokens":227}}\n';
     expect(codexExec.extract(input({ stdout: out, jobDir: dir }))).toEqual({ answer: 'the answer', usage: { inputTokens: 253105, outputTokens: 4034, cachedReadTokens: 209152, reasoningTokens: 227, reasoningInOutput: true, source: 'reported' } });
-    expect(codexExec.extract(input({ stdout: 'tool said: failed to spawn code-mode host', jobDir: dir })).failure).toMatch(/tool host/);
+    expect(codexExec.extract(input({ stderr: 'failed to spawn code-mode host: executable missing', jobDir: dir })).failure).toMatch(/tool host/);
+    const search = JSON.stringify({ type: 'item.completed', item: { type: 'command_execution', exit_code: 0, aggregated_output: 'failed to spawn code-mode host' } });
+    expect(codexExec.extract(input({ stdout: search, jobDir: dir }))).toMatchObject({ answer: 'the answer' });
+    expect(codexExec.extract(input({ stdout: search, jobDir: dir })).failure).toBeUndefined();
     const started = '{"type":"thread.started","thread_id":"0199abcd-1234-5678-9abc-def012345678"}\n{"type":"turn.completed","usage":{"input_tokens":10,"output_tokens":2}}\n';
     expect(codexExec.extract(input({ stdout: started, jobDir: dir }))).toEqual({ answer: 'the answer', usage: { inputTokens: 10, outputTokens: 2, source: 'reported' }, sessionId: '0199abcd-1234-5678-9abc-def012345678' });
   });
