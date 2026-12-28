@@ -120,6 +120,15 @@ async function poll() {
       for (const id of ended) await finish(id);
       if (action) await handle(action);
     });
+    if (statusChanged) enqueue(async () => {
+      for (const job of Object.values(state.jobs)) {
+        if (job.ended || job.status === 'stopped') continue;
+        for (const id of job.tabs) {
+          const tab = await ownedTab(job, id).catch(() => null);
+          if (tab) await navigationRules(id, job.origins);
+        }
+      }
+    });
     if (update && !action && liveJobs.length === 0 && Object.keys(state.requests).length === 0) {
       const { installed } = await native('browser_update', {});
       if (installed) chrome.runtime.reload();
@@ -312,6 +321,7 @@ async function performInteraction(action, job, request) {
   }
   await native('browser_claim', { id: action.id });
   await ownedTab(jobOf(action.job), tab.id);
+  await navigationRules(tab.id, job.origins);
   observed.delete(tab.id);
   const [result] = await chrome.scripting.executeScript({
     target: { tabId: tab.id, documentIds: [page.documentId] }, func: captureVisiblePage,
@@ -403,6 +413,9 @@ chrome.runtime.onMessage.addListener((message, sender, send) => {
         port?.disconnect();
         port = undefined;
         disconnected();
+        for (const job of Object.values(state.jobs)) {
+          for (const tab of job.tabs) await navigationRules(tab);
+        }
       }
     } else if (message.kind === 'keep-tabs') {
       state.keepTabs = message.enabled === true;
@@ -428,6 +441,7 @@ chrome.runtime.onMessage.addListener((message, sender, send) => {
         job.status = 'stopped';
         for (const [id, request] of Object.entries(state.requests)) if (request.action.job === message.id) await decide(id, false);
         if (!state.keepTabs) await closeOwned(job);
+        else for (const tab of job.tabs) await navigationRules(tab);
       }
     }
     await publish();
