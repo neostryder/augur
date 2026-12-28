@@ -69,6 +69,13 @@ export const codexExec: Adapter = {
     const configArgs: string[] = [];
     if (typeof effort === 'string') configArgs.push('-c', `model_reasoning_effort=${effort}`);
     if (typeof o.serviceTier === 'string' && serviceTierActive(typeof o.serviceTierUntil === 'string' ? o.serviceTierUntil : undefined, new Date())) configArgs.push('-c', `service_tier=${o.serviceTier}`);
+    if (ctx.browserBridge && ctx.toolkit?.mcp.augur_browser && request.tools !== 'none') {
+      // Codex exec cannot prompt. The bridge and extension enforce site and action permissions.
+      const tools = ['open', 'navigate', 'read', 'close'];
+      if (request.tools === 'write' || request.tools === 'full') tools.push('press', 'fill');
+      configArgs.push('-c', 'mcp_servers.augur_browser.tool_timeout_sec=100');
+      for (const tool of tools) configArgs.push('-c', `mcp_servers.augur_browser.tools.browser_${tool}.approval_mode="approve"`);
+    }
     if (request.schema) validateCodexSchema(request.schema);
     const files = request.schema ? [{ name: 'output-schema.json', content: JSON.stringify(request.schema) }] : [];
     const schemaArgs = request.schema ? ['--output-schema', join(ctx.jobDir, 'output-schema.json')] : [];
