@@ -108,8 +108,9 @@ describe('per-call options', () => {
   it('keeps schema warnings on native jobs and removes the scratch schema after completion', async () => {
     const e = setup();
     const before = readFileSync(e.routesPath, 'utf8');
-    const id = submitOk(e.sup, request({ effort: 'high', schema: { type: 'object' }, cwd: e.root }));
-    expect(JSON.parse(readFileSync(join(e.dir, 'jobs', id, 'output-schema.json'), 'utf8'))).toEqual({ type: 'object' });
+    const schema = { type: 'object', additionalProperties: false };
+    const id = submitOk(e.sup, request({ effort: 'high', schema, cwd: e.root }));
+    expect(JSON.parse(readFileSync(join(e.dir, 'jobs', id, 'output-schema.json'), 'utf8'))).toEqual(schema);
     const job = await terminal(e.sup, e.store, id);
     expect(job.state).toBe('completed');
     expect(job.warnings).toContain('schema: the answer is not valid JSON, so it was not checked.');
