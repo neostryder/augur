@@ -10,6 +10,8 @@ const SCRIPT = scriptPath(import.meta.url, 'claude-call');
 const EFFORTS = ['low', 'medium', 'high', 'xhigh', 'max'];
 // api-call.ts uses the same marker for HTTP prompt caching; an exec prompt needs no cache boundary.
 const CACHE_BREAK = '<!-- augur:cache-break -->';
+const CHROME_READ_TOOLS = ['tabs_context_mcp', 'tabs_create_mcp', 'navigate', 'read_page', 'find', 'get_page_text']
+  .map(tool => `mcp__claude-in-chrome__${tool}`);
 
 function command(route: RouteConfig): { command: string; prefix: string[] } | null {
   const c = optStr(route.options, 'command');
@@ -28,6 +30,8 @@ function optionProblem(route: RouteConfig): string | null {
   if (o?.keySource === 'env' && !optStr(o, 'apiKeyEnv')?.trim()) return 'route option apiKeyEnv is required when keySource is env';
   if (o?.ambient !== undefined && o.ambient !== 'keep' && o.ambient !== 'trim') return 'ambient must be keep or trim';
   if (o?.allowWeb !== undefined && typeof o.allowWeb !== 'boolean') return 'allowWeb must be a boolean';
+  if (o?.chrome !== undefined && typeof o.chrome !== 'boolean') return 'chrome must be a boolean';
+  if (o?.chrome === true && !route.model.startsWith('claude/')) return 'Claude in Chrome requires a Claude subscription route';
   if (o?.command !== undefined && !optStr(o, 'command')?.trim()) return 'command must be a full path to claude';
   if (o?.envAllow !== undefined && typeof o.envAllow !== 'string') return 'envAllow must be a comma-separated list of environment variable names';
   if (optStr(o, 'envAllow')?.split(',').some(n => /^(ANTHROPIC_|CLAUDE_CODE_)/i.test(n.trim()))) return 'envAllow cannot include ANTHROPIC_ or CLAUDE_CODE_ variables';
@@ -69,7 +73,9 @@ export const claudeExec: Adapter = {
     if (!exe) throw new Error('claude was not found on PATH; set the command route option');
     const o = route.options, effort = request.effort ?? optStr(o, 'effort');
     const subscription = route.model.startsWith('claude/');
-    const webTools = request.tools === 'read' && o?.allowWeb ? ['WebSearch', 'WebFetch'] : [];
+    const chrome = subscription && o?.chrome === true && request.tools !== 'none' &&
+      (o.allowWeb === true || (o.allowWeb !== false && request.activity === 'research'));
+    const webTools = request.tools === 'read' && o?.allowWeb && !chrome ? ['WebSearch', 'WebFetch'] : [];
     if (effort !== undefined && !EFFORTS.includes(effort)) throw new Error(`effort must be one of ${EFFORTS.join(', ')}`);
     const args = ['-p', '--output-format', 'json', '--model', optStr(o, 'model') as string, '--max-turns', String(optNum(o, 'maxTurns') ?? 400)];
     if (subscription) args.push('--setting-sources', '');
@@ -78,7 +84,10 @@ export const claudeExec: Adapter = {
     else if (request.tools === 'read') {
       args.push('--tools', ['Read', 'Grep', 'Glob', ...webTools].join(','), '--permission-mode', 'dontAsk', '--disallowedTools', 'Edit,Write,NotebookEdit,Bash,PowerShell');
     }
-    else args.push('--permission-mode', 'bypassPermissions');
+    else args.push('--permission-mode', chrome ? 'default' : 'bypassPermissions');
+    if (chrome) {
+      args.push('--chrome', '--disallowedTools', 'WebSearch,WebFetch');
+    }
     const toolkitArgs = claudeToolkitArgs(ctx.toolkit);
     args.push(...toolkitArgs);
     if (subscription && !toolkitArgs.length) args.push('--strict-mcp-config');
@@ -86,7 +95,7 @@ export const claudeExec: Adapter = {
       args.push('--settings', JSON.stringify({ disableAllHooks: true }));
     }
     if (request.tools === 'none' || request.tools === 'read') {
-      const allowed = [...webTools, ...Object.keys(ctx.toolkit?.mcp ?? {}).map(name => `mcp__${name}`)];
+      const allowed = [...webTools, ...(chrome ? CHROME_READ_TOOLS : []), ...Object.keys(ctx.toolkit?.mcp ?? {}).map(name => `mcp__${name}`)];
       if (allowed.length) args.push('--allowedTools', allowed.join(','));
     }
     if (effort) args.push('--effort', effort);
@@ -101,7 +110,10 @@ export const claudeExec: Adapter = {
       : keySource === 'env' ? ['--key-env', optStr(o, 'apiKeyEnv') as string]
       : ['--key-name', ctx.runtimeKeyName ?? routeSecretName(request.route), '--key-file', keyFilePath(), ...(keyFileOnly() ? ['--key-file-only'] : []),
         ...(ctx.runtimeKeyName ? [] : ['--fallback-key-name', 'claude-api.apiKey'])];
-    const prompt = ctx.prompt.split('\n').filter(line => line.trim() !== CACHE_BREAK).join('\n');
+    const body = ctx.prompt.split('\n').filter(line => line.trim() !== CACHE_BREAK).join('\n');
+    const prompt = chrome
+      ? `Use the Claude in Chrome tools for browser work. If the extension is unavailable or needs a person, report the connection or permission problem.\n\n${body}`
+      : body;
     return { command: process.execPath, args: [SCRIPT, '--exe', exe.command, ...(exe.prefix.length ? ['--exe-prefix-json', JSON.stringify(exe.prefix)] : []), ...keyArgs, '--', ...args], cwd: request.cwd, env: {}, stdin: tierNote(request.tools, prompt), files: [] };
   },
   extract(input: ExtractInput): Extraction {
