@@ -437,6 +437,7 @@ Runs Claude models through the local Claude Code executable. Labels under claude
 | `apiKeyEnv` | text | The environment variable name, required when keySource is env. The value must be an Anthropic API key starting with sk-ant-. |
 | `ambient` | keep, trim | Ambient trim applies to API-key runs only. Subscription runs use Claude Code's regular mode because bare mode skips subscription login. |
 | `allowWeb` | false, true | A boolean, false by default. true adds WebSearch and WebFetch to read jobs. A none job still has no built-in tools. |
+| `chrome` | false, true | Connect research or web-enabled Claude subscription jobs to the Claude in Chrome extension. |
 | `envAllow` | text | Extra environment variable names, separated by commas. ANTHROPIC_ and CLAUDE_CODE_ names are refused; the wrapper controls Anthropic authentication. |
 
 The claude executable must be on PATH or configured on the route. Runs default to 400 max turns with no dollar cap.

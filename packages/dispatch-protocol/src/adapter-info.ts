@@ -59,6 +59,7 @@ export const ADAPTER_INFO: readonly AdapterInfo[] = [
       { key: 'apiKeyEnv', label: 'Key variable', kind: 'text', help: 'The environment variable name, required when keySource is env. The value must be an Anthropic API key starting with sk-ant-.' },
       { key: 'ambient', label: 'Harness context', kind: 'choice', choices: ['keep', 'trim'], help: 'Ambient trim applies to API-key runs only. Subscription runs use Claude Code\'s regular mode because bare mode skips subscription login.' },
       { key: 'allowWeb', label: 'Allow web tools', kind: 'choice', choices: ['false', 'true'], help: 'A boolean, false by default. true adds WebSearch and WebFetch to read jobs. A none job still has no built-in tools.' },
+      { key: 'chrome', label: 'Claude in Chrome', kind: 'choice', choices: ['false', 'true'], help: 'Connect research or web-enabled Claude subscription jobs to the Claude in Chrome extension.' },
       { ...envAllow, help: 'Extra environment variable names, separated by commas. ANTHROPIC_ and CLAUDE_CODE_ names are refused; the wrapper controls Anthropic authentication.' }] },
   { id: 'grok-exec', label: 'Grok CLI', summary: 'Runs the Grok CLI, which has a real read mode, so a read job is held to reading. A named conversation resumes the same Grok session.',
     options: [model('The Grok model id.', 'grok-4.7'), effort, { key: 'maxTurns', label: 'Turn limit', kind: 'number', help: 'Most turns a job may take. Defaults to 60 for a read job and 400 otherwise.' }, command, envAllow] },

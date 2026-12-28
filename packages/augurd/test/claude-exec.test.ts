@@ -110,6 +110,21 @@ describe('claude launch plans', () => {
     expect(value(args, '--allowedTools')).toBe('WebSearch,WebFetch,mcp__s,mcp__other');
   });
 
+  it('uses the official Chrome connector on subscription browser jobs', () => {
+    const subscription = { ...route({ chrome: true }), model: 'claude/opus' };
+    const plan = claudeExec.plan(req({ activity: 'research', tools: 'read' }), subscription, ctx());
+    const args = claudeArgs(plan.args);
+    expect(args).toContain('--chrome');
+    expect(value(args, '--allowedTools')).toContain('mcp__claude-in-chrome__tabs_context_mcp');
+    expect(value(args, '--allowedTools')).not.toContain('form_input');
+    expect(plan.stdin).toContain('Use the Claude in Chrome tools for browser work.');
+    expect(claudeExec.plan(req({ activity: 'research', tools: 'none' }), subscription, ctx()).args).not.toContain('--chrome');
+    expect(claudeExec.plan(req(), subscription, ctx()).args).not.toContain('--chrome');
+    expect(claudeExec.validate(route({ chrome: true }))).toContain('requires a Claude subscription');
+    const writeArgs = claudeArgs(claudeExec.plan(req({ activity: 'research' }), subscription, ctx()).args);
+    expect(value(writeArgs, '--permission-mode')).toBe('default');
+  });
+
   it('applies route caps, effort precedence, and ambient precedence', () => {
     const r = route({ maxTurns: 7, effort: 'low', ambient: 'keep' });
     const args = claudeArgs(claudeExec.plan(req({ effort: 'max' }), r, ctx({ ambient: 'trim' })).args);
