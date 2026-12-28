@@ -9,6 +9,7 @@ interface Pending {
   dispatched: boolean;
   settle: (error: string | null, value?: unknown) => void;
 }
+interface BrowserConnection { profile?: string; connection?: string }
 
 const PUBLICATION_LIMIT = 128 * 1024;
 const HEARTBEAT_MS = 8_000;
@@ -16,7 +17,9 @@ const HEARTBEAT_MS = 8_000;
 /** In-memory queue. A disconnected action is never automatically replayed. */
 export class BrowserBridge {
   private profile: string | null = null;
+  private connection: string | null = null;
   private lastSeen = 0;
+  private updateUntil = 0;
   private readonly pending = new Map<string, Pending>();
   private readonly enrolled = new Set<string>();
 
@@ -38,6 +41,7 @@ export class BrowserBridge {
       throw new Error('Browser permission is unavailable for this job.');
     }
     if (!this.profile || Date.now() - this.lastSeen > HEARTBEAT_MS) throw new Error('Open the Augur extension and connect it to the desktop service.');
+    if (Date.now() < this.updateUntil) throw new Error('The Augur browser extension is updating. Try again when it reconnects.');
     if (!action || !ACTIONS.includes(action)) throw new Error('Unsupported browser action.');
     if (action !== 'open' && (!Number.isSafeInteger(tab) || (tab ?? -1) < 0)) throw new Error('Select a tab opened by this job.');
     if ((action === 'open' || action === 'navigate') && (typeof url !== 'string' || url.length > 2048)) throw new Error('Enter a browser URL.');
@@ -63,13 +67,16 @@ export class BrowserBridge {
   }
 
   poll(input: unknown): { ended: string[]; action: Operation | null } {
-    const { profile, knownJobs } = (input ?? {}) as { profile?: unknown; knownJobs?: unknown };
+    const { profile, connection = profile, knownJobs } = (input ?? {}) as BrowserConnection & { knownJobs?: unknown };
     if (typeof profile !== 'string' || !/^[a-f0-9-]{36}$/.test(profile)) throw new Error('The browser profile ID is invalid.');
+    if (typeof connection !== 'string' || !/^[a-f0-9-]{36}$/.test(connection)) throw new Error('The browser connection ID is invalid.');
     if (this.profile && this.profile !== profile && Date.now() - this.lastSeen <= HEARTBEAT_MS) throw new Error('Augur is connected to another browser profile.');
-    if (this.profile && this.profile !== profile) {
-      for (const pending of this.pending.values()) pending.settle('Augur switched browser profiles. Check the result before retrying.');
+    if (this.connection && this.connection !== connection) {
+      this.dropPending();
+      this.updateUntil = 0;
     }
     this.profile = profile;
+    this.connection = connection;
     this.lastSeen = Date.now();
     const ended = new Set<string>();
     for (const job of [...this.enrolled, ...(Array.isArray(knownJobs) ? knownJobs.slice(0, 64).filter(id => typeof id === 'string' && /^[a-f0-9]{12}$/.test(id)) as string[] : [])]) {
@@ -86,8 +93,8 @@ export class BrowserBridge {
   }
 
   reply(input: unknown): void {
-    const { profile, id, ok, value } = (input ?? {}) as { profile?: string; id?: string; ok?: boolean; value?: unknown };
-    if (profile !== this.profile || typeof id !== 'string') throw new Error('The browser connection changed.');
+    const { id, ok, value } = (input ?? {}) as { id?: string; ok?: boolean; value?: unknown };
+    if (!this.matches(input) || typeof id !== 'string') throw new Error('The browser connection changed.');
     const pending = this.pending.get(id);
     if (!pending?.dispatched) return;
     if (!this.running(pending.operation.job)) {
@@ -102,10 +109,36 @@ export class BrowserBridge {
   }
 
   claim(input: unknown): void {
-    const { profile, id } = (input ?? {}) as { profile?: string; id?: string };
+    const { id } = (input ?? {}) as { id?: string };
     const pending = typeof id === 'string' ? this.pending.get(id) : undefined;
-    if (profile !== this.profile || !pending?.dispatched || !this.running(pending.operation.job)) {
+    if (!this.matches(input) || !pending?.dispatched || !this.running(pending.operation.job)) {
       throw new Error('This browser action is no longer pending.');
+    }
+  }
+
+  reserveUpdate(input: unknown): boolean {
+    if (!this.matches(input) || this.pending.size || [...this.enrolled].some(id => this.running(id))) return false;
+    this.updateUntil = Date.now() + HEARTBEAT_MS;
+    return true;
+  }
+
+  disconnect(input: unknown): void {
+    if (!this.matches(input)) return;
+    this.dropPending();
+    this.profile = null;
+    this.connection = null;
+    this.lastSeen = 0;
+    this.updateUntil = 0;
+  }
+
+  private matches(input: unknown): boolean {
+    const { profile, connection = profile } = (input ?? {}) as BrowserConnection;
+    return !!this.connection && profile === this.profile && connection === this.connection;
+  }
+
+  private dropPending(): void {
+    for (const pending of this.pending.values()) {
+      pending.settle(pending.dispatched ? 'The browser connection ended. Check the outcome before retrying.' : 'The browser connection ended before the action started.');
     }
   }
 }

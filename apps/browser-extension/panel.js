@@ -67,6 +67,18 @@ function jobs(entries) {
       button('Stop browsing', () => send({ kind: 'stop', id }), 'stop'));
     card.append(textNode('strong', `Job ${id.slice(0, 6)}`),
       textNode('p', `${status} · ${count} ${count === 1 ? 'tab' : 'tabs'}`, 'detail'), actions);
+    if (!job.ended && job.origins.length) {
+      const sites = textNode('details', '', 'sites');
+      sites.append(textNode('summary', `Approved sites (${job.origins.length})`));
+      for (const origin of job.origins) {
+        const row = textNode('div', '', 'site');
+        const remove = button('Revoke', () => send({ kind: 'revoke', id, origin }));
+        remove.setAttribute('aria-label', `Revoke ${origin}`);
+        row.append(textNode('span', origin), remove);
+        sites.append(row);
+      }
+      card.append(sites);
+    }
     return card;
   });
 }

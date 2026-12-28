@@ -38,6 +38,9 @@ p { margin: 6px 0 0; color: var(--muted); line-height: 1.45; }
 .card strong { font-size: 13px; }
 .detail { font-size: 12px; }
 .preview { max-height: 8rem; overflow: auto; white-space: pre-wrap; padding: 8px; border-radius: 6px; background: var(--surface); }
+.sites { color: var(--muted); margin-top: 12px; font-size: 12px; }
+.sites summary { cursor: pointer; }
+.site { display: flex; gap: 8px; align-items: center; justify-content: space-between; margin-top: 8px; }
 .actions { flex-wrap: wrap; margin-top: 12px; }
 button, select { background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 7px; min-height: 32px; padding: 5px 9px; font: inherit; font-size: 12px; }
 button { cursor: pointer; }

@@ -25,7 +25,7 @@ The registration script supports Brave, Chrome, and Edge.
 
 Each job gets its own background tab group. It can open and navigate tabs, read visible text and links, and close its own tabs. Your existing personal tabs are out of scope.
 
-The side panel asks for approval before a job opens or reads an origin for the first time. Approval applies to that job only. The browser may show its own site permission prompt at the same time.
+The side panel asks for approval before a job opens or reads an origin for the first time. Approval applies to that job only. The browser may show its own site permission prompt at the same time. Open **Approved sites** on the job to revoke access.
 
 With write tools, a job can also request button presses or text entry in supported fields. The side panel shows each action and waits for your approval. Credential fields are excluded.
 
@@ -44,7 +44,7 @@ The job keeps the same model and billing lane. Anthropic does not support this o
 
 ## Updates
 
-Updates arrive through the signed Augur Desktop installer. The native host checks the new bundle's files against its packaged index. A connected extension loaded from the `browser-extension` directory directly under the Augur installation folder can then replace its files and reload once browser jobs finish. A disconnected extension checks for updates when it reconnects. Connection and appearance preferences persist.
+The Augur Desktop updater verifies new packages before installation. The native host checks the installed extension bundle's files against its packaged index. A connected extension loaded from the `browser-extension` directory directly under the Augur installation folder replaces its files and reloads once browser jobs finish. Keep Developer mode enabled for the unpacked installation. A disconnected extension checks for updates when it reconnects. Connection and appearance preferences persist.
 
 If your development installation predates this update feature, load the new files and reload the unpacked extension once from the browser's extensions page.
 

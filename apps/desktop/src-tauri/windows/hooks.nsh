@@ -85,7 +85,10 @@ Var AugurServiceWasInstalled
   IfFileExists "$INSTDIR\browser-extension\bundle.json" augur_browser_seeded
   IfFileExists "$INSTDIR\service\browser-extension\manifest.json" 0 augur_browser_seeded
   CreateDirectory "$INSTDIR\browser-extension"
+  ClearErrors
   CopyFiles /SILENT "$INSTDIR\service\browser-extension\*" "$INSTDIR\browser-extension"
+  IfErrors 0 augur_browser_seeded
+  Delete "$INSTDIR\browser-extension\bundle.json"
   augur_browser_seeded:
   StrCmp $AugurServiceWasInstalled "1" 0 augur_no_service_restart
     nsExec::ExecToStack '"$INSTDIR\service\augur-node.exe" "$INSTDIR\service\augur.mjs" service start'
@@ -103,11 +106,22 @@ Var AugurServiceWasInstalled
   !insertmacro AugurStopService
 !macroend
 
+!macro AugurUnregisterBrowser VENDOR NAME
+  ReadRegStr $R0 HKCU "${VENDOR}\NativeMessagingHosts\com.augur.browser" ""
+  StrCmp $R0 "$INSTDIR\browser-hosts\com.augur.browser-${NAME}.json" 0 +3
+  DeleteRegKey HKCU "${VENDOR}\NativeMessagingHosts\com.augur.browser"
+  Delete "$INSTDIR\browser-hosts\com.augur.browser-${NAME}.json"
+!macroend
+
 !macro NSIS_HOOK_POSTUNINSTALL
   ; A copy still running when Augur is removed goes at the next restart.
   Delete /REBOOTOK "$INSTDIR\service\augur-node.exe.old*"
   Delete /REBOOTOK "$INSTDIR\service\jobhost.exe.old*"
   Delete /REBOOTOK "$INSTDIR\service\augur-browser-host.exe.old*"
+  !insertmacro AugurUnregisterBrowser "Software\BraveSoftware\Brave-Browser" "Brave"
+  !insertmacro AugurUnregisterBrowser "Software\Google\Chrome" "Chrome"
+  !insertmacro AugurUnregisterBrowser "Software\Microsoft\Edge" "Edge"
+  Delete "$INSTDIR\browser-hosts\managed-extension.json"
   RMDir "$INSTDIR\service"
   RMDir "$INSTDIR"
 !macroend

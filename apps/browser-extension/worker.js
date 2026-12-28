@@ -155,8 +155,43 @@ function jobOf(id) {
 async function ownedTab(job, id) {
   if (!job.tabs.includes(id)) throw new Error('This tab belongs to a different job.');
   const tab = await chrome.tabs.get(id);
-  if (tab.incognito || tab.groupId !== job.group) throw new Error('The tab was moved out of the job group.');
+  if (tab.incognito || tab.groupId !== job.group) {
+    await releaseTab(job, id);
+    throw new Error('The tab was moved out of the job group. Browsing is paused.');
+  }
   return tab;
+}
+
+async function navigationRules(tab, origins) {
+  const previous = await chrome.declarativeNetRequest.getSessionRules();
+  const removeRuleIds = previous.filter(rule => rule.condition.tabIds?.includes(tab)).map(rule => rule.id);
+  if (!origins) {
+    if (removeRuleIds.length) await chrome.declarativeNetRequest.updateSessionRules({ removeRuleIds });
+    return;
+  }
+  const claimed = new Set(previous.map(rule => rule.id));
+  let id = 1;
+  while (claimed.has(id) || claimed.has(id + 1)) id += 2;
+  const condition = { tabIds: [tab], resourceTypes: ['main_frame'] };
+  const allow = origins.length ? [{
+    id: id + 1, priority: 2, action: { type: 'allow' },
+    condition: { ...condition, regexFilter: '^(?:' + origins.map(origin => origin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|') + ')(?:/|$)', isUrlFilterCaseSensitive: true },
+  }] : [];
+  await chrome.declarativeNetRequest.updateSessionRules({
+    removeRuleIds,
+    addRules: [
+      { id, priority: 1, action: { type: 'block' }, condition },
+      ...allow,
+    ],
+  });
+}
+
+async function releaseTab(job, id) {
+  observed.delete(id);
+  job.tabs = job.tabs.filter(tab => tab !== id);
+  if (!job.ended && job.status !== 'stopped') job.status = 'paused';
+  await navigationRules(id);
+  await publish();
 }
 
 async function currentDocument(tabId) {
@@ -212,6 +247,7 @@ async function perform(action, rememberRequest) {
     await native('browser_claim', { id: action.id });
     await ownedTab(job, tab.id);
     await chrome.tabs.remove(tab.id);
+    await navigationRules(tab.id);
     observed.delete(tab.id);
     job.tabs = job.tabs.filter(id => id !== tab.id);
     job.activity = 'Closed tab';
@@ -229,21 +265,23 @@ async function perform(action, rememberRequest) {
   jobOf(action.job);
   job.activity = target.origin;
   if (action.action === 'open') {
-    const created = await chrome.tabs.create({ active: false, url: 'about:blank' });
+    const group = job.group !== undefined && job.tabs.length
+      ? await chrome.tabGroups.get(job.group).catch(() => null) : null;
+    if (job.tabs.length && !group) throw new Error('The job tab group was removed.');
+    const created = await chrome.tabs.create({
+      active: false, url: 'about:blank', ...(group ? { windowId: group.windowId } : {}),
+    });
     try {
-      let existing = false;
-      if (job.group !== undefined) {
-        const group = await chrome.tabGroups.get(job.group).catch(() => null);
-        existing = group?.windowId === created.windowId && job.tabs.length > 0;
-      }
-      job.group = await chrome.tabs.group({ tabIds: [created.id], ...(existing ? { groupId: job.group } : {}) });
+      job.group = await chrome.tabs.group({ tabIds: [created.id], ...(group ? { groupId: job.group } : {}) });
       job.tabs.push(created.id);
       await chrome.tabGroups.update(job.group, { title: `Augur ${action.job.slice(0, 6)}`, color: job.color });
+      await navigationRules(created.id, job.origins);
       await publish();
       await chrome.tabs.update(created.id, { url: target.url });
       return { tab: created.id, origin: target.origin };
     } catch (error) {
       await chrome.tabs.remove(created.id).catch(() => {});
+      await navigationRules(created.id).catch(() => {});
       job.tabs = job.tabs.filter(id => id !== created.id);
       throw error;
     }
@@ -251,6 +289,7 @@ async function perform(action, rememberRequest) {
   await ownedTab(job, tab.id);
   if (action.action === 'navigate') {
     observed.delete(tab.id);
+    await navigationRules(tab.id, job.origins);
     await chrome.tabs.update(tab.id, { url: target.url });
     return { tab: tab.id, origin: target.origin };
   }
@@ -314,6 +353,7 @@ async function finish(id) {
   job.ended = true;
   for (const [request, entry] of Object.entries(state.requests)) if (entry.action.job === id) delete state.requests[request];
   if (!state.keepTabs) await closeOwned(job);
+  else for (const tab of job.tabs) await navigationRules(tab);
   await publish();
 }
 
@@ -322,6 +362,7 @@ async function closeOwned(job) {
     observed.delete(id);
     const tab = await ownedTab(job, id).catch(() => null);
     if (tab) await chrome.tabs.remove(id).catch(() => {});
+    await navigationRules(id).catch(() => {});
   }
   job.tabs = [];
 }
@@ -332,8 +373,17 @@ chrome.tabs.onRemoved.addListener(id => {
     const owner = Object.values(state.jobs).find(job => job.tabs.includes(id));
     if (owner) {
       owner.tabs = owner.tabs.filter(tab => tab !== id);
+      await navigationRules(id);
       await publish();
     }
+  }));
+});
+
+chrome.tabs.onUpdated.addListener((id, change) => {
+  if (change.groupId === undefined) return;
+  void ready.then(() => enqueue(async () => {
+    const job = Object.values(state.jobs).find(item => item.tabs.includes(id));
+    if (job && job.group !== change.groupId) await releaseTab(job, id);
   }));
 });
 
@@ -368,6 +418,12 @@ chrome.runtime.onMessage.addListener((message, sender, send) => {
         await chrome.tabs.update(tab.id, { active: true });
       } else if (message.kind === 'pause' && !job.ended && job.status !== 'stopped') {
         job.status = job.status === 'paused' ? 'active' : 'paused';
+      } else if (message.kind === 'revoke' && !job.ended && job.origins.includes(message.origin)) {
+        job.origins = job.origins.filter(origin => origin !== message.origin);
+        for (const id of job.tabs) {
+          const tab = await ownedTab(job, id).catch(() => null);
+          if (tab) await navigationRules(id, job.origins);
+        }
       } else if (message.kind === 'stop') {
         job.status = 'stopped';
         for (const [id, request] of Object.entries(state.requests)) if (request.action.job === message.id) await decide(id, false);

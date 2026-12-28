@@ -5,7 +5,7 @@
   "version": "0.1.1",
   "minimum_chrome_version": "120",
   "incognito": "not_allowed",
-  "permissions": ["alarms", "nativeMessaging", "scripting", "sidePanel", "storage", "tabGroups", "webNavigation"],
+  "permissions": ["alarms", "declarativeNetRequest", "nativeMessaging", "scripting", "sidePanel", "storage", "tabGroups", "webNavigation"],
   "optional_host_permissions": ["https://*/*", "http://localhost/*", "http://127.0.0.1/*"],
   "background": { "service_worker": "worker.js", "type": "module" },
   "icons": { "128": "icon.png" },

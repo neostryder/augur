@@ -47,4 +47,21 @@ describe('browser job access', () => {
     bridge.poll({ profile });
     expect(() => bridge.call(bridge.grant(first), { job: first, action: 'press', tab: 2 })).toThrow(/requires write tools/);
   });
+
+  it('drops a pending action when the browser reconnects and reserves idle updates', async () => {
+    const bridge = new BrowserBridge('fixture', lookup);
+    const connection = '10408f52-df13-458a-9587-d473ce1afe71';
+    bridge.poll({ profile, connection });
+    const pending = bridge.call(bridge.grant(first), read);
+    const rejected = expect(pending).rejects.toThrow(/before the action started/);
+    expect(bridge.reserveUpdate({ profile, connection })).toBe(false);
+    expect(bridge.poll({ profile }).action).toBeNull();
+    await rejected;
+    const idle = new BrowserBridge('fixture', lookup);
+    idle.poll({ profile, connection });
+    expect(idle.reserveUpdate({ profile, connection })).toBe(true);
+    expect(() => idle.call(idle.grant(first), read)).toThrow(/updating/);
+    idle.disconnect({ profile, connection });
+    expect(() => idle.call(idle.grant(first), read)).toThrow(/connect/);
+  });
 });
