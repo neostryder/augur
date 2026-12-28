@@ -27,6 +27,9 @@ Var AugurServiceWasInstalled
     !if "${ID}" == "host"
       StrCpy $R1 "$INSTDIR\service\${FILE}.old$R0"
     !endif
+    !if "${ID}" == "browser"
+      StrCpy $R2 "$INSTDIR\service\${FILE}.old$R0"
+    !endif
   augur_${ID}_done:
 !macroend
 
@@ -42,11 +45,19 @@ Var AugurServiceWasInstalled
     StrCmp $0 "0" 0 augur_stop_failed
     Delete "$INSTDIR\service\augur-node.exe.old*"
     Delete "$INSTDIR\service\jobhost.exe.old*"
+    Delete "$INSTDIR\service\augur-browser-host.exe.old*"
     StrCpy $R1 ""
+    StrCpy $R2 ""
     !insertmacro AugurAside "jobhost.exe" "host"
+    !insertmacro AugurAside "augur-browser-host.exe" "browser"
     !insertmacro AugurAside "augur-node.exe" "node"
     Goto augur_skip_stop
   augur_aside_failed:
+    StrCmp $R2 "" augur_restore_jobhost
+    ClearErrors
+    Rename "$R2" "$INSTDIR\service\augur-browser-host.exe"
+    IfErrors augur_stop_failed
+  augur_restore_jobhost:
     StrCmp $R1 "" augur_restore_service
     ClearErrors
     Rename "$R1" "$INSTDIR\service\jobhost.exe"
@@ -71,6 +82,11 @@ Var AugurServiceWasInstalled
 
 !macro NSIS_HOOK_POSTINSTALL
   !insertmacro AugurTrace "NSIS_HOOK_POSTINSTALL"
+  IfFileExists "$INSTDIR\browser-extension\bundle.json" augur_browser_seeded
+  IfFileExists "$INSTDIR\service\browser-extension\manifest.json" 0 augur_browser_seeded
+  CreateDirectory "$INSTDIR\browser-extension"
+  CopyFiles /SILENT "$INSTDIR\service\browser-extension\*" "$INSTDIR\browser-extension"
+  augur_browser_seeded:
   StrCmp $AugurServiceWasInstalled "1" 0 augur_no_service_restart
     nsExec::ExecToStack '"$INSTDIR\service\augur-node.exe" "$INSTDIR\service\augur.mjs" service start'
     Pop $0
@@ -91,6 +107,7 @@ Var AugurServiceWasInstalled
   ; A copy still running when Augur is removed goes at the next restart.
   Delete /REBOOTOK "$INSTDIR\service\augur-node.exe.old*"
   Delete /REBOOTOK "$INSTDIR\service\jobhost.exe.old*"
+  Delete /REBOOTOK "$INSTDIR\service\augur-browser-host.exe.old*"
   RMDir "$INSTDIR\service"
   RMDir "$INSTDIR"
 !macroend

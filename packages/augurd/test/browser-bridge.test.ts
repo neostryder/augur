@@ -1,0 +1,50 @@
+import { describe, expect, it } from 'vitest';
+import type { JobRecord } from '@augur/dispatch-protocol';
+import { BrowserBridge } from '../src/browser-bridge.js';
+
+const first = 'abcdabcdabcd';
+const other = '0123456789ab';
+const profile = '4e05da74-bd50-4c1b-b447-9f0ba01d95ed';
+const lookup = () => ({ state: 'running', tools: 'read', dataTier: 'public' }) as JobRecord;
+const read = { job: first, action: 'read', tab: 2 };
+
+describe('browser job access', () => {
+  it('validates the grant against the owning job and requires a connected browser', () => {
+    const bridge = new BrowserBridge('fixture', lookup);
+    expect(() => bridge.call(bridge.grant(other), read)).toThrow(/permission/);
+    expect(() => bridge.call(bridge.grant(first), read)).toThrow(/connect/);
+    const noTools = new BrowserBridge('fixture', () => ({ ...lookup(), tools: 'none' }));
+    expect(() => noTools.call(noTools.grant(first), read)).toThrow(/permission/);
+    const sensitive = new BrowserBridge('fixture', () => ({ ...lookup(), dataTier: 'sensitive' }));
+    expect(() => sensitive.call(sensitive.grant(first), read)).toThrow(/permission/);
+  });
+
+  it('delivers an action once and rejects replies from another browser', async () => {
+    const bridge = new BrowserBridge('fixture', lookup);
+    bridge.poll({ profile });
+    const pending = bridge.call(bridge.grant(first), read);
+    const { action } = bridge.poll({ profile });
+    expect(action).toMatchObject(read);
+    expect(bridge.poll({ profile }).action).toBeNull();
+    expect(() => bridge.reply({ profile: 'other', id: action?.id, value: 'wrong' })).toThrow(/changed/);
+    bridge.reply({ profile, id: action?.id, ok: true, value: { text: 'visible page' } });
+    await expect(pending).resolves.toEqual({ text: 'visible page' });
+  });
+
+  it('revokes pending actions and reports ended jobs', async () => {
+    let job = lookup();
+    const bridge = new BrowserBridge('fixture', () => job);
+    bridge.poll({ profile });
+    const pending = bridge.call(bridge.grant(first), read);
+    const rejected = expect(pending).rejects.toThrow(/ended/);
+    job = { ...job, state: 'cancelled' };
+    expect(bridge.poll({ profile })).toEqual({ action: null, ended: [first] });
+    await rejected;
+  });
+
+  it('keeps page interactions out of read-only jobs', () => {
+    const bridge = new BrowserBridge('fixture', lookup);
+    bridge.poll({ profile });
+    expect(() => bridge.call(bridge.grant(first), { job: first, action: 'press', tab: 2 })).toThrow(/requires write tools/);
+  });
+});

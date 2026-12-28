@@ -36,17 +36,19 @@ const apiExtras: OptionSpec[] = [
   { key: 'maxImageMb', label: 'Largest image', kind: 'number', help: 'The largest image attachment in megabytes. Defaults to 10.' },
   { key: 'maxAudioMb', label: 'Largest audio file', kind: 'number', help: 'The largest audio attachment in megabytes. Defaults to 25.' }];
 
+const browserBridge: OptionSpec = { key: 'browserBridge', label: 'Augur Browser extension', kind: 'choice', choices: ['false', 'true'], help: 'Give tool-enabled public and internal jobs access to their own tab group in the paired browser.' };
+
 export const ADAPTER_INFO: readonly AdapterInfo[] = [
   { id: 'codex-exec', label: 'Codex CLI', summary: 'Runs codex exec. A read-only job is stated in the prompt, and Codex is not held to it. A named conversation resumes the same Codex session and keeps the tool tier of its first turn.',
     options: [{ key: 'model', label: 'Model', kind: 'text', help: 'Passed to codex as its model. Leave empty for the model codex chooses.' }, effort, command,
       { key: 'serviceTier', label: 'Service tier', kind: 'text', help: 'Sets service_tier on first and resumed turns. Takes 1 to 16 letters, digits, or hyphens. Leave empty to use the default.', placeholder: 'fast' },
       { key: 'serviceTierUntil', label: 'Service tier end date', kind: 'text', help: 'Last local calendar date to apply the service tier, in YYYY-MM-DD form. Leave empty to apply the tier without an end date.', placeholder: 'YYYY-MM-DD' },
       { key: 'sandbox', label: 'Codex sandbox', kind: 'choice', choices: ['read-only', 'workspace-write', 'danger-full-access'], help: 'The sandbox codex runs in. On Windows the stricter ones can fail to start, which is why the default is danger-full-access.' },
-      { key: 'prefixArgsJson', label: 'Arguments before exec', kind: 'json', help: 'A JSON array of arguments placed before exec, for wrappers.' }, ambient] },
+      { key: 'prefixArgsJson', label: 'Arguments before exec', kind: 'json', help: 'A JSON array of arguments placed before exec, for wrappers.' }, ambient, browserBridge] },
   { id: 'codex-api-exec', label: 'Codex CLI (OpenAI API)', summary: 'Runs Codex with the paired OpenAI API route\'s model and stored API key. Patch jobs edit an isolated copy.',
     options: [
       { key: 'keySource', label: 'Key kept in', kind: 'text', placeholder: 'runtime-peer', required: true, help: 'Set to runtime-peer to use the stored key from the paired OpenAI API route.' },
-      command, effort,
+      command, effort, browserBridge,
     ] },
   { id: 'copilot-exec', label: 'GitHub Copilot CLI', summary: 'Runs the Copilot CLI in prompt mode with all tools allowed, so a read-only job is stated in the prompt and not enforced.',
     options: [model('The Copilot model id, for example claude-opus-5.5.', 'claude-opus-5.5'), command, effort, envAllow, ambient] },
@@ -60,6 +62,7 @@ export const ADAPTER_INFO: readonly AdapterInfo[] = [
       { key: 'ambient', label: 'Harness context', kind: 'choice', choices: ['keep', 'trim'], help: 'Ambient trim applies to API-key runs only. Subscription runs use Claude Code\'s regular mode because bare mode skips subscription login.' },
       { key: 'allowWeb', label: 'Allow web tools', kind: 'choice', choices: ['false', 'true'], help: 'A boolean, false by default. true adds WebSearch and WebFetch to read jobs. A none job still has no built-in tools.' },
       { key: 'chrome', label: 'Claude in Chrome', kind: 'choice', choices: ['false', 'true'], help: 'Connect research or web-enabled Claude subscription jobs to the Claude in Chrome extension.' },
+      browserBridge,
       { ...envAllow, help: 'Extra environment variable names, separated by commas. ANTHROPIC_ and CLAUDE_CODE_ names are refused; the wrapper controls Anthropic authentication.' }] },
   { id: 'grok-exec', label: 'Grok CLI', summary: 'Runs the Grok CLI, which has a real read mode, so a read job is held to reading. A named conversation resumes the same Grok session.',
     options: [model('The Grok model id.', 'grok-4.7'), effort, { key: 'maxTurns', label: 'Turn limit', kind: 'number', help: 'Most turns a job may take. Defaults to 60 for a read job and 400 otherwise.' }, command, envAllow] },
