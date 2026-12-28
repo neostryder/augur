@@ -16,8 +16,9 @@ export class BrowserPackage {
   private readonly preference: string;
 
   constructor(serviceDirectory: string) {
-    this.source = join(serviceDirectory, 'browser-extension');
-    const install = dirname(serviceDirectory);
+    const service = realpathSync(serviceDirectory);
+    this.source = join(service, 'browser-extension');
+    const install = dirname(service);
     this.target = join(install, 'browser-extension');
     this.preference = join(install, 'browser-hosts', 'managed-extension.json');
   }
