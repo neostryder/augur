@@ -1,0 +1,325 @@
+import { captureVisiblePage, site } from './site.js';
+
+const COLORS = ['purple', 'cyan', 'blue', 'orange', 'green', 'pink'];
+const HOST = 'com.augur.browser';
+const key = 'browserState';
+const state = { jobs: {}, connected: false, enabled: false, keepTabs: false, message: '', requests: {} };
+let profile;
+let port;
+let timer;
+let serial = 0;
+let polling = false;
+let reconnectDelay = 2_500;
+let operations = Promise.resolve();
+const pending = new Map();
+const ready = initialize();
+
+async function initialize() {
+  const preferences = await chrome.storage.local.get(['profile', 'enabled', 'keepTabs']);
+  const resume = (await chrome.storage.session.get(key))[key];
+  profile = preferences.profile ?? crypto.randomUUID();
+  if (!preferences.profile) await chrome.storage.local.set({ profile });
+  state.jobs = resume?.jobs ?? {};
+  state.enabled = preferences.enabled === true;
+  state.keepTabs = preferences.keepTabs === true;
+  await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
+  await chrome.alarms.create('reconnect', { periodInMinutes: 0.5 });
+  if (state.enabled) connect();
+  await publish();
+}
+
+function publish() {
+  const history = Object.entries(state.jobs).filter(([, job]) => job.ended && !job.tabs.length)
+    .sort(([, a], [, b]) => b.firstSeen - a.firstSeen);
+  for (const [id] of history.slice(12)) delete state.jobs[id];
+  const active = Object.values(state.jobs).filter(job => !job.ended).length;
+  const badge = Object.keys(state.requests).length ? '!' : active ? String(active) : '';
+  chrome.action.setBadgeText({ text: badge }).catch(() => {});
+  chrome.action.setBadgeBackgroundColor({ color: badge === '!' ? '#9d5b18' : '#5363bd' }).catch(() => {});
+  return chrome.storage.session.set({ [key]: state });
+}
+
+function connect() {
+  if (port || !state.enabled) return;
+  port = chrome.runtime.connectNative(HOST);
+  port.onMessage.addListener(message => {
+    const waiter = pending.get(message.id);
+    if (!waiter) return;
+    pending.delete(message.id);
+    clearTimeout(waiter.timer);
+    if (message.error) waiter.reject(new Error(message.error));
+    else waiter.resolve(message.result);
+  });
+  port.onDisconnect.addListener(() => {
+    const error = chrome.runtime.lastError?.message;
+    port = undefined;
+    disconnected(error);
+    if (state.enabled) schedule(backoff());
+  });
+  schedule(0);
+}
+
+function disconnected(message) {
+  state.connected = false;
+  state.message = message ? `${message} Check that Augur Desktop is running and its browser host is registered.` : '';
+  for (const waiter of pending.values()) {
+    clearTimeout(waiter.timer);
+    waiter.reject(new Error('The browser host disconnected.'));
+  }
+  pending.clear();
+  state.requests = {};
+  void publish();
+}
+
+function schedule(delay) {
+  clearTimeout(timer);
+  timer = setTimeout(() => void poll(), delay);
+}
+
+function backoff() {
+  const delay = reconnectDelay;
+  reconnectDelay = Math.min(reconnectDelay * 2, 30_000);
+  return delay;
+}
+
+function native(method, params) {
+  return new Promise((resolve, reject) => {
+    if (!port) return reject(new Error('The Augur browser host is disconnected.'));
+    const id = ++serial;
+    const timer = setTimeout(() => {
+      pending.delete(id);
+      reject(new Error('Augur did not respond.'));
+    }, 5_000);
+    pending.set(id, { resolve, reject, timer });
+    try { port.postMessage({ id, method, params: { profile, ...params } }); }
+    catch (error) {
+      clearTimeout(timer);
+      pending.delete(id);
+      reject(error);
+    }
+  });
+}
+
+async function poll() {
+  if (!state.enabled || polling) return;
+  if (!port) {
+    connect();
+    return;
+  }
+  polling = true;
+  try {
+    const liveJobs = Object.entries(state.jobs).filter(([, job]) => !job.ended).map(([id]) => id);
+    const { ended, action } = await native('browser_poll', { knownJobs: liveJobs });
+    const statusChanged = !state.connected || Boolean(state.message);
+    state.connected = true;
+    state.message = '';
+    reconnectDelay = 2_500;
+    if (statusChanged) await publish();
+    if (action || ended.length) enqueue(async () => {
+      for (const id of ended) await finish(id);
+      if (action) await handle(action);
+    });
+  } catch (error) {
+    state.connected = false;
+    if (port) state.message = error.message;
+    await publish();
+  } finally {
+    polling = false;
+    if (state.enabled && port) schedule(state.connected ? 400 : backoff());
+  }
+}
+
+function enqueue(task) {
+  const next = operations.then(task);
+  operations = next.catch(() => {});
+  return next;
+}
+
+async function reply(action, ok, value) {
+  await native('browser_reply', { id: action.id, ok, value });
+}
+
+function jobOf(id) {
+  const job = state.jobs[id];
+  if (!job || job.ended || job.status === 'stopped') throw new Error('Browser access is stopped for this job.');
+  if (job.status === 'paused') throw new Error('Browser access is paused.');
+  if (!state.connected || !state.enabled) throw new Error('The Augur connection is paused.');
+  return job;
+}
+
+async function ownedTab(job, id) {
+  if (!job.tabs.includes(id)) throw new Error('This tab belongs to a different job.');
+  const tab = await chrome.tabs.get(id);
+  if (tab.incognito || tab.groupId !== job.group) throw new Error('The tab was moved out of the job group.');
+  return tab;
+}
+
+async function currentDocument(tabId) {
+  const document = await chrome.webNavigation.getFrame({ tabId, frameId: 0 });
+  if (!document?.documentId || !document.url) throw new Error('The tab has no active page.');
+  return document;
+}
+
+async function requireSite(action, target, rememberRequest) {
+  const job = jobOf(action.job);
+  if (job.origins.includes(target.origin) && await chrome.permissions.contains({ origins: [target.permission] })) return true;
+  if (!rememberRequest) throw new Error('Open the Augur side panel to approve this site.');
+  state.requests[action.id] = { action, origin: target.origin, expires: Date.now() + 75_000 };
+  await publish();
+  setTimeout(() => enqueue(() => decide(action.id, false)), 75_000);
+  return false;
+}
+
+async function handle(action) {
+  if (!state.jobs[action.job]) {
+    const color = COLORS[Object.keys(state.jobs).length % COLORS.length];
+    state.jobs[action.job] = { color, tabs: [], origins: [], firstSeen: Date.now(), activity: 'Waiting for browser', status: 'active' };
+  }
+  try {
+    const value = await perform(action, true);
+    if (value !== undefined) await reply(action, true, value);
+  } catch (error) {
+    await reply(action, false, error.message);
+  } finally {
+    await publish();
+  }
+}
+
+async function perform(action, rememberRequest) {
+  const job = jobOf(action.job);
+  const tab = action.action === 'open' ? null : await ownedTab(job, action.tab);
+  if (action.action === 'close') {
+    await native('browser_claim', { id: action.id });
+    await ownedTab(job, tab.id);
+    await chrome.tabs.remove(tab.id);
+    job.tabs = job.tabs.filter(id => id !== tab.id);
+    job.activity = 'Closed tab';
+    return { closed: true };
+  }
+  if (action.action === 'read' && (tab.status !== 'complete' || tab.pendingUrl)) throw new Error('The page is still loading. Try reading it again when ready.');
+  const document = action.action === 'read' ? await currentDocument(tab.id) : null;
+  const target = site(document?.url ?? action.url);
+  if (!await requireSite(action, target, rememberRequest)) return undefined;
+  await native('browser_claim', { id: action.id });
+  jobOf(action.job);
+  job.activity = target.origin;
+  if (action.action === 'open') {
+    const created = await chrome.tabs.create({ active: false, url: 'about:blank' });
+    try {
+      let existing = false;
+      if (job.group !== undefined) {
+        const group = await chrome.tabGroups.get(job.group).catch(() => null);
+        existing = group?.windowId === created.windowId && job.tabs.length > 0;
+      }
+      job.group = await chrome.tabs.group({ tabIds: [created.id], ...(existing ? { groupId: job.group } : {}) });
+      job.tabs.push(created.id);
+      await chrome.tabGroups.update(job.group, { title: `Augur ${action.job.slice(0, 6)}`, color: job.color });
+      await publish();
+      await chrome.tabs.update(created.id, { url: target.url });
+      return { tab: created.id, origin: target.origin };
+    } catch (error) {
+      await chrome.tabs.remove(created.id).catch(() => {});
+      job.tabs = job.tabs.filter(id => id !== created.id);
+      throw error;
+    }
+  }
+  await ownedTab(job, tab.id);
+  if (action.action === 'navigate') {
+    await chrome.tabs.update(tab.id, { url: target.url });
+    return { tab: tab.id, origin: target.origin };
+  }
+  const [result] = await chrome.scripting.executeScript({
+    target: { tabId: tab.id, documentIds: [document.documentId] }, func: captureVisiblePage, args: [target.origin],
+  });
+  await ownedTab(job, tab.id);
+  if (!result?.result) throw new Error('The page changed before its contents could be read.');
+  return result.result;
+}
+
+async function decide(id, approved) {
+  const request = state.requests[id];
+  if (!request) return;
+  delete state.requests[id];
+  const { action, origin, expires } = request;
+  try {
+    const job = jobOf(action.job);
+    if (!approved || Date.now() >= expires) throw new Error('Site permission was denied or expired.');
+    if (!await chrome.permissions.contains({ origins: [site(origin).permission] })) throw new Error('The browser did not grant site access.');
+    if (action.action === 'read') await ownedTab(job, action.tab);
+    const current = action.action === 'read' ? (await currentDocument(action.tab)).url : action.url;
+    if (site(current).origin !== origin) throw new Error('The site changed while approval was pending.');
+    if (!job.origins.includes(origin)) job.origins.push(origin);
+    await reply(action, true, await perform(action, false));
+  } catch (error) {
+    await reply(action, false, error.message).catch(() => {});
+  } finally {
+    await publish();
+  }
+}
+
+async function finish(id) {
+  const job = state.jobs[id];
+  if (!job || job.ended) return;
+  job.ended = true;
+  for (const [request, entry] of Object.entries(state.requests)) if (entry.action.job === id) delete state.requests[request];
+  if (!state.keepTabs) await closeOwned(job);
+  await publish();
+}
+
+async function closeOwned(job) {
+  for (const id of job.tabs) {
+    const tab = await ownedTab(job, id).catch(() => null);
+    if (tab) await chrome.tabs.remove(id).catch(() => {});
+  }
+  job.tabs = [];
+}
+
+chrome.tabs.onRemoved.addListener(id => {
+  void ready.then(() => enqueue(async () => {
+    const owner = Object.values(state.jobs).find(job => job.tabs.includes(id));
+    if (owner) {
+      owner.tabs = owner.tabs.filter(tab => tab !== id);
+      await publish();
+    }
+  }));
+});
+
+chrome.alarms.onAlarm.addListener(() => { void ready.then(() => { if (state.enabled && !port) connect(); }); });
+
+chrome.runtime.onMessage.addListener((message, sender, send) => {
+  if (sender.url !== chrome.runtime.getURL('panel.html')) return false;
+  ready.then(() => enqueue(async () => {
+    if (message.kind === 'connection') {
+      state.enabled = message.enabled === true;
+      await chrome.storage.local.set({ enabled: state.enabled });
+      if (state.enabled) connect();
+      else {
+        clearTimeout(timer);
+        port?.disconnect();
+        port = undefined;
+        disconnected();
+      }
+    } else if (message.kind === 'keep-tabs') {
+      state.keepTabs = message.enabled === true;
+      await chrome.storage.local.set({ keepTabs: state.keepTabs });
+    } else if (message.kind === 'decide') {
+      await decide(message.id, message.approved);
+    } else {
+      const job = state.jobs[message.id];
+      if (!job) throw new Error('This job has no browser tabs.');
+      if (message.kind === 'focus') {
+        const tab = await ownedTab(job, job.tabs[0]);
+        await chrome.windows.update(tab.windowId, { focused: true });
+        await chrome.tabs.update(tab.id, { active: true });
+      } else if (message.kind === 'pause' && !job.ended && job.status !== 'stopped') {
+        job.status = job.status === 'paused' ? 'active' : 'paused';
+      } else if (message.kind === 'stop') {
+        job.status = 'stopped';
+        for (const [id, request] of Object.entries(state.requests)) if (request.action.job === message.id) await decide(id, false);
+        if (!state.keepTabs) await closeOwned(job);
+      }
+    }
+    await publish();
+  })).then(() => send({ ok: true }), error => send({ error: error.message }));
+  return true;
+});

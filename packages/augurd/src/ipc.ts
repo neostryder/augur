@@ -15,6 +15,7 @@ import type { RouteFile } from './home-files.js';
 import type { Store } from './store.js';
 import type { Supervisor } from './supervisor.js';
 import type { ViewHub, ViewLink } from './views.js';
+import { BrowserBridge } from './browser-bridge.js';
 
 /** The usage engine as the control endpoint serves it: its commands and state, and the views connected to it. */
 export interface EngineLink { api: EngineApi; views: ViewHub }
@@ -97,7 +98,7 @@ export class IpcServer {
   setLedgerSetting: (key: string, value: string) => void = () => { throw new Error('Job alert settings are unavailable.'); };
   ledgerDelivery: () => import('@augur/dispatch-protocol').LedgerDeliveryState[] = () => [];
   gatewayAdmin: (input: Methods['gateway_admin']['params']) => Promise<Methods['gateway_admin']['result']> = async () => { throw new Error('Gateway settings are unavailable.'); };
-  constructor(private sup: Supervisor, private store: Store, private token: string, private routes: () => Record<string, RouteConfig> | null, private rates: () => RateCard = () => ({}), private routeFile: RouteFile | null = null, private agentToken: string | null = null, private aliasRefresh?: (label?: string) => Promise<unknown>, private share?: (input: Methods['share']['params']) => Promise<Methods['share']['result']>) {}
+  constructor(private sup: Supervisor, private store: Store, private token: string, private routes: () => Record<string, RouteConfig> | null, private rates: () => RateCard = () => ({}), private routeFile: RouteFile | null = null, private agentToken: string | null = null, private aliasRefresh?: (label?: string) => Promise<unknown>, private share?: (input: Methods['share']['params']) => Promise<Methods['share']['result']>, private browser?: BrowserBridge) {}
 
   /** The web token grants job alert settings; execution calls cannot waive the pick or claim an interactive caller. */
   async dispatch(method: string, params: unknown, peer: PeerInfo = {}): Promise<unknown> {
@@ -143,6 +144,14 @@ export class IpcServer {
     if (role === 'agent' && !AGENT_METHODS.has(method)) throw new Error(`This caller may not use ${String(method)}. It is for the owner's terminal and app.`);
     if (['ledger_list', 'ledger_get', 'ledger_counts', 'ledger_changes'].includes(method)) this.store.ledger.refreshLive(this.sup.list({ running: true, limit: 2147483647 }));
     switch (method) {
+      case 'browser_poll':
+      case 'browser_claim':
+      case 'browser_reply': {
+        if (!this.browser) throw new Error('The Augur browser bridge is unavailable.');
+        if (method === 'browser_poll') return this.browser.poll(params);
+        if (method === 'browser_claim') return this.browser.claim(params);
+        return this.browser.reply(params);
+      }
       case 'ledger_list': return this.store.ledger.list(params as never);
       case 'ledger_get': return this.store.ledger.get(String(p.id ?? ''));
       case 'ledger_counts': return this.store.ledger.counts(params as never);
@@ -474,6 +483,10 @@ export class IpcServer {
               continue;
             }
             const respond = async (): Promise<RpcResponse> => {
+              if (req.method === 'browser_action' && this.browser) {
+                try { return { id: req.id, result: await this.browser.call(req.token, req.params) }; }
+                catch (e) { return { id: req.id, error: { code: 'browser_action', message: (e as Error).message } }; }
+              }
               const role = this.roleOf(req.token);
               if (!role) return { id: req.id, error: { code: 'unauthorized', message: 'Missing or wrong token.' } };
               try {
