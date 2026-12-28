@@ -69,6 +69,7 @@ export const codexExec: Adapter = {
     const configArgs: string[] = [];
     if (typeof effort === 'string') configArgs.push('-c', `model_reasoning_effort=${effort}`);
     if (typeof o.serviceTier === 'string' && serviceTierActive(typeof o.serviceTierUntil === 'string' ? o.serviceTierUntil : undefined, new Date())) configArgs.push('-c', `service_tier=${o.serviceTier}`);
+    if (request.schema) validateCodexSchema(request.schema);
     const files = request.schema ? [{ name: 'output-schema.json', content: JSON.stringify(request.schema) }] : [];
     const schemaArgs = request.schema ? ['--output-schema', join(ctx.jobDir, 'output-schema.json')] : [];
     const command = typeof o.command === 'string' ? o.command : findMaintainedCodex() ?? resolveExecutable('codex')?.command ?? 'codex';
@@ -93,9 +94,9 @@ export const codexExec: Adapter = {
     return { command, args, cwd: request.cwd, env: {}, files, stdin: tierNote(request.tools, ctx.prompt), doneMarker: 'turn.completed' };
   },
   extract(input: ExtractInput): Extraction {
-    const metrics = codexMetrics(input.stdout);
+    const { streamedAnswer, ...metrics } = codexMetrics(input.stdout);
     const sessionId = codexThreadId(input.stdout) ?? codexThreadFromFile(input.stdoutPath);
-    const answer = readTextIfExists(join(input.jobDir, 'last-message.txt'))?.trim() || null;
+    const answer = readTextIfExists(join(input.jobDir, 'last-message.txt'))?.trim() || (input.exitCode === 0 ? streamedAnswer : null);
     const base = { answer, ...metrics, ...(sessionId ? { sessionId } : {}) };
     if (input.exitCode !== null && input.exitCode !== 0) return { ...base, ...(sessionId ? codexFailure(sessionId) : {}) };
     // Codex reports a broken tool host as ordinary tool output, then answers politely and exits 0.
@@ -113,6 +114,28 @@ export const codexExec: Adapter = {
     versions.set(command, v); return v;
   },
 };
+
+function validateCodexSchema(schema: Record<string, unknown>): void {
+  if (schema.type !== 'object' || schema.anyOf !== undefined) throw new Error('Codex output schema requires a root object without anyOf.');
+  const visit = (value: unknown): void => {
+    if (typeof value !== 'object' || value === null || Array.isArray(value)) return;
+    const node = value as Record<string, unknown>;
+    if (node.type === 'object' || (Array.isArray(node.type) && node.type.includes('object')) || node.properties !== undefined) {
+      if (node.additionalProperties !== false) throw new Error('Codex output schema requires additionalProperties: false on every object.');
+      const properties = Object.keys(node.properties ?? {});
+      const required = node.required ?? [];
+      if (!Array.isArray(required) || required.length !== properties.length || properties.some(name => !required.includes(name))) {
+        throw new Error('Codex output schema requires every property in required.');
+      }
+    }
+    for (const map of [node.properties, node.$defs, node.definitions]) {
+      if (typeof map === 'object' && map !== null) for (const child of Object.values(map)) visit(child);
+    }
+    if (Array.isArray(node.anyOf)) for (const child of node.anyOf) visit(child);
+    visit(node.items);
+  };
+  visit(schema);
+}
 
 function codexThreadFromFile(path: string): string | null {
   let fd: number | undefined;
@@ -175,13 +198,25 @@ function codexThreadId(stdout: string): string | null {
   return null;
 }
 
-function codexMetrics(stdout: string): Pick<Extraction, 'usage' | 'toolCalls' | 'outputTokensReported'> {
+function codexMetrics(stdout: string): Pick<Extraction, 'usage' | 'toolCalls' | 'outputTokensReported'> & { streamedAnswer: string | null } {
   let total: UsageReport | null = null, outputTokensReported = true;
+  let finalMessage: string | null = null, streamedAnswer: string | null = null;
   const toolCalls: string[] = [], seen = new Set<string>();
   for (const line of stdout.split(String.fromCharCode(10))) {
-    let e: { type?: string; usage?: TurnUsage; item?: { id?: string; type?: string; tool?: string } };
+    let e: { type?: string; usage?: TurnUsage; item?: { id?: string; type?: string; tool?: string; phase?: string; text?: string } };
     try { e = JSON.parse(line) as typeof e; } catch { continue; }
     const item = e?.item;
+    if (e?.type === 'turn.started' || e?.type === 'turn.failed') {
+      finalMessage = null;
+      streamedAnswer = null;
+    }
+    if (e?.type === 'item.completed' && item?.type === 'agent_message' && item.phase === 'final_answer' && typeof item.text === 'string') {
+      finalMessage = item.text.trim() || null;
+    }
+    if (e?.type === 'turn.completed') {
+      streamedAnswer = finalMessage;
+      finalMessage = null;
+    }
     if ((e?.type === 'item.started' || e?.type === 'item.completed') && typeof item?.id === 'string' && item.type &&
       ['command_execution', 'file_change', 'mcp_tool_call', 'dynamic_tool_call', 'web_search', 'collab_tool_call'].includes(item.type) && !seen.has(item.id)) {
       seen.add(item.id);
@@ -196,5 +231,5 @@ function codexMetrics(stdout: string): Pick<Extraction, 'usage' | 'toolCalls' | 
     if (u.cache_write_input_tokens) total.cachedWriteTokens = (total.cachedWriteTokens ?? 0) + u.cache_write_input_tokens;
     if (u.reasoning_output_tokens !== undefined) { total.reasoningTokens = (total.reasoningTokens ?? 0) + u.reasoning_output_tokens; total.reasoningInOutput = true; }
   }
-  return { usage: total, ...(toolCalls.length ? { toolCalls } : {}), ...(!outputTokensReported ? { outputTokensReported } : {}) };
+  return { streamedAnswer, usage: total, ...(toolCalls.length ? { toolCalls } : {}), ...(!outputTokensReported ? { outputTokensReported } : {}) };
 }

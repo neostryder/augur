@@ -59,6 +59,12 @@ describe('claude result extraction', () => {
   it('treats every non-success subtype and is_error as a failure', () => {
     for (const envelope of [{ subtype: 'other' }, { subtype: 'success', is_error: true }]) expect(claudeExec.extract(input(JSON.stringify(envelope))).failure).toBeTruthy();
   });
+
+  it('records a JSON-only authentication error as the failure reason', () => {
+    const message = 'Failed to authenticate: this login reached its time limit and cannot be renewed. Run `claude auth login` to sign in again.';
+    const output = JSON.stringify({ subtype: 'error_during_execution', is_error: true, result: message });
+    expect(claudeExec.extract({ ...input(output), exitCode: 1 })).toMatchObject({ answer: null, failureReason: message });
+  });
 });
 
 describe('claude launch plans', () => {
