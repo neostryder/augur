@@ -119,11 +119,14 @@ export class DesktopAlertSink implements AlertSink {
 export class WebhookAlertSink implements AlertSink {
   constructor(private url: () => string, private keyName: () => string, private secret: (name: string) => Promise<string | null>, private format: () => LedgerWebhookFormat = () => 'augur', private fetcher: typeof fetch = fetch) {}
   async emit(event: LedgerAlert, late = false): Promise<void> {
+    await this.post(event.id, late || this.format() === 'event' ? cressetPayload(event, late) : alertPayload(event));
+  }
+  async post(id: string, payload: object): Promise<void> {
     const keyName = this.keyName(), key = keyName ? await this.secret(keyName) : null;
     if (keyName && !key) throw new Error('The webhook credential is unavailable.');
-    const headers: Record<string, string> = { 'Content-Type': 'application/json', 'Idempotency-Key': event.id };
+    const headers: Record<string, string> = { 'Content-Type': 'application/json', 'Idempotency-Key': id };
     if (key) headers.Authorization = `Bearer ${key}`;
-    const response = await this.fetcher(this.url(), { method: 'POST', headers, body: JSON.stringify(late || this.format() === 'event' ? cressetPayload(event, late) : alertPayload(event)), redirect: 'error', signal: AbortSignal.timeout(10000) });
+    const response = await this.fetcher(this.url(), { method: 'POST', headers, body: JSON.stringify(payload), redirect: 'error', signal: AbortSignal.timeout(10000) });
     try { if (!response.ok) throw new Error('The webhook refused the alert.'); }
     finally { await response.body?.cancel().catch(() => undefined); }
   }

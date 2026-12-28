@@ -11,6 +11,7 @@ import { appDirs } from './paths.js';
 import { LocalJobSummarizer } from './job-summary.js';
 import { JobPoller } from './job-poller.js';
 import { DesktopAlertSink, LedgerDelivery, OutboxAlertSink, WebhookAlertSink } from './ledger-delivery.js';
+import { ProviderAuthAlerts } from './provider-auth-alerts.js';
 import { setConfigValue } from './config-edit.js';
 import { upgradeBalance, resolveBalance } from '@augur/dispatch-protocol';
 import { parseRates } from './accounting.js';
@@ -115,6 +116,7 @@ async function startEngine(server: IpcServer, log: (msg: string) => void, shell:
 }
 
 export async function startService(opts: ServiceOptions = {}) {
+  const startedAt = Date.now();
   const dir = opts.dir ?? dataDir(), home = opts.home ?? augurHome();
   mkdirSync(dir, { recursive: true });
   const log = (msg: string) => { try { appendFileSync(join(dir, 'service.log'), `${new Date().toISOString()} ${msg}\n`); } catch { /* logging is best effort */ } };
@@ -240,11 +242,13 @@ export async function startService(opts: ServiceOptions = {}) {
     const next = loadConfig(dir);
     config.ledgerAlerts = next.ledgerAlerts; config.stallMinutes = next.stallMinutes;
   };
+  const webhook = new WebhookAlertSink(() => config.ledgerAlerts.webhookUrl, () => config.ledgerAlerts.webhookKeyName, name => ledgerKeys.get(name), () => config.ledgerAlerts.webhookFormat);
+  const providerAuth = new ProviderAuthAlerts(store.db, store.ledger.node, (id, payload) => webhook.post(id, payload), Date.now, startedAt);
   const delivery = new LedgerDelivery(store.db, [
     { name: 'desktop', sink: new DesktopAlertSink(() => server.engineLink()?.views ?? null),
       preferredSink: () => config.ledgerAlerts.webhookUrl && config.ledgerAlerts.webhookFormat === 'event' ? 'webhook' : null },
     { name: 'outbox', sink: new OutboxAlertSink(home) },
-    { name: 'webhook', enabled: () => !!config.ledgerAlerts.webhookUrl, sink: new WebhookAlertSink(() => config.ledgerAlerts.webhookUrl, () => config.ledgerAlerts.webhookKeyName, name => ledgerKeys.get(name), () => config.ledgerAlerts.webhookFormat) },
+    { name: 'webhook', enabled: () => !!config.ledgerAlerts.webhookUrl, sink: webhook },
   ]);
   store.ledger.setSink(delivery);
   server.ledgerDelivery = () => delivery.status();
@@ -257,6 +261,9 @@ export async function startService(opts: ServiceOptions = {}) {
     store.ledger.refreshLive(supervisor.list({ running: true, limit: 2147483647 }));
     store.ledger.checkAlerts(config.ledgerAlerts);
     void delivery.tick().catch(() => log('Job alert delivery could not refresh.'));
+    if (engine && config.ledgerAlerts.webhookUrl && config.ledgerAlerts.webhookFormat === 'event') {
+      void providerAuth.tick(engine.state.snapshot).catch(() => log('Provider sign-in alert delivery could not refresh.'));
+    }
   };
   maintainLedger();
   store.ledger.compact(resolveBalance(policy.read()?.balance).ledger.retentionDays);
@@ -296,7 +303,7 @@ export async function startService(opts: ServiceOptions = {}) {
   return {
     supervisor, store, config,
     engine, web, gatewayWeb,
-    async stop() { supervisor.stopCoding(); await delivery.close(); jobPoller.close(); clearInterval(ledgerPoll); clearInterval(ledgerMaintenance); clearInterval(ledgerRetention); await web?.close(); await chatWeb?.close(); await gatewayWeb?.close(); await gateway?.close(); chat?.close(); engine?.stop(); clearInterval(timer); clearInterval(daily); clearInterval(hourly); clearInterval(notices); await server.close(); users?.close(); await engine?.flush(); gatewayStore?.close(); store.close(); log('stopped'); },
+    async stop() { supervisor.stopCoding(); clearInterval(ledgerMaintenance); await Promise.all([delivery.close(), providerAuth.stop()]); jobPoller.close(); clearInterval(ledgerPoll); clearInterval(ledgerRetention); await web?.close(); await chatWeb?.close(); await gatewayWeb?.close(); await gateway?.close(); chat?.close(); engine?.stop(); clearInterval(timer); clearInterval(daily); clearInterval(hourly); clearInterval(notices); await server.close(); users?.close(); await engine?.flush(); gatewayStore?.close(); store.close(); log('stopped'); },
   };
 }
 
