@@ -201,7 +201,7 @@ describe('run effort and schema', () => {
 
   it('reads the schema relative to the caller and sends it with the effort override', async () => {
     const { e, run } = await boot({ persistPrompts: true });
-    const schema = { type: 'object', required: ['ok'] };
+    const schema = { type: 'object', properties: { ok: { type: 'boolean' } }, required: ['ok'], additionalProperties: false };
     writeFileSync(join(e.root, 'schema.json'), JSON.stringify(schema));
     const before = readFileSync(e.routesPath, 'utf8');
     const result = await run(['run', 'fake', '--prompt', 'hi', '--schema', 'schema.json', '--effort', 'high', '--wait', '--json']);
