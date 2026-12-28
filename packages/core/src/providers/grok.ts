@@ -7,7 +7,7 @@ export function parseGrokModels(text: string): Array<{ id: string }> {
 }
 
 export const grok: ProviderPlugin = {
-  id: 'grok', color: { light: '#4a3aa7', dark: '#9085e9' }, name: 'Grok', needsLocalLogin: true, labelPrefix: 'xai',
+  id: 'grok', color: { light: '#4a3aa7', dark: '#9085e9' }, name: 'SpaceXSI', needsLocalLogin: true, labelPrefix: 'xai',
   links: { usage: 'https://grok.com/?_s=usage', status: 'https://status.x.ai/' }, fields: [],
   detect: async host => !!(await host.readHomeFile?.('.grok/auth.json')),
   async fetch(host) {

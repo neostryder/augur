@@ -43,6 +43,31 @@ let engine: UsageEngine | null = null;
 afterEach(() => { engine?.stop(); engine = null; vi.useRealTimers(); });
 
 describe('the usage engine', () => {
+  it('runs a requested SpaceXSI refresh after an in-flight reading', async () => {
+    const config = base();
+    config.providers.find(provider => provider.id === 'grok')!.enabled = true;
+    const f = fakeShell(config);
+    f.shell.host.readHomeFile = async path => path === '.grok/auth.json'
+      ? JSON.stringify({ account: { key: 'fixture', expires_at: '2099-01-01T00:00:00Z' } }) : null;
+    let reads = 0;
+    const entered = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
+    f.shell.host.http = async request => {
+      if (!request.url.includes('/v1/billing')) return { status: 404, headers: {}, body: '' };
+      const used = ++reads;
+      if (used === 2) { entered.resolve(); await release.promise; }
+      return { status: 200, headers: {}, body: JSON.stringify({ config: { creditUsagePercent: used } }) };
+    };
+    engine = new UsageEngine(f.shell);
+    await engine.start();
+    await vi.waitFor(() => expect(engine?.state.busy).toBe(false));
+    const ongoing = engine.refresh(true);
+    await entered.promise;
+    const requested = engine.refresh(true, ['grok']);
+    release.resolve();
+    await Promise.all([ongoing, requested]);
+    expect(engine.state.snapshot?.providers.grok?.meters[0]?.usedPct).toBe(3);
+  });
+
   it('publishes reset settings to the live snapshot and usage export without another provider read', async () => {
     const config = base(), now = new Date('2026-10-03T12:00:00Z'), end = '2026-10-09T12:00:00.000Z';
     config.exportPath = 'usage.json';
