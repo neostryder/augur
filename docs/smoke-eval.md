@@ -2,7 +2,7 @@
 
 Run `augur smoke <route>` to check whether a route can edit a file. Add `--json` for the full result. The `augur_smoke` MCP tool takes a single `route` argument and returns the same result as structured content.
 
-The service submits one `write_code` job with the `public` data tier and the `write` tool tier. The job follows the usual dispatch rules, including confirmation, pauses, and pick requirements. If a pick is required, run `augur pick --activity write_code --data public` in the same session, then use a route from that pick. The smoke job uses only the requested route.
+The service submits one `write_code` job with the `public` data tier and the `write` tool tier. The smoke job stays on the requested route. A pause or an unreviewed model produces a warning. Data, tool, sandbox, and budget limits still apply.
 
 Version 1 starts with an empty `HELLO.txt` in a fresh temporary directory. The fixed prompt asks the route to put `HELLO` into the file, leave other paths alone, and reply "done". A completed job passes if the file contains exactly `HELLO` with at most one LF or CRLF newline and the directory contains no other entries. Copy-based routes are checked in the workspace copy. The service removes the scratch files after the check.
 

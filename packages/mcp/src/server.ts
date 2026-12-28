@@ -81,7 +81,7 @@ export function buildServer(tools: Tools, version: string, opts?: { sessionOf?: 
 
   server.registerTool('augur_models', {
     title: 'List models', annotations: readOnly,
-    description: 'Lists every model in the rules with its status, cost, the most sensitive data it may see, whether it is paused, and the routes that reach it. Includes live Cogitator roles, chains, uses, strengths, limits, and offers that only the owner can accept. Only confirmed models that are not paused can take jobs.',
+    description: 'Lists every model in the rules with its status, cost, the most sensitive data it may see, whether it is paused, and the routes that reach it. Includes live Cogitator roles, chains, uses, strengths, limits, and offers that only the owner can accept. Status and pauses guide automatic selection.',
   }, async () => out(await tools.models()));
 
   server.registerTool('augur_prose_add', { title: 'Add prose request', description: 'Adds a prose request to Augur queue.', inputSchema: { item: z.record(z.string(), z.unknown()) } }, async ({ item }) => out(await tools.proseAdd(item)));
