@@ -1,6 +1,8 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { JobRecord } from '@augur/dispatch-protocol';
 
+export const browserBridgeGrant = Symbol('browserBridgeGrant');
+
 const ACTIONS = ['open', 'navigate', 'read', 'close', 'press', 'fill'] as const;
 type Action = typeof ACTIONS[number];
 interface Operation { id: string; job: string; action: Action; tab?: number; url?: string; control?: string; text?: string }

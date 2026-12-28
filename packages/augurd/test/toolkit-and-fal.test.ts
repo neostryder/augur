@@ -12,6 +12,7 @@ import { codexToolkitArgs } from '../src/adapters/codex-exec.js';
 import { copilotToolkitArgs } from '../src/adapters/copilot-exec.js';
 import { isNetworkFailure } from '../src/failover.js';
 import { loadToolkits } from '../src/toolkits.js';
+import { browserBridgeGrant } from '../src/browser-bridge.js';
 import { makeEnv, request, submitOk, terminal } from './harness.js';
 import type { Env } from './harness.js';
 
@@ -76,9 +77,11 @@ describe('toolkit flags per harness', () => {
     const ctx = { jobDir: 'C:/jobs/j1', prompt: 'go', workspace: null, toolkit };
     const req = request({ tools }, tmpdir());
     expect(codexExec.plan(req, route, ctx).args.some(arg => arg.includes('approval_mode'))).toBe(false);
+    const browser = { ...toolkit.mcp.augur_browser!, [browserBridgeGrant]: true };
+    const granted = { mcp: { ...toolkit.mcp, augur_browser: browser } };
     const approved = ['open', 'navigate', 'read', 'close', ...(tools === 'write' ? ['press', 'fill'] : [])];
     for (const resume of [undefined, { id: 'thread', fresh: false, name: 'browser' }]) {
-      const { args } = codexExec.plan(req, route, { ...ctx, resume, browserBridge: true });
+      const { args } = codexExec.plan(req, route, { ...ctx, resume, toolkit: granted });
       expect(args.filter(arg => arg.includes('approval_mode'))).toEqual(
         approved.map(tool => `mcp_servers.augur_browser.tools.browser_${tool}.approval_mode="approve"`),
       );
