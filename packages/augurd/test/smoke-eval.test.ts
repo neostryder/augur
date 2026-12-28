@@ -35,24 +35,13 @@ describe('route smoke eval', () => {
     expect(smokeFileProblem(cwd)).toMatch(/regular scratch file/);
   });
 
-  it('keeps pick, confirmation, and pause checks and never falls back', async () => {
+  it('reports an unconfigured model without switching to a fallback', async () => {
     const env = makeEnv({ requirePick: true }); cleanup.push(env.dispose);
-    const route = { ...ROUTES.fake, fallback: ['pub'] };
-    env.writeRoutes({ ...ROUTES, fake: route });
-    const unpicked = await env.sup.smoke({ route: 'fake', caller });
-    expect(unpicked).toMatchObject({ status: 'not-runnable', jobId: null, outputTokens: null, failureReason: expect.stringMatching(/pick/i) });
-    env.writePolicy(false);
-    expect(await env.sup.smoke({ route: 'fake', caller })).toMatchObject({ status: 'not-runnable', failureReason: expect.stringMatching(/confirm/i) });
-    env.writePolicy();
-    const path = join(env.home, 'policy.json'), policy = JSON.parse(readFileSync(path, 'utf8'));
-    policy.providers.test.models['test/fake'].pause = { until: '2999-01-01T00:00:00Z' };
-    writeFileSync(path, JSON.stringify(policy));
-    env.sup.pick({ activity: 'write_code', dataTier: 'public', session: caller.session, named: 'test/public' });
-    const paused = await env.sup.smoke({ route: 'fake', caller });
-    expect(paused).toMatchObject({ status: 'not-runnable', model: 'test/fake', failureReason: expect.stringMatching(/paused/i), toolCalls: [], wallTimeMs: 0 });
+    env.writeRoutes({ ...ROUTES, ghost: { ...ROUTES.ghost, fallback: ['pub'] } });
+    const missing = await env.sup.smoke({ route: 'ghost', caller });
+    expect(missing).toMatchObject({ status: 'not-runnable', model: 'test/none', jobId: null, failureReason: expect.stringMatching(/policy\.json/i) });
     expect(env.store.list()).toEqual([]);
-    expect(env.store.ledger.latestSmoke()).toEqual([paused]);
-    expect(env.store.ledger.changes('0', 100, 'smoke').changes).toHaveLength(3);
+    expect(env.store.ledger.latestSmoke()).toEqual([missing]);
   });
 
   it.skipIf(process.platform === 'win32' && !existsSync(JOBHOST)).each([false, true])('runs the scratch job and keeps the latest per route with workspace isolation set to %s', async isolated => {
@@ -75,10 +64,10 @@ describe('route smoke eval', () => {
     workRoot = join(env.root, 'isolation');
     const route = { model: isolated ? 'test/copy' : 'test/fake', adapter: adapter.id };
     env.writeRoutes({ pass: route, fail: { ...route, options: { extra: true } } });
-    env.sup.pick({ activity: 'write_code', dataTier: 'public', session: caller.session, named: route.model });
     async function run(name: string) {
+      const previous = env.store.ledger.latestSmoke().find(result => result.route === name);
       const evaluation = env.sup.smoke({ route: name, caller });
-      await until(env.sup, () => env.store.ledger.latestSmoke().some(result => result.route === name));
+      await until(env.sup, () => env.store.ledger.latestSmoke().some(result => result.route === name && result.jobId !== previous?.jobId));
       return evaluation;
     }
     const pass = await run('pass'), fail = await run('fail');
@@ -92,10 +81,11 @@ describe('route smoke eval', () => {
     expect(existsSync(job!.cwd)).toBe(false);
     if (isolated) expect(existsSync(job!.workspace!)).toBe(false);
     env.writePolicy(false);
-    const refused = await env.sup.smoke({ route: 'pass', caller });
+    const repeated = await run('pass');
+    expect(repeated).toMatchObject({ status: 'pass' });
     const reopened = new Store(env.dir); cleanup.push(() => reopened.close());
-    expect(reopened.ledger.latestSmoke()).toEqual([refused, fail]);
-    expect(reopened.ledger.changes('0', 100, 'smoke').changes.map(change => change.smoke)).toEqual([pass, fail, refused]);
+    expect(reopened.ledger.latestSmoke()).toEqual([repeated, fail]);
+    expect(reopened.ledger.changes('0', 100, 'smoke').changes.map(change => change.smoke)).toEqual([pass, fail, repeated]);
     expect(reopened.ledger.changes().changes.every(change => change.channel === 'jobs')).toBe(true);
   });
 

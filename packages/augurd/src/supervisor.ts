@@ -109,7 +109,7 @@ export function systemdScopes(): boolean {
 }
 
 export type SubmitResult = { id: string; warnings: string[] } | { rejected: Rejection };
-type SubmitChain = { req: JobRequest; hops: string[]; resumes?: number; netTries?: number; coding?: CodingStep; durable?: boolean };
+type SubmitChain = { req: JobRequest; hops: string[]; resumes?: number; netTries?: number; coding?: CodingStep; durable?: boolean; requestedRoute?: boolean };
 
 const readJson = <T>(path: string): T | null => { try { return JSON.parse(readFileSync(path, 'utf8')) as T; } catch { return null; } };
 const alive = (pid: number | null | undefined): boolean => { if (!pid) return false; try { process.kill(pid, 0); return true; } catch { return false; } };
@@ -337,6 +337,12 @@ export class Supervisor {
     if (!input || typeof input.prompt !== 'string' || !input.prompt.trim() || typeof input.cwd !== 'string' || !input.caller || !DATA_TIERS.includes(input.dataTier)) {
       return reject('bad_request', 'Give a coding request, working directory, caller, and data tier.');
     }
+    const routes = this.d.routes() ?? {};
+    if (input.routes !== undefined && (!input.routes || typeof input.routes !== 'object' || Array.isArray(input.routes))) return reject('bad_request', 'Give a route by coding stage.');
+    for (const [stage, route] of Object.entries(input.routes ?? {})) {
+      if (!Object.hasOwn(CODING_ROLES, stage) || typeof route !== 'string') return reject('bad_request', 'Give a route for plan, code, or review.');
+      if (!Object.hasOwn(routes, route)) return reject('unknown_route', `Route ${route} is not in routes.json.`);
+    }
     const stamp = input.stamp ?? input.caller.stamp ?? {};
     if (!validStamp(stamp)) return reject('bad_request', 'The job stamp is invalid.');
     const dataTier = gradeTier(input.dataTier, input.prompt), activity = CODING_ROLES.code.activity;
@@ -369,7 +375,7 @@ export class Supervisor {
         if (record.state !== 'running') return;
         const problem = this.prepareWorkspace(record, workspace);
         if (problem) throw new Error(problem);
-        const report = await runCoding(input.prompt, (role, prompt, coder) => this.codingStep(record, stamp, role, prompt, coder), () => {
+        const report = await runCoding(input.prompt, (role, prompt, coder) => this.codingStep(record, stamp, role, prompt, coder, input.routes?.[role]), () => {
           const changed = this.workspacePatch(record, patch);
           if (changed === null) throw new Error('Augur could not read the coding workspace diff.');
           files = changed;
@@ -398,15 +404,17 @@ export class Supervisor {
     return { id, warnings: [] };
   }
 
-  private async codingStep(parent: JobRecord, stamp: NonNullable<JobRequest['stamp']>, role: CodingRole, prompt: string, coder?: CodingStep['coder']): Promise<{ answer: string; route: string; model: string }> {
+  private async codingStep(parent: JobRecord, stamp: NonNullable<JobRequest['stamp']>, role: CodingRole, prompt: string, coder?: CodingStep['coder'], requested?: string): Promise<{ answer: string; route: string; model: string }> {
     const routes = this.d.routes() ?? {}, policy = this.d.policy(), store = this.d.store;
     if (!policy) throw new Error('Coding requires policy.json.');
     const step: CodingStep = { parentId: parent.id, role, ...(role === 'review' && coder ? { coder } : {}) };
     const roleName = `coding-${role}`, activity = CODING_ROLES[role].activity;
     const options: Array<[string, RouteConfig]> = [], problems: string[] = [];
     for (const [name, route] of Object.entries(routes)) {
-      const problem = codingRouteProblem(policy, step, parent.dataTier, name, route);
-      if (!problem && !this.routeProblem(route, name) && !this.limits.held(name) && !this.budget(name, route)?.exhausted) options.push([name, route]);
+      if (requested && name !== requested) continue;
+      const problem = codingRouteProblem(policy, step, parent.dataTier, name, route, !!requested);
+      if (requested && problem) throw new Error(problem);
+      if (!problem && (requested || (!this.routeProblem(route, name) && !this.limits.held(name) && !this.budget(name, route)?.exhausted))) options.push([name, route]);
       else if (problem && (route.adapter === 'anthropic-api' || route.model.startsWith('claude-api/')) && !problem.includes('outside')) problems.push(problem);
     }
     const scopedPolicy = (candidates: string[]): PolicyFile => ({ ...policy, roles: { ...policy.roles, [roleName]: { activity, candidates, callerChooses: false } } });
@@ -414,16 +422,17 @@ export class Supervisor {
     const candidates = options.map(([, route]) => route.model), direct = candidates.filter(label => !label.startsWith('copilot/'));
     const sameCoder = role === 'code' ? options.find(([name, route]) => name === coder?.route && route.model === coder.model) : undefined;
     const scope = { policy: scopedPolicy(candidates), preferred: direct, ...(sameCoder ? { repeat: sameCoder[1].model } : {}) };
-    const picked = await this.pick(params, scope);
+    const picked = requested ? null : await this.pick(params, scope);
     this.codingShutdown.signal.throwIfAborted();
     if (store.get(parent.id)?.state !== 'running') throw new Error('Coding workflow cancelled.');
-    if ('error' in picked || !picked.pick) {
+    if (picked && ('error' in picked || !picked.pick)) {
       const why = problems[0] ?? ('error' in picked ? picked.error : `No coding ${role} route is permitted for ${parent.dataTier} data.`);
       throw new Error(why);
     }
-    if (picked.proposal?.pending) throw new Error(`The coding ${role} pick ${picked.pickId ?? ''} requires an owner's answer.`);
-    const ranking = picked.ranking.filter(r => r.model !== picked.pick).map(r => r.model);
-    const ordered = [picked.pick, ...ranking.filter(label => !label.startsWith('copilot/')), ...ranking.filter(label => label.startsWith('copilot/'))];
+    if (picked?.proposal?.pending) throw new Error(`The coding ${role} pick ${picked.pickId ?? ''} requires an owner's answer.`);
+    const ranking = picked?.ranking.filter(r => r.model !== picked.pick).map(r => r.model) ?? [];
+    const ordered = picked ? [picked.pick, ...ranking.filter(label => !label.startsWith('copilot/')), ...ranking.filter(label => label.startsWith('copilot/'))]
+      : options.map(([, route]) => route.model);
     if (sameCoder) options.unshift(...options.splice(options.indexOf(sameCoder), 1));
     let started: SubmitResult | undefined;
     for (const label of ordered) {
@@ -432,7 +441,8 @@ export class Supervisor {
           cwd: parent.workspace!, prompt: { text: prompt }, caller: parent.caller, persistPrompt: false,
           stamp: { ...stamp, name: role === 'plan' ? 'Coding plan' : role === 'code' ? 'Coding implementation' : 'Coding review' },
           ...(role === 'review' ? { schema: REVIEW_SCHEMA } : {}) };
-        started = this.submitTo(req, { req, hops: [route], coding: step });
+        const job = requested ? { ...req, failover: false } : req;
+        started = this.submitTo(job, { req: job, hops: [route], coding: step, requestedRoute: !!requested });
         if ('id' in started) break;
       }
       if (started && 'id' in started) break;
@@ -472,7 +482,7 @@ export class Supervisor {
    * Submits to the route named. When that route cannot take the job for a reason that may pass, each fallback route is tried in order, and every one is
    * checked against every rule as if it had been asked for, so a fallback never gets around a data tier, a pick or a pause. `failover: false` keeps the job put.
    */
-  submit(input: JobRequest, routeOverride?: RouteConfig, replayOf: string | null = null, smokeVersion?: number): SubmitResult {
+  submit(input: JobRequest, routeOverride?: RouteConfig, replayOf: string | null = null, smokeVersion?: number, requestedRoute = false): SubmitResult {
     const stamp = input?.stamp ?? input?.caller?.stamp ?? {};
     if (!validStamp(stamp)) return reject('bad_request', 'The job stamp is invalid.');
     const off = this.d.jobsOff?.() ?? null;
@@ -483,8 +493,9 @@ export class Supervisor {
       input = request;
     }
     const route = routeOverride ?? (input?.caller?.codexTurn !== undefined ? this.d.routes()?.[input.route] : undefined);
-    if (route && this.codexNamed(input, route.model)) input = { ...input, failover: false };
-    const first = this.submitTo(input, undefined, routeOverride, replayOf, smokeVersion);
+    if ((requestedRoute && input.failover !== true) || (route && this.codexNamed(input, route.model))) input = { ...input, failover: false };
+    const chain = requestedRoute ? { req: input, hops: [input.route], requestedRoute } : undefined;
+    const first = this.submitTo(input, chain, routeOverride, replayOf, smokeVersion);
     // A named conversation stays on the route it was opened on, including when that route refuses the job.
     if (!('rejected' in first) || input.failover === false || input.conversation || !Supervisor.FAILOVER.has(first.rejected.code)) return first;
     for (const next of this.d.routes()?.[input.route]?.fallback ?? []) {
@@ -516,7 +527,7 @@ export class Supervisor {
     if (off) return reject('jobs_off', off);
     const resolved = this.runtimeRequest({ ...request, caller, stamp });
     if ('rejected' in resolved) return resolved;
-    return this.submitTo(resolved, undefined, undefined, null, undefined, { requestId, fingerprint });
+    return this.submitTo(resolved, { req: resolved, hops: [resolved.route], requestedRoute: true, durable: true }, undefined, null, undefined, { requestId, fingerprint });
   }
 
   runtimes(name: string, routes = this.d.routes() ?? {}) {
@@ -549,7 +560,7 @@ export class Supervisor {
     let submitted: SubmitResult | undefined;
     try {
       writeFileSync(join(cwd, SMOKE_FILE), '');
-      submitted = this.submit(request, undefined, null, SMOKE_EVAL_VERSION);
+      submitted = this.submit(request, undefined, null, SMOKE_EVAL_VERSION, true);
     } finally {
       if (!submitted || 'rejected' in submitted) rmSync(cwd, { recursive: true, force: true });
     }
@@ -579,7 +590,7 @@ export class Supervisor {
     }
   }
 
-  replay(job: string, route: string, caller: JobRequest['caller'], parent?: JobRequest['parent']): SubmitResult {
+  replay(job: string, route: string, caller: JobRequest['caller'], parent?: JobRequest['parent'], requestedRoute = false): SubmitResult {
     if (typeof job !== 'string' || !job || typeof route !== 'string' || !route || !caller || typeof caller !== 'object') return reject('bad_request', REPLAY_TEXT.badReplay);
     const original = this.d.store.get(job);
     if (!original) return reject('unknown_job', REPLAY_TEXT.unknownJob);
@@ -599,7 +610,7 @@ export class Supervisor {
     return this.submit({ route, activity: original.activity, dataTier: original.dataTier, tools: original.tools, output: original.output, cwd: original.cwd,
       prompt: { text: prompt }, persistPrompt: true, caller, ...(parent ? { parent } : {}),
       ...(internal?.timeoutS != null ? { timeoutS: internal.timeoutS } : {}), ...(internal?.expectFile != null ? { expectFile: internal.expectFile } : {}),
-    }, undefined, job);
+    }, undefined, job, undefined, requestedRoute);
   }
 
   private submitTo(input: JobRequest, chain?: SubmitChain, routeOverride?: RouteConfig, replayOf: string | null = null, smokeVersion?: number, submission?: Submission): SubmitResult {
@@ -613,14 +624,15 @@ export class Supervisor {
     const route = req.route === input.route && routeOverride ? routeOverride : routes && Object.hasOwn(routes, req.route) ? routes[req.route] : undefined;
     if (!route) return reject('unknown_route', `Route ${req.route} is not in routes.json.`);
     const policy = this.d.policy();
-    const codexNamed = this.codexNamed(req, route.model);
-    if (codexNamed) req = { ...req, failover: false };
+    const requestedRoute = chain?.requestedRoute === true;
+    const codexNamed = !requestedRoute && this.codexNamed(req, route.model);
+    if (codexNamed || (requestedRoute && req.failover !== true)) req = { ...req, failover: false };
     if (coding) {
-      const problem = policy ? codingRouteProblem(policy, coding, req.dataTier, req.route, route) : 'Coding requires policy.json.';
+      const problem = policy ? codingRouteProblem(policy, coding, req.dataTier, req.route, route, requestedRoute) : 'Coding requires policy.json.';
       if (problem) return reject('bad_request', problem);
       const off = this.d.jobsOff?.();
       if (off) return reject('jobs_off', off);
-      if (this.limits.held(req.route)) return reject('quota_denied', `Route ${req.route} is held for a provider limit.`);
+      if (!requestedRoute && this.limits.held(req.route)) return reject('quota_denied', `Route ${req.route} is held for a provider limit.`);
     }
     // A route that hit a usage limit stays held for a day, so the job goes straight to its fallback instead of failing there first.
     const heldRoute = this.limits.held(req.route);
@@ -662,20 +674,21 @@ export class Supervisor {
     const premium = !!policy && resolveBalance(policy.balance).gate.premium.includes(route.model);
     const session = req.caller.session;
     const legacySession = req.caller.codexTurn === undefined && typeof session === 'string' && !session.startsWith(CODEX_PROMPT_PREFIX) ? session : undefined;
-    const promptNamed = codexNamed || !!(premium && req.caller.intent === 'automated' && req.released !== true && legacySession &&
+    const promptNamed = codexNamed || !!(!requestedRoute && premium && req.caller.intent === 'automated' && req.released !== true && legacySession &&
       checkNamed(route.model, legacySession, false, this.d.store.recentPrompts(legacySession, NAMED_PROMPT_WINDOW), this.now()).ok);
     if (promptNamed) req = { ...req, named: true, ...(premium ? { released: true } : {}) };
-    if (policy && req.caller.intent === 'automated' && req.released !== true && resolveBalance(policy.balance).gate.premium.includes(route.model)) {
+    if (!requestedRoute && policy && req.caller.intent === 'automated' && req.released !== true && resolveBalance(policy.balance).gate.premium.includes(route.model)) {
       const ranked = rank(policy, usage, { activity: req.activity, dataTier: req.dataTier, caller: 'automated', gateState: this.gateRead() }, new Date(this.now()));
       const cost = (label: string) => ({ free: 0, very_cheap: 1, cheap: 2, moderate: 3, high: 4, very_high: 5 }[Object.values(policy.providers).find(p => p.models[label])?.models[label]?.cost ?? 'moderate'] ?? 3);
       const fallback = ranked.ranking.map(r => r.model).sort((a, b) => cost(a) - cost(b))[0];
       const fallbackRoute = fallback ? Object.entries(routes ?? {}).find(([, x]) => x.model === fallback)?.[0] : null;
       return reject('ask_first', `Premium models are not used for automated tasks. Use ${fallbackRoute ?? 'no permitted route'} for ${req.activity} on ${req.dataTier} data.`);
     }
-    const named = promptNamed ? { value: true, note: null, via: 'prompt' } : this.confirmNamed(req, route.model);
+    const named = requestedRoute ? { value: true, note: null, via: 'route request' }
+      : promptNamed ? { value: true, note: null, via: 'prompt' } : this.confirmNamed(req, route.model);
     if ('rejected' in named) return named;
     if (named.note) req = { ...req, named: named.value };
-    if (policy) {
+    if (policy && !requestedRoute) {
       const gate = resolveBalance(policy.balance).gate, provider = route.model.split('/')[0] as string;
       const live = rank(policy, usage, { activity: req.activity, dataTier: req.dataTier, caller: req.caller.intent, gateState: this.gateRead(), surplusState: this.surplusRead() }, new Date(this.now()));
       const window = live.surplus[provider];
@@ -683,15 +696,15 @@ export class Supervisor {
     }
     const readSandbox = !!coding && req.tools === 'read' && adapter.id === 'codex-exec';
     const capabilities = coding ? { ...adapter.capabilities, isolatesWorkspace: true, ...(readSandbox ? { enforcesReadOnly: true } : {}) } : adapter.capabilities;
-    const decision = evaluate(req, { policy, usage, route, capabilities, now: new Date(this.now()) }, { ownerChoice: codexNamed });
+    const decision = evaluate(req, { policy, usage, route, capabilities, now: new Date(this.now()) }, { ownerChoice: codexNamed, requestedRoute });
     if (!decision.allow) { this.d.store.event(null, 'policy_evaluated', `rejected ${decision.rejection.code}: ${req.route}`, this.now()); return { rejected: named.note && decision.rejection.code === 'ask_first' ? { ...decision.rejection, reason: `${decision.rejection.reason} ${named.note}` } : decision.rejection }; }
     const spent = this.budget(req.route, route);
     if (spent?.exhausted) { this.d.store.event(null, 'policy_evaluated', `rejected budget_exhausted: ${req.route}`, this.now()); return reject('budget_exhausted', spent.exhausted); }
     const warnings = [...decision.warnings];
     if (spent?.usdUnchecked) warnings.push(`${req.route} has a dollar budget, but no job in its window has a known cost, so only its job count is checked. Set a rate for ${route.model} in rates.json.`);
     if (named.note) warnings.push(named.note);
-    if (req.named) this.d.store.event(null, 'named_claim', `${route.model} ${named.via}`, this.now());
-    if (this.d.config.requirePick && !req.allow?.includes('unpicked')) {
+    if (!requestedRoute && req.named) this.d.store.event(null, 'named_claim', `${route.model} ${named.via}`, this.now());
+    if (!requestedRoute && this.d.config.requirePick && !req.allow?.includes('unpicked')) {
       const check = checkPick(route.model, !!req.named, req.caller.session ?? null, this.d.store.picksSince(this.now() - PICK_WINDOW_MIN * 60000), this.now());
       if (!check.ok) { this.d.store.event(null, 'policy_evaluated', `rejected not_picked: ${req.route}`, this.now()); return reject('not_picked', check.reason); }
       if (check.note) warnings.push(check.note);
@@ -778,7 +791,7 @@ export class Supervisor {
       const ranked = rank(policy, usage, { activity: req.activity, dataTier: req.dataTier, caller: req.caller.intent, gateState: this.gateRead(), ...(req.named ? { named: route.model } : {}) }, new Date(this.now()));
       if (ranked.blocked.some(b => resolveBalance(policy.balance).gate.premium.includes(b.model) && /ask[- ]first/.test(b.why))) this.gateFallbackJobs.add(id);
     }
-    this.submitted.set(id, chain ?? { req, hops: [req.route], durable: !!submission });
+    this.submitted.set(id, chain ? { ...chain, ...(requestedRoute ? { req } : {}) } : { req, hops: [req.route], durable: !!submission });
     const stamp = req.stamp ?? req.caller.stamp ?? {};
     const { summary, name } = this.stampJob(id, stamp, route.model);
     if (this.d.summarizer && !coding && (!summary || !name)) {
@@ -1708,7 +1721,7 @@ export class Supervisor {
     if (!store.conversation(name)) store.insertConversation({ name, route: rec.route, adapter: rec.adapter, nativeId: sessionId, cwd: rec.cwd, tools: rec.tools, turns: 1, createdAt: at, lastUsedAt: at });
     const file = held.req.expectFile;
     const text = `Your last turn ended before the file ${file} was written, so the task is not finished. Carry on from where you stopped. If you started background work, wait for it with a command that blocks until it exits instead of ending your turn, then finish by writing ${file}.`;
-    const submitted = this.submitTo({ ...held.req, prompt: { text }, conversation: name, persistPrompt: false, allow: ['unpicked'] }, { req: held.req, hops: held.hops, resumes: resumes + 1 });
+    const submitted = this.submitTo({ ...held.req, prompt: { text }, conversation: name, persistPrompt: false, allow: ['unpicked'] }, { ...held, resumes: resumes + 1 });
     if ('rejected' in submitted) { store.forgetConversation(name); store.event(rec.id, 'resume_refused', submitted.rejected.reason, at); return; }
     store.linkRetry(rec.id, submitted.id);
     store.event(rec.id, 'resumed', `ended its turn without ${file}; resumed as ${submitted.id}`, at);

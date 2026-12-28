@@ -99,8 +99,8 @@ it('recovers one durable job after a lost receipt, new MCP session, and service 
     expect(duplicates.map(reply => reply.structuredContent)).toMatchObject([{ id, state: 'accepted' }, { id, state: 'accepted' }]);
     const conflict = await next.client.callTool({ name: 'augur_run', arguments: { ...args, prompt: 'SLEEP 0' } });
     expect(conflict).toMatchObject({ isError: true, structuredContent: { requestId, rejected: { code: 'bad_request' } } });
-    const unpicked = await next.client.callTool({ name: 'augur_run', arguments: { ...args, request_id: randomUUID() } });
-    expect(unpicked).toMatchObject({ isError: true, structuredContent: { rejected: { code: 'not_picked' } } });
+    const missing = await next.client.callTool({ name: 'augur_run', arguments: { ...args, route: 'missing', request_id: randomUUID() } });
+    expect(missing).toMatchObject({ isError: true, structuredContent: { rejected: { code: 'unknown_route' } } });
     expect(service.store.list()).toMatchObject([{ id, caller: { session: 'first' } }]);
     writeFileSync(release, '');
     await vi.waitFor(async () => {

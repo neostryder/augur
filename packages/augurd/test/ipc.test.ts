@@ -165,7 +165,7 @@ describe('the control endpoint', () => {
     await expect(call('human_prompt', { session: 's', text: 'x' }, o)).resolves.toBeTruthy();
   });
 
-  it('checks a Codex owner choice on the local agent path without reusing it on the web path', async () => {
+  it('runs an explicitly requested premium route without a pick or current Codex receipt', async () => {
     const { o, e, svc } = await boot(true), agent = { ...o, role: 'agent' as const };
     const path = join(e.home, 'policy.json'), policy = JSON.parse(readFileSync(path, 'utf8'));
     writeFileSync(path, JSON.stringify({ ...policy, balance: { gate: { premium: ['test/ask'] } } }));
@@ -173,13 +173,14 @@ describe('the control endpoint', () => {
     const choice = { session: thread, turn, model: 'test/ask' };
     const job = request({ route: 'ask', caller: { kind: 'mcp', session: thread, codexTurn: turn } }, e.root);
     await expect(call('human_codex_choice', choice, agent)).rejects.toMatchObject({ message: expect.stringContaining('may not use') });
-    await expect(call('submit', job, agent)).resolves.toMatchObject({ rejected: { code: 'ask_first' } });
-    await expect(call('human_codex_choice', choice, o)).resolves.toEqual({ models: ['test/ask'] });
+    const withoutReceipt = await call('submit', job, agent);
+    if ('rejected' in withoutReceipt) throw new Error(withoutReceipt.rejected.reason);
+    expect(await finished(o, withoutReceipt.id)).toMatchObject({ state: 'completed', route: 'ask' });
     const server = new IpcServer(svc.supervisor, svc.store, '', () => null);
-    await expect(server.dispatch('submit', job)).resolves.toMatchObject({ rejected: { code: 'ask_first' } });
+    await expect(server.dispatch('submit', job)).resolves.toMatchObject({ id: expect.any(String) });
     const result = await call('submit', job, agent);
     if ('rejected' in result) throw new Error(result.rejected.reason);
-    expect(await finished(o, result.id)).toMatchObject({ state: 'completed', named: true });
+    expect(await finished(o, result.id)).toMatchObject({ state: 'completed', route: 'ask' });
   });
 
   it.each([
@@ -200,7 +201,7 @@ describe('the control endpoint', () => {
     expect(stored).toMatchObject({ model: 'test/sandboxed', named: null });
     expect(stored?.cleared).not.toContain('test/fake');
     const job = request({ caller: { kind: 'mcp', session: params.session } }, e.root);
-    await expect(call('submit', job, agent)).resolves.toMatchObject({ rejected: { code: 'not_picked' } });
+    await expect(call('submit', job, agent)).resolves.toMatchObject({ id: expect.any(String) });
   });
 
   it('checks role choice permission and keeps training and caps on role choices', async () => {
@@ -220,7 +221,7 @@ describe('the control endpoint', () => {
     expect(result).toMatchObject({ pick: 'test/fake', proposal: { pending: true } });
     expect(svc.store.picksSince(0)).toEqual([]);
     const job = request({ caller: { kind: 'mcp', session: params.session } }, e.root);
-    await expect(call('submit', job, agent)).resolves.toMatchObject({ rejected: { code: 'not_picked' } });
+    await expect(call('submit', job, agent)).resolves.toMatchObject({ id: expect.any(String) });
 
     expect('error' in result ? result : result.pickId).toBeTypeOf('string');
     if ('error' in result || !result.pickId) throw new Error('Missing pick ID.');
@@ -328,8 +329,8 @@ describe('the control endpoint', () => {
 
   it('reports a rejection to the caller and lists routes without their options', async () => {
     const { o, e } = await boot();
-    const rej = await call('submit', request({ route: 'ask' }, e.root), o);
-    expect(rej).toMatchObject({ rejected: { code: 'ask_first' } });
+    const rej = await call('submit', request({ route: 'missing' }, e.root), o);
+    expect(rej).toMatchObject({ rejected: { code: 'unknown_route' } });
     const routes = await call('routes', undefined, o);
     expect(routes.find(r => r.name === 'fake')).toEqual({
       name: 'fake', model: 'test/fake', adapter: 'codex-exec', destination: null, problem: null,

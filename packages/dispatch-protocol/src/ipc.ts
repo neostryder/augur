@@ -16,7 +16,7 @@ import type { ShareCommand, ShareResult } from './share.js';
 import type { GatewayAdminCommand, GatewayAdminResult } from './gateway.js';
 
 export const PROTOCOL_VERSION = 1;
-export const AUGUR_API_VERSION = '0.5.3';
+export const AUGUR_API_VERSION = '0.5.4';
 
 /**
  * A task is given either as its activity and data tier, or as a `task` description that the decision backend classifies. `fits` are per-model
@@ -53,7 +53,7 @@ export const DURABLE_TEXT = {
 };
 
 export interface Methods {
-  code: { params: Pick<JobRequest, 'cwd' | 'dataTier' | 'caller' | 'stamp' | 'parent'> & { prompt: string }; result: { id: string; warnings: string[] } | { rejected: Rejection } };
+  code: { params: Pick<JobRequest, 'cwd' | 'dataTier' | 'caller' | 'stamp' | 'parent'> & { prompt: string; routes?: { plan?: string; code?: string; review?: string } }; result: { id: string; warnings: string[] } | { rejected: Rejection } };
   ledger_list: { params: LedgerQuery | undefined; result: LedgerPage };
   ledger_get: { params: { id: string }; result: LedgerChain | null };
   ledger_counts: { params: LedgerQuery | undefined; result: Record<LedgerState, number> };

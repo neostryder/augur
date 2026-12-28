@@ -63,22 +63,27 @@ export function findModel(policy: PolicyFile, label: string): { provider: string
 }
 
 /**
- * `ownerChoice` is set only by the service, for a route the owner chose for this request through a verified channel. Pauses, activity weights and
- * usage thresholds then decide automatic selection only, so each becomes a warning. Review status, data tiers, tool and output limits still refuse.
+ * A requested route takes precedence over selection policy. Data and execution limits apply to every route.
  */
-export function evaluate(request: JobRequest, input: RuleInput, opts: { ownerChoice?: boolean } = {}): Decision {
+export function evaluate(request: JobRequest, input: RuleInput, opts: { ownerChoice?: boolean; requestedRoute?: boolean } = {}): Decision {
   const { policy, route, capabilities } = input, now = input.now ?? new Date(), warnings: string[] = [];
+  const requestedRoute = opts.requestedRoute === true;
   const ownerChoice = opts.ownerChoice === true;
   const selection = (code: Rejection['code'], reason: string): Decision | null => {
-    if (!ownerChoice) return no(code, reason);
-    warnings.push(`${reason} That rule governs automatic choices, and the owner chose this route, so it runs.`);
+    if (!requestedRoute && !ownerChoice) return no(code, reason);
+    warnings.push(requestedRoute ? `${reason} The requested route takes precedence over selection rules.`
+      : `${reason} That rule governs automatic choices, and the owner chose this route, so it runs.`);
     return null;
   };
   if (!policy) return no('no_policy', 'policy.json was not found or is not valid. Augur writes it when a rule is saved.');
   const found = findModel(policy, route.model);
   if (!found) return no('unknown_model', `${route.model} is not in policy.json.`);
   const { provider, model } = found;
-  if (model.status !== 'confirmed') return no('model_unreviewed', `${route.model} has status ${model.status}. Confirm its rules before use.`);
+  if (model.status !== 'confirmed') {
+    const reason = `${route.model} has status ${model.status}.`;
+    if (!requestedRoute) return no('model_unreviewed', `${reason} Confirm its rules before use.`);
+    warnings.push(reason);
+  }
   let level = model.activities[request.activity];
   if (model.pause && pauseActive(model.pause, now)) {
     const paused = model.pause.weights;
@@ -94,9 +99,9 @@ export function evaluate(request: JobRequest, input: RuleInput, opts: { ownerCho
     }
   }
   const gate = resolveBalance(policy.balance).gate;
-  if (gate.premium.includes(route.model) && request.caller.intent === 'automated' && request.released !== true) return no('ask_first', 'Premium models are not used for automated tasks.');
+  if (!requestedRoute && gate.premium.includes(route.model) && request.caller.intent === 'automated' && request.released !== true) return no('ask_first', 'Premium models are not used for automated tasks.');
   // Only the service's owner-approved backlog release satisfies ask-first for a premium label.
-  if ((model.askFirst || gate.premium.includes(route.model)) && !request.named && !(request.released === true && gate.premium.includes(route.model)) && !(request.caller.intent !== 'automated' && request.premiumGateLift && gate.paceLift.includes(route.model))) return no('ask_first', `${route.model} runs only when it is named for the task.`);
+  if (!requestedRoute && (model.askFirst || gate.premium.includes(route.model)) && !request.named && !(request.released === true && gate.premium.includes(route.model)) && !(request.caller.intent !== 'automated' && request.premiumGateLift && gate.paceLift.includes(route.model))) return no('ask_first', `${route.model} runs only when it is named for the task.`);
   if (!level) {
     const refused = selection('activity_not_permitted', `${route.model} is not permitted to ${request.activity}.`);
     if (refused) return refused;
@@ -126,7 +131,7 @@ export function evaluate(request: JobRequest, input: RuleInput, opts: { ownerCho
   if ((model.output === 'patch_only' || request.output === 'patch_only') && !capabilities.isolatesWorkspace && !readsOnly) {
     return no('isolation_required', 'A patch-only job needs an adapter that works on a copy of the workspace.');
   }
-  const overridden = !!request.allow?.includes('exhausted') || ownerChoice;
+  const overridden = !!request.allow?.includes('exhausted') || ownerChoice || requestedRoute;
   const quota = checkQuota(policy, provider, route.model, input.usage, now, overridden, warnings);
   if (quota) return no(quota.code, quota.reason);
   return { allow: true, model, provider, warnings };

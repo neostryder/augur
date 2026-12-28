@@ -88,6 +88,20 @@ function setup(failures = 0, config: Parameters<typeof makeEnv>[0] = {}, coderDe
 }
 
 describe('coding workflow', () => {
+  it('keeps assigned stage routes through a review retry without requiring a pick', async () => {
+    const { e, cwd, planned, policy, savePolicy } = setup(1);
+    const model = policy.providers.test!.models['test/fake']!;
+    model.askFirst = true;
+    model.pause = { until: '2099-01-01T00:00:00Z', weights: null };
+    policy.balance!.gate = { premium: ['test/fake'], paceLift: [] };
+    savePolicy();
+    const result = e.sup.code({ cwd, dataTier: 'internal', caller: { kind: 'mcp', intent: 'automated' }, prompt: 'Change file.ts.',
+      routes: { plan: 'stray', code: 'stray', review: 'stray' } });
+    if ('rejected' in result) throw new Error(result.rejected.reason);
+    expect((await settled(e, result.id)).state).toBe('completed');
+    expect(planned.map(entry => entry.req.route)).toEqual(Array(5).fill('stray'));
+  });
+
   it.each([[0, 'completed'], [1, 'completed'], [3, 'failed']] as const)('settles with %i failed reviews as %s', async (failures, state) => {
     const { e, cwd, planned, start, sink } = setup(failures);
     const id = start(), job = await settled(e, id), rounds = Math.min(failures + 1, 3);

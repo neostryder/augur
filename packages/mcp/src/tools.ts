@@ -78,7 +78,7 @@ export interface RunArgs {
   request_id?: string;
   route: string; prompt: string; activity: string; data_tier: string; tools?: string; output?: string; cwd?: string; timeout_s?: number; wait_s?: number; runtime?: string;
   effort?: string; schema?: Record<string, unknown>; persistPrompt?: boolean; name?: string;
-  packs?: string[]; no_charter?: boolean; conversation?: string; attachments?: string[]; urgent?: boolean;
+  packs?: string[]; no_charter?: boolean; conversation?: string; attachments?: string[]; urgent?: boolean; failover?: boolean;
 }
 
 const WAIT_DEFAULT_S = 300, WAIT_MAX_S = 900, POLL_MS = 1500;
@@ -182,7 +182,7 @@ export function createTools(deps: McpDeps) {
     const stamp = { ...d.stamp, origin: 'mcp' as const, originLabel: 'augur-mcp', sessionId: sessionNow() };
     if (a.name !== undefined) stamp.name = nameLine(a.name);
     const req: JobRequest = { stamp, route: a.route, activity: activity as ActivityId, dataTier: dataTier as DataTier, tools: tools as ToolTier, output: output as OutputMode, cwd: a.cwd ?? d.cwd,
-      ...(runtime ? { runtime } : {}),
+      ...(runtime ? { runtime } : {}), ...(a.failover === true ? { failover: true } : {}),
       ...(a.effort !== undefined ? { effort: a.effort } : {}), ...(a.schema !== undefined ? { schema: a.schema } : {}),
       ...(a.persistPrompt !== undefined ? { persistPrompt: a.persistPrompt } : {}),
       prompt: { text: a.prompt }, ...(a.timeout_s ? { timeoutS: a.timeout_s } : {}), ...(a.packs ? { packs: a.packs } : {}), ...(a.no_charter ? { noCharter: true } : {}), ...(a.conversation ? { conversation: a.conversation } : {}),
@@ -208,7 +208,7 @@ export function createTools(deps: McpDeps) {
     return waitForSubmission(sub, a.wait_s);
   }
 
-  async function code(a: { prompt: string; data_tier: string; cwd?: string; wait_s?: number; name?: string }): Promise<ToolResult> {
+  async function code(a: { prompt: string; data_tier: string; cwd?: string; wait_s?: number; name?: string; routes?: Methods['code']['params']['routes'] }): Promise<ToolResult> {
     const dataTier = oneOf(DATA_TIERS, a.data_tier);
     if (!dataTier || !a.prompt.trim()) return fail('Give a coding request and its data tier.');
     const stamp = { ...d.stamp, origin: 'mcp' as const, originLabel: 'augur-mcp', sessionId: sessionNow() };
@@ -216,6 +216,7 @@ export function createTools(deps: McpDeps) {
     let sub;
     try {
       sub = await d.call('code', { prompt: a.prompt, dataTier, cwd: a.cwd ?? d.cwd, stamp,
+        ...(a.routes ? { routes: a.routes } : {}),
         caller: { kind: 'mcp', label: 'augur-mcp', session: agentSession(), intent: 'automated' } }, d.opts);
     } catch (e) { return fail(e instanceof Error ? e.message : String(e)); }
     return waitForSubmission(sub, a.wait_s);

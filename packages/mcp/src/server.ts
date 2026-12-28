@@ -23,6 +23,7 @@ const runSchema = z.object({
   persistPrompt: z.boolean().optional().describe(REPLAY_TEXT.persistPrompt),
   route: z.string().describe('A route name from augur_pick or augur_models.'),
   runtime: z.enum(JOB_RUNTIMES).optional().describe('Choose the harnessed or bare runtime. A paired route defaults to its harness. The call returns an error if the selected runtime is unavailable.'),
+  failover: z.boolean().optional().describe('Allow configured fallback routes. By default the job stays on the requested route.'),
   prompt: z.string().describe('The full prompt for the model.'),
   name: z.string().optional().describe('Job name, limited to 10 words and 80 ASCII characters. Defaults to AUGUR_NAME.'),
   activity: z.enum(ACTIVITIES).describe('What the work is.'),
@@ -135,10 +136,11 @@ export function buildServer(tools: Tools, version: string, opts?: { sessionOf?: 
 
   server.registerTool('augur_code', {
     title: 'Plan, code, and review',
-    description: 'Runs a coding workflow and returns its parent job. The service picks routes, writes changes in a job folder, and attaches the final review to the parent.',
+    description: 'Runs a coding workflow and returns its parent job. Supply routes for assigned stages. The service picks routes for open stages, writes changes in a job folder, and attaches the final review to the parent.',
     inputSchema: {
       prompt: z.string().min(1).describe('The coding request.'),
       data_tier: z.enum(DATA_TIERS).describe('The most sensitive data the request or folder contains.'),
+      routes: z.strictObject({ plan: z.string().min(1).optional(), code: z.string().min(1).optional(), review: z.string().min(1).optional() }).optional().describe('Exact Augur route for each assigned stage.'),
       cwd: z.string().optional().describe('The source folder. Defaults to the server folder.'),
       wait_s: z.number().int().min(0).max(900).optional().describe('Seconds to wait for the workflow. Defaults to 300.'),
       name: z.string().optional().describe('Parent job name. Defaults to AUGUR_NAME.'),
