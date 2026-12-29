@@ -52,7 +52,7 @@ describe('browser job access', () => {
       ...lookup(), id: first, rootJobId: other, parentJobId: other, cwd: 'C:/workspace/child', route: 'test',
       ledger: { stamp: {}, name: 'Check changelog', summary: 'Find supported versions.' },
     } as JobRecord;
-    const bridge = new BrowserBridge('fixture', id => id === other ? root : job, id => id === 'research-session' ? 'Research chat' : undefined);
+    const bridge = new BrowserBridge('fixture', id => id === other ? root : job, id => id === 'research-session' ? 'Research chat' : undefined, id => id === other ? 'Tools' : undefined);
     bridge.poll({ profile });
     const pending = bridge.call(bridge.grant(first), { job: first, action: 'open', url: 'https://example.com', purpose: 'Read the release notes.' });
     const { action } = bridge.poll({ profile });

@@ -16,8 +16,6 @@ interface BrowserConnection { profile?: string; connection?: string }
 
 const PUBLICATION_LIMIT = 128 * 1024;
 const HEARTBEAT_MS = 8_000;
-const browserProject = (value: unknown): string | undefined => typeof value === 'string'
-  ? value.replace(/\s+/g, ' ').trim().slice(0, 256) || undefined : undefined;
 
 /** In-memory queue. A disconnected action is never automatically replayed. */
 export class BrowserBridge {
@@ -29,7 +27,8 @@ export class BrowserBridge {
   private readonly enrolled = new Set<string>();
 
   constructor(private readonly secret: string, private readonly job: (id: string) => JobRecord | null,
-    private readonly titleOf: (id: string | undefined) => string | undefined = () => undefined) {}
+    private readonly titleOf: (id: string | undefined) => string | undefined = () => undefined,
+    private readonly projectOf: (id: string) => string | undefined = () => undefined) {}
 
   grant(id: string): string {
     return createHmac('sha256', this.secret).update('browser-job:').update(id).digest('hex');
@@ -87,7 +86,7 @@ export class BrowserBridge {
       summary: job.ledger?.summary,
       ...(ownerVisible ? {
         chat: stamp?.sessionTitle || this.titleOf(stamp?.sessionId ?? owner.caller?.session),
-        project: browserProject(owner.caller?.project) || browserProject(job.caller?.project),
+        project: this.projectOf(owner.id) ?? (owner.id === id ? undefined : this.projectOf(id)),
         workspace: owner.cwd?.split(/[\\/]+/).filter(Boolean).at(-1),
       } : {}),
       parent: parentName || job.parentJobId?.slice(0, 6),

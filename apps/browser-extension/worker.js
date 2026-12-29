@@ -216,7 +216,7 @@ async function requireSite(action, target, rememberRequest) {
   const job = jobOf(action.job);
   if (job.origins.includes(target.origin) && await chrome.permissions.contains({ origins: [target.permission] })) return true;
   if (!rememberRequest) throw new Error('Open the Augur side panel to approve this site.');
-  state.requests[action.id] = { action, origin: target.origin, expires: Date.now() + 75_000 };
+  state.requests[action.id] = { action, origin: target.origin, path: new URL(target.url).pathname, expires: Date.now() + 75_000 };
   await publish();
   setTimeout(() => enqueue(() => decide(action.id, false)), 75_000);
   return false;
@@ -230,7 +230,7 @@ async function requestInteraction(action, tab, page) {
     throw new Error('Read the current page before using a control.');
   }
   state.requests[action.id] = {
-    action, origin: site(page.url).origin, expires: Date.now() + 75_000,
+    action, origin: site(page.url).origin, path: new URL(page.url).pathname, expires: Date.now() + 75_000,
     interaction: { label: control.label, documentId: page.documentId },
   };
   await publish();
