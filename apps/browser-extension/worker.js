@@ -1,8 +1,9 @@
 import { captureVisiblePage, site } from './site.js';
+import { PAGE_CUE_PORT, showPageCues } from './page-cues.js';
 
 const HOST = 'com.augur.browser';
 const key = 'browserState';
-const state = { jobs: {}, connected: false, enabled: false, keepTabs: false, message: '', requests: {} };
+const state = { jobs: {}, connected: false, enabled: false, keepTabs: false, pageCues: true, message: '', requests: {} };
 let profile;
 let port;
 let timer;
@@ -12,16 +13,20 @@ let reconnectDelay = 2_500;
 let operations = Promise.resolve();
 const pending = new Map();
 const observed = new Map();
+const cuePorts = new Map();
+const debuggedTabs = new Map();
+const indicatorRefreshes = new Map();
 const ready = initialize();
 
 async function initialize() {
-  const preferences = await chrome.storage.local.get(['profile', 'enabled', 'keepTabs']);
+  const preferences = await chrome.storage.local.get(['profile', 'enabled', 'keepTabs', 'pageCues']);
   const resume = (await chrome.storage.session.get(key))[key];
   profile = preferences.profile ?? crypto.randomUUID();
   if (!preferences.profile) await chrome.storage.local.set({ profile });
   state.jobs = resume?.jobs ?? {};
   state.enabled = preferences.enabled === true;
   state.keepTabs = preferences.keepTabs === true;
+  state.pageCues = preferences.pageCues !== false;
   await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
   await chrome.alarms.create('reconnect', { periodInMinutes: 0.5 });
   if (state.enabled) connect();
@@ -65,6 +70,7 @@ function connect() {
 
 function disconnected(message) {
   state.connected = false;
+  void clearAllIndicators();
   state.message = message ? `${message} Check that Augur Desktop is running and its browser host is registered.` : '';
   for (const waiter of pending.values()) {
     clearTimeout(waiter.timer);
@@ -128,7 +134,10 @@ async function poll() {
         if (job.ended || job.status === 'stopped') continue;
         for (const id of job.tabs) {
           const tab = await ownedTab(job, id).catch(() => null);
-          if (tab) await navigationRules(id, job.origins);
+          if (tab) {
+            await navigationRules(id, job.origins);
+            await refreshTabIndicators(job, id);
+          }
         }
       }
     });
@@ -138,6 +147,7 @@ async function poll() {
     }
   } catch (error) {
     state.connected = false;
+    void clearAllIndicators();
     if (port) state.message = error.message;
     await publish();
   } finally {
@@ -200,8 +210,10 @@ async function navigationRules(tab, origins) {
 
 async function releaseTab(job, id) {
   observed.delete(id);
+  await clearTabIndicators(id);
   job.tabs = job.tabs.filter(tab => tab !== id);
   if (!job.ended && job.status !== 'stopped') job.status = 'paused';
+  await Promise.all(job.tabs.map(clearTabIndicators));
   await navigationRules(id);
   await publish();
 }
@@ -211,6 +223,122 @@ async function currentDocument(tabId) {
   if (!document?.documentId || !document.url) throw new Error('The tab has no active page.');
   return document;
 }
+
+function activeIndicators(job) {
+  return state.enabled && state.connected && job && !job.ended && job.status === 'active';
+}
+
+function disconnectCue(tabId) {
+  const cue = cuePorts.get(tabId);
+  cuePorts.delete(tabId);
+  cue?.disconnect();
+}
+
+async function clearTabIndicators(tabId) {
+  indicatorRefreshes.delete(tabId);
+  disconnectCue(tabId);
+  const entry = debuggedTabs.get(tabId);
+  if (!entry) return;
+  debuggedTabs.delete(tabId);
+  if (entry.attached) await chrome.debugger.detach({ tabId }).catch(() => {});
+}
+
+function clearAllIndicators() {
+  return Promise.all([...new Set([...cuePorts.keys(), ...debuggedTabs.keys(), ...indicatorRefreshes.keys()])].map(clearTabIndicators));
+}
+
+async function refreshTabIndicators(job, tabId) {
+  if (!activeIndicators(job)) return clearTabIndicators(tabId);
+  const refresh = {};
+  indicatorRefreshes.set(tabId, refresh);
+  const stillActive = () => indicatorRefreshes.get(tabId) === refresh && activeIndicators(job) && job.tabs.includes(tabId);
+  const stillOnPage = async document => {
+    const [tab, current] = await Promise.all([ownedTab(job, tabId), currentDocument(tabId)]);
+    return stillActive() && tab.status === 'complete' && !tab.pendingUrl && current.documentId === document.documentId;
+  };
+  try {
+    const document = await currentDocument(tabId);
+    const target = site(document.url);
+    if (!job.origins.includes(target.origin) || !await chrome.permissions.contains({ origins: [target.permission] }) ||
+        !await stillOnPage(document) || !stillActive()) return clearTabIndicators(tabId);
+    if (!debuggedTabs.has(tabId)) {
+      const entry = { attached: false };
+      debuggedTabs.set(tabId, entry);
+      let attached = false;
+      try {
+        await chrome.debugger.attach({ tabId }, '1.3');
+        attached = true;
+      } catch {
+        if (debuggedTabs.get(tabId) === entry) debuggedTabs.delete(tabId);
+      }
+      if (!stillActive()) {
+        // A cleanup can land before the browser finishes attaching.
+        if (attached) await chrome.debugger.detach({ tabId }).catch(() => {});
+        return;
+      }
+      if (debuggedTabs.get(tabId) === entry) entry.attached = true;
+      if (!await stillOnPage(document) || !stillActive()) return clearTabIndicators(tabId);
+    }
+    if (state.pageCues && !cuePorts.has(tabId)) {
+      await chrome.scripting.executeScript({
+        target: { tabId, documentIds: [document.documentId] }, func: showPageCues,
+        args: [target.origin, PAGE_CUE_PORT, 'Augur is controlling this page'],
+      });
+    }
+  } catch {
+    await clearTabIndicators(tabId);
+  } finally {
+    if (indicatorRefreshes.get(tabId) === refresh) indicatorRefreshes.delete(tabId);
+  }
+}
+
+chrome.runtime.onConnect.addListener(connection => {
+  if (connection.name !== PAGE_CUE_PORT) return;
+  const tab = connection.sender?.tab;
+  const owner = Object.values(state.jobs).find(job => job.tabs.includes(tab?.id));
+  if (connection.sender?.id !== chrome.runtime.id || connection.sender?.frameId !== 0 || tab?.incognito ||
+      !activeIndicators(owner) || !state.pageCues || !tab || tab.groupId !== owner.group) {
+    connection.disconnect();
+    return;
+  }
+  disconnectCue(tab.id);
+  cuePorts.set(tab.id, connection);
+  connection.onDisconnect.addListener(() => { if (cuePorts.get(tab.id) === connection) cuePorts.delete(tab.id); });
+});
+
+chrome.debugger.onDetach.addListener(({ tabId }, reason) => {
+  if (!debuggedTabs.delete(tabId)) return;
+  disconnectCue(tabId);
+  if (reason !== 'canceled_by_user') return;
+  const job = Object.values(state.jobs).find(item => item.tabs.includes(tabId));
+  if (!activeIndicators(job)) return;
+  job.status = 'paused';
+  void enqueue(async () => {
+    await Promise.all(job.tabs.map(clearTabIndicators));
+    await publish();
+  });
+});
+
+chrome.webNavigation.onBeforeNavigate.addListener(({ tabId, frameId }) => {
+  if (frameId === 0) void clearTabIndicators(tabId);
+});
+
+chrome.webNavigation.onCompleted.addListener(({ tabId, frameId }) => {
+  if (frameId !== 0) return;
+  void ready.then(() => enqueue(async () => {
+    const job = Object.values(state.jobs).find(item => item.tabs.includes(tabId));
+    if (job) await refreshTabIndicators(job, tabId);
+  }));
+});
+
+chrome.permissions.onRemoved.addListener(({ origins }) => {
+  if (!origins?.length) return;
+  const cleared = clearAllIndicators();
+  void ready.then(() => enqueue(async () => {
+    await cleared;
+    for (const job of Object.values(state.jobs)) for (const tab of job.tabs) await refreshTabIndicators(job, tab);
+  }));
+});
 
 async function requireSite(action, target, rememberRequest) {
   const job = jobOf(action.job);
@@ -259,6 +387,7 @@ async function perform(action, rememberRequest) {
   if (action.action === 'close') {
     await native('browser_claim', { id: action.id });
     await ownedTab(job, tab.id);
+    await clearTabIndicators(tab.id);
     await chrome.tabs.remove(tab.id);
     await navigationRules(tab.id);
     observed.delete(tab.id);
@@ -307,10 +436,14 @@ async function perform(action, rememberRequest) {
   await ownedTab(job, tab.id);
   if (action.action === 'navigate') {
     observed.delete(tab.id);
+    await clearTabIndicators(tab.id);
     await navigationRules(tab.id, job.origins);
     await chrome.tabs.update(tab.id, { url: target.url });
     return { tab: tab.id, origin: target.origin };
   }
+  await refreshTabIndicators(job, tab.id);
+  await ownedTab(jobOf(action.job), tab.id);
+  jobOf(action.job);
   const [result] = await chrome.scripting.executeScript({
     target: { tabId: tab.id, documentIds: [document.documentId] }, func: captureVisiblePage, args: [target.origin],
   });
@@ -331,10 +464,21 @@ async function performInteraction(action, job, request) {
   await native('browser_claim', { id: action.id });
   await ownedTab(jobOf(action.job), tab.id);
   await navigationRules(tab.id, job.origins);
+  await refreshTabIndicators(job, tab.id);
+  await ownedTab(jobOf(action.job), tab.id);
+  const interaction = { kind: action.action, control: action.control, label: request.interaction.label };
+  const source = { target: { tabId: tab.id, documentIds: [page.documentId] }, func: captureVisiblePage };
+  if (cuePorts.has(tab.id)) {
+    const [preview] = await chrome.scripting.executeScript({
+      ...source, args: [target.origin, { ...interaction, preview: true }],
+    }).catch(() => []);
+    if (preview?.result) await new Promise(resolve => setTimeout(resolve, 160));
+    await ownedTab(jobOf(action.job), tab.id);
+  }
   observed.delete(tab.id);
+  jobOf(action.job);
   const [result] = await chrome.scripting.executeScript({
-    target: { tabId: tab.id, documentIds: [page.documentId] }, func: captureVisiblePage,
-    args: [target.origin, { kind: action.action, control: action.control, text: action.text, label: request.interaction.label }],
+    ...source, args: [target.origin, { ...interaction, text: action.text }],
   });
   if (!result?.result?.changed) throw new Error('The page or control changed. Read the page again.');
   job.activity = action.action === 'press' ? 'Pressed approved button' : 'Filled approved field';
@@ -370,6 +514,7 @@ async function finish(id) {
   const job = state.jobs[id];
   if (!job || job.ended) return;
   job.ended = true;
+  await Promise.all(job.tabs.map(clearTabIndicators));
   for (const [request, entry] of Object.entries(state.requests)) if (entry.action.job === id) delete state.requests[request];
   if (!state.keepTabs) await closeOwned(job);
   else for (const tab of job.tabs) await navigationRules(tab);
@@ -379,6 +524,7 @@ async function finish(id) {
 async function closeOwned(job) {
   for (const id of job.tabs) {
     observed.delete(id);
+    await clearTabIndicators(id);
     const tab = await ownedTab(job, id).catch(() => null);
     if (tab) await chrome.tabs.remove(id).catch(() => {});
     await navigationRules(id).catch(() => {});
@@ -389,6 +535,7 @@ async function closeOwned(job) {
 chrome.tabs.onRemoved.addListener(id => {
   void ready.then(() => enqueue(async () => {
     observed.delete(id);
+    await clearTabIndicators(id);
     const owner = Object.values(state.jobs).find(job => job.tabs.includes(id));
     if (owner) {
       owner.tabs = owner.tabs.filter(tab => tab !== id);
@@ -399,10 +546,14 @@ chrome.tabs.onRemoved.addListener(id => {
 });
 
 chrome.tabs.onUpdated.addListener((id, change) => {
-  if (change.groupId === undefined) return;
+  if (change.groupId === undefined && change.status !== 'complete') return;
+  const owner = Object.values(state.jobs).find(job => job.tabs.includes(id));
+  if (owner && change.groupId !== undefined && owner.group !== change.groupId) void clearTabIndicators(id);
   void ready.then(() => enqueue(async () => {
     const job = Object.values(state.jobs).find(item => item.tabs.includes(id));
-    if (job && job.group !== change.groupId) await releaseTab(job, id);
+    if (!job) return;
+    if (change.groupId !== undefined && job.group !== change.groupId) await releaseTab(job, id);
+    else if (change.status === 'complete') await refreshTabIndicators(job, id);
   }));
 });
 
@@ -429,6 +580,11 @@ chrome.runtime.onMessage.addListener((message, sender, send) => {
     } else if (message.kind === 'keep-tabs') {
       state.keepTabs = message.enabled === true;
       await chrome.storage.local.set({ keepTabs: state.keepTabs });
+    } else if (message.kind === 'page-cues') {
+      state.pageCues = message.enabled === true;
+      await chrome.storage.local.set({ pageCues: state.pageCues });
+      if (!state.pageCues) for (const id of cuePorts.keys()) disconnectCue(id);
+      else for (const job of Object.values(state.jobs)) for (const id of job.tabs) await refreshTabIndicators(job, id);
     } else if (message.kind === 'decide') {
       await decide(message.id, message.approved);
     } else {
@@ -441,14 +597,19 @@ chrome.runtime.onMessage.addListener((message, sender, send) => {
         await chrome.tabs.update(tab.id, { active: true });
       } else if (message.kind === 'pause' && !job.ended && job.status !== 'stopped') {
         job.status = job.status === 'paused' ? 'active' : 'paused';
+        for (const id of job.tabs) await refreshTabIndicators(job, id);
       } else if (message.kind === 'revoke' && !job.ended && job.origins.includes(message.origin)) {
         job.origins = job.origins.filter(origin => origin !== message.origin);
         for (const id of job.tabs) {
           const tab = await ownedTab(job, id).catch(() => null);
-          if (tab) await navigationRules(id, job.origins);
+          if (tab) {
+            await navigationRules(id, job.origins);
+            await refreshTabIndicators(job, id);
+          }
         }
       } else if (message.kind === 'stop') {
         job.status = 'stopped';
+        await Promise.all(job.tabs.map(clearTabIndicators));
         for (const [id, request] of Object.entries(state.requests)) if (request.action.job === message.id) await decide(id, false);
         if (!state.keepTabs) await closeOwned(job);
         else for (const tab of job.tabs) await navigationRules(tab);

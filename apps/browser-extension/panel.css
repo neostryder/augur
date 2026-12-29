@@ -55,5 +55,5 @@ button:focus-visible, input:focus-visible, select:focus-visible { outline: 2px s
 button.primary, #connection { background: var(--accent-bg); color: var(--accent); border-color: transparent; font-weight: 650; }
 button.stop, #error { color: var(--danger); }
 footer label { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
-footer label:first-child { justify-content: flex-start; }
+footer label:has(input) { justify-content: flex-start; }
 [hidden] { display: none !important; }

@@ -385,6 +385,10 @@ Augur Browser opens new tabs in the background within collapsed purple job group
 
 Chat titles use local Codex or Claude titles where available, and the project comes from `augur run --project` or the `augur_run` `project` parameter, with unstamped projects falling back to a labeled workspace folder.
 
+Augur attaches the debugger only to active tabs it owns on approved sites and detaches on pause, stop, or handoff. Chrome may show the warning across windows, and dismissing it pauses browsing if that causes the detach.
+
+A violet glow marks the page edge, and a distinct pointer marks the field or button Augur is acting on without replacing your mouse cursor. Use **Show Augur status visuals on pages** in the side panel to set whether pages show those cues.
+
 <!-- adapter-reference:start -->
 
 | Job request field | CLI option | Value | What it does |

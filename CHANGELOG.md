@@ -6,6 +6,8 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ### Added
 
+- [Visible] [UI] Augur shows its name in the browser's native debugger warning, with a violet edge glow and a distinct pointer on active job tabs. You may need to accept the new debugger permission when updating.
+
 - [Visible] [UI] Augur Browser now shows job ownership in purple tab groups and adds the requested action, destination path, optional purpose, and source details to approvals.
 
 - [Visible] [Platform] A trusted local Codex hook can now record your explicit model choice for a single turn with `augur note-codex-choice --session <thread UUID> --turn <turn UUID>`. A recorded choice runs on that exact route and prevents implicit fallback. A pause, a missing activity weight, or a usage or pace threshold that steers automatic selection becomes a warning on that run instead of a refusal. Review status, data tiers, tool and output limits, route budgets and availability still refuse it.
