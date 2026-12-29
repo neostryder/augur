@@ -28,6 +28,14 @@ function button(label, callback, className) {
   return control;
 }
 
+function attribution(card, rows) {
+  const list = textNode('dl', '', 'attribution');
+  for (const [label, value] of rows) {
+    if (value) list.append(textNode('dt', label), textNode('dd', value));
+  }
+  card.append(list);
+}
+
 function approvals(requests) {
   element('approvals').hidden = !requests.length;
   return requests.map(([id, request]) => {
@@ -43,11 +51,26 @@ function approvals(requests) {
       }
       await send({ kind: 'decide', id, approved });
     }, 'primary'), button('Deny', () => send({ kind: 'decide', id, approved: false })));
-    const job = `Job ${request.action.job.slice(0, 6)}`;
+    const context = request.action.context ?? current.jobs?.[request.action.job]?.context ?? {};
+    const idLabel = `Job ${request.action.job.slice(0, 6)}`;
     const operation = request.action.action === 'press' ? 'press' : 'fill';
-    card.append(textNode('strong', request.origin), textNode('p', request.interaction
-      ? `${job} wants to ${operation} "${request.interaction.label}".`
-      : `${job} may read this site and send page content to its model.`, 'detail'));
+    const plan = request.interaction ? `${operation === 'press' ? 'Click' : 'Fill'} "${request.interaction.label}" in an existing Augur tab.`
+      : request.action.action === 'open' ? 'Open a new background tab in the Augur group.'
+      : request.action.action === 'navigate' ? 'Go to this site in an existing Augur tab.'
+      : 'Read the current page in an Augur tab.';
+    card.append(textNode('strong', request.origin));
+    attribution(card, [
+      ['Tab plan', plan],
+      ['Purpose (from job)', request.action.purpose],
+      ['Job summary', context.summary && context.summary !== request.action.purpose ? context.summary : null],
+      ['Job', context.name ? `${context.name} (${idLabel})` : idLabel],
+      ['Route', context.route],
+      ['Chat', context.chat || 'Not available'],
+      [context.project ? 'Parent project' : context.workspace ? 'Workspace folder' : 'Parent project', context.project || context.workspace || 'Not available'],
+      ['Parent job', context.parent],
+    ]);
+    if (!request.interaction) card.append(textNode('p',
+      `Allow for this job lets job ${request.action.job.slice(0, 6)} send page content from ${request.origin} to its model.`, 'detail'));
     if (request.action.action === 'fill') card.append(textNode('pre', request.action.text, 'preview'));
     card.append(actions);
     return card;
@@ -65,7 +88,7 @@ function jobs(entries) {
     if (!job.ended && job.status !== 'stopped') actions.append(
       button(job.status === 'paused' ? 'Resume' : 'Pause', () => send({ kind: 'pause', id })),
       button('Stop browsing', () => send({ kind: 'stop', id }), 'stop'));
-    card.append(textNode('strong', `Job ${id.slice(0, 6)}`),
+    card.append(textNode('strong', job.context?.name || `Job ${id.slice(0, 6)}`),
       textNode('p', `${status} · ${count} ${count === 1 ? 'tab' : 'tabs'}`, 'detail'), actions);
     if (!job.ended && job.origins.length) {
       const sites = textNode('details', '', 'sites');
@@ -89,6 +112,9 @@ function refresh(state) {
   element('connection').textContent = state.enabled ? 'Disconnect' : 'Connect';
   element('status').dataset.state = state.connected ? 'connected' : state.enabled ? 'waiting' : 'off';
   element('status-text').textContent = state.connected ? 'Connected to Augur' : state.enabled ? 'Waiting for Augur' : 'Disconnected';
+  const controlled = Object.values(state.jobs).filter(job => !job.ended && job.status === 'active').reduce((count, job) => count + job.tabs.length, 0);
+  element('control-status').textContent = state.connected && controlled ? `Augur controls ${controlled} ${controlled === 1 ? 'tab' : 'tabs'}` : '';
+  element('control-status').hidden = !element('control-status').textContent;
   element('message').textContent = state.message ?? '';
   element('message').hidden = !state.message;
   element('keep').checked = state.keepTabs;

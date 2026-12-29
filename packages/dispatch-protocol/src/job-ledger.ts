@@ -12,6 +12,7 @@ export type Attribution = 'stamped' | 'inferred' | 'unknown';
 export interface Stamp {
   sessionId?: string;
   sessionTitle?: string;
+  project?: string;
   origin?: OriginKind;
   originLabel?: string;
   pid?: number;
@@ -217,7 +218,7 @@ export interface LedgerDeliveryState {
 }
 
 export const STAMP_HEADERS: Readonly<Record<keyof Stamp, string>> = {
-  sessionId: 'X-Augur-Session', sessionTitle: 'X-Augur-Session-Title', origin: 'X-Augur-Origin',
+  sessionId: 'X-Augur-Session', sessionTitle: 'X-Augur-Session-Title', project: 'X-Augur-Project', origin: 'X-Augur-Origin',
   originLabel: 'X-Augur-Origin-Label', pid: 'X-Augur-Pid', parentPid: 'X-Augur-Parent-Pid', host: 'X-Augur-Host', summary: 'X-Augur-Summary',
   name: 'X-Augur-Name',
 };
@@ -292,7 +293,7 @@ export function stampFromHeaders(headers: Record<string, string | undefined>): S
 
 /** Environment keys outside the stamp are excluded from metadata. */
 export function stampFromEnv(env: Record<string, string | undefined>, origin: OriginKind): Stamp {
-  const wanted = { sessionId: env.AUGUR_SESSION, sessionTitle: env.AUGUR_SESSION_TITLE, origin: env.AUGUR_ORIGIN ?? origin, summary: env.AUGUR_SUMMARY, name: env.AUGUR_NAME === undefined ? undefined : nameLine(env.AUGUR_NAME) };
+  const wanted = { sessionId: env.AUGUR_SESSION, sessionTitle: env.AUGUR_SESSION_TITLE, project: env.AUGUR_PROJECT, origin: env.AUGUR_ORIGIN ?? origin, summary: env.AUGUR_SUMMARY, name: env.AUGUR_NAME === undefined ? undefined : nameLine(env.AUGUR_NAME) };
   const stamp = Object.fromEntries(Object.entries(wanted).filter(([, v]) => v !== undefined));
   if (!validStamp(stamp)) throw new Error('The job stamp is invalid.');
   return stamp;

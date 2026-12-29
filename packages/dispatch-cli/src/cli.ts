@@ -59,6 +59,7 @@ augur run <route> --prompt-file <file|-> | --prompt <text> [options]
   --cwd <dir>        working directory (default: current)
   --session <id>     session id; falls back to AUGUR_SESSION
   --session-title <t> session title; falls back to AUGUR_SESSION_TITLE
+  --project <name>    Parent project name in browser approvals. Defaults to AUGUR_PROJECT.
   --origin <kind>    origin kind; falls back to AUGUR_ORIGIN or cli
   --summary <line>   one ASCII line, at most 120 characters; falls back to AUGUR_SUMMARY
   --name <text>      job name, at most 10 words and 80 ASCII characters; falls back to AUGUR_NAME
@@ -656,7 +657,7 @@ async function conversationsCmd(p: Parsed, io: Io, opts: Opts, say: (h: string, 
 const conversationLine = (c: Conversation) => `${c.name}  ${c.route}  ${c.adapter}  ${c.turns}  ${new Date(c.lastUsedAt).toISOString().slice(0, 19)}Z`;
 function cliStamp(io: Io, opt: (name: string) => string | undefined, name: string | undefined): Stamp {
   const stamp = stampFromEnv({ AUGUR_SESSION: opt('session') ?? io.env.AUGUR_SESSION ?? io.env.CLAUDE_CODE_SESSION_ID, AUGUR_SESSION_TITLE: opt('session-title') ?? io.env.AUGUR_SESSION_TITLE,
-    AUGUR_ORIGIN: opt('origin') ?? io.env.AUGUR_ORIGIN, AUGUR_SUMMARY: opt('summary') ?? io.env.AUGUR_SUMMARY, AUGUR_NAME: name ?? io.env.AUGUR_NAME }, 'cli');
+    AUGUR_PROJECT: opt('project') ?? io.env.AUGUR_PROJECT, AUGUR_ORIGIN: opt('origin') ?? io.env.AUGUR_ORIGIN, AUGUR_SUMMARY: opt('summary') ?? io.env.AUGUR_SUMMARY, AUGUR_NAME: name ?? io.env.AUGUR_NAME }, 'cli');
   const result = { ...stamp, originLabel: 'augur', host: hostname(), pid: process.pid, parentPid: process.ppid };
   if (!validStamp(result)) throw new ServiceError('usage', 'The job stamp is invalid.');
   return result;

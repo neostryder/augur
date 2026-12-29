@@ -42,6 +42,30 @@ describe('browser job access', () => {
     await rejected;
   });
 
+  it('attributes a browser request to its root chat and project', async () => {
+    const root = {
+      ...lookup(), id: other, cwd: 'C:/workspace/Tools',
+      ledger: { stamp: { project: 'Tools', sessionTitle: 'Research chat' }, name: 'Compare releases' },
+    } as JobRecord;
+    const job = {
+      ...lookup(), id: first, rootJobId: other, parentJobId: other, cwd: 'C:/workspace/child', route: 'test',
+      ledger: { stamp: {}, name: 'Check changelog', summary: 'Find supported versions.' },
+    } as JobRecord;
+    const bridge = new BrowserBridge('fixture', id => id === other ? root : job);
+    bridge.poll({ profile });
+    const pending = bridge.call(bridge.grant(first), { job: first, action: 'open', url: 'https://example.com', purpose: 'Read the release notes.' });
+    const { action } = bridge.poll({ profile });
+    expect(action).toMatchObject({
+      purpose: 'Read the release notes.',
+      context: {
+        project: 'Tools', chat: 'Research chat', parent: 'Compare releases', workspace: 'Tools',
+        name: 'Check changelog', summary: 'Find supported versions.', route: 'test',
+      },
+    });
+    bridge.reply({ profile, id: action?.id, ok: true, value: { tab: 1 } });
+    await pending;
+  });
+
   it('keeps page interactions out of read-only jobs', () => {
     const bridge = new BrowserBridge('fixture', lookup);
     bridge.poll({ profile });
