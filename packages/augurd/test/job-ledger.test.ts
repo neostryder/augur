@@ -33,11 +33,23 @@ function job(localId = '1', over: Partial<LedgerJob> = {}): LedgerJob {
 }
 const page = (jobs: LedgerJob[], since = 0, more = false): NodeJobPage => ({ version: 1, node: 'alpha', events: jobs.map((job, i) => ({ seq: String(since + i + 1), at: 10, job })), next: String(since + jobs.length), more });
 const meta = (): LedgerMetadata => ({ stamp: {}, attribution: { session: 'unknown', origin: 'unknown', process: 'unknown', host: 'unknown' }, summary: '', summarySource: 'none', name: '', nameSource: 'none', model: null, compacted: false });
-function insert(store: Store, id = 'local') {
-  store.insert({ id, route: 'route', adapter: 'exec', activity: 'research', dataTier: 'public', tools: 'none', output: 'text_only', cwd: '/work', createdAt: 1, rootJobId: id, parentJobId: null, depth: 0, caller: { kind: 'cli' }, named: false, expectFile: null, timeoutS: null, harnessVersion: null, workspace: null });
+function insert(store: Store, id = 'local', project?: string) {
+  store.insert({ id, route: 'route', adapter: 'exec', activity: 'research', dataTier: 'public', tools: 'none', output: 'text_only', cwd: '/work', createdAt: 1, rootJobId: id, parentJobId: null, depth: 0, caller: { kind: 'cli', project }, named: false, expectFile: null, timeoutS: null, harnessVersion: null, workspace: null });
 }
 
 describe('the durable ledger', () => {
+  it('keeps browser project attribution local across a store reopen', () => {
+    const { dir, store } = fixture();
+    insert(store, 'browser-job', '  Private workspace label  ');
+    store.close();
+    const reopened = new Store(dir);
+    try {
+      expect(reopened.browserProject('browser-job')).toBe('Private workspace label');
+      expect(reopened.get('browser-job')?.caller).toEqual({ kind: 'cli' });
+      expect(JSON.stringify(reopened.ledger.changes())).not.toContain('Private workspace label');
+    } finally { reopened.close(); }
+  });
+
   it('uses the per-job index for job change lookups and deletions across both channels', () => {
     const { store } = fixture();
     store.db.exec(`with recursive rows(i) as (values(1) union all select i+1 from rows where i<10000)

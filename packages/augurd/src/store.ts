@@ -8,6 +8,7 @@ import type { Conversation, JobEvent, JobRecord, JobState, PickRecord, PromptRec
 
 interface Row {
   ledger: string | null;
+  browser_project: string | null;
   id: string; state: string; route: string; adapter: string; activity: string; data_tier: string; tools: string; output: string; cwd: string;
   created_at: number; started_at: number | null; ended_at: number | null; exit_code: number | null; reason: string | null; failure_code: string | null;
   root_job_id: string; parent_job_id: string | null; replay_of: string | null; depth: number; caller: string; named: number; harness_version: string | null;
@@ -95,6 +96,7 @@ export class Store {
       if (!have.has(name)) this.db.exec(`alter table jobs add column ${name} ${type}`);
     }
     if (!have.has('replay_of')) this.db.exec('alter table jobs add column replay_of text');
+    if (!have.has('browser_project')) this.db.exec('alter table jobs add column browser_project text');
     for (const name of ['request_id', 'request_fingerprint']) {
       if (!have.has(name)) this.db.exec(`alter table jobs add column ${name} text`);
     }
@@ -109,9 +111,11 @@ export class Store {
   close(): void { this.ledger.close(); this.db.close(); }
 
   insert(j: NewJob): void {
-    this.db.prepare(`insert into jobs(id,state,route,adapter,activity,data_tier,tools,output,cwd,created_at,root_job_id,parent_job_id,depth,caller,named,harness_version,expect_file,timeout_s,workspace,conversation,conversation_turn,released,replay_of,request_id,request_fingerprint)
-      values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(j.id, 'queued', j.route, j.adapter, j.activity, j.dataTier, j.tools, j.output, j.cwd, j.createdAt, j.rootJobId,
-      j.parentJobId, j.depth, JSON.stringify({ kind: j.caller.kind, ...(j.caller.label !== undefined ? { label: j.caller.label } : {}), ...(j.caller.session !== undefined ? { session: j.caller.session } : {}), ...(j.caller.interactive !== undefined ? { interactive: j.caller.interactive } : {}), ...(j.caller.intent !== undefined ? { intent: j.caller.intent } : {}) }), j.named ? 1 : 0, j.harnessVersion, j.expectFile, j.timeoutS, j.workspace, j.conversation ?? null, j.turn ?? null, j.released ? 1 : 0, j.replayOf ?? null, j.submission?.requestId ?? null, j.submission?.fingerprint ?? null);
+    const project = j.caller.project;
+    this.db.prepare(`insert into jobs(id,state,route,adapter,activity,data_tier,tools,output,cwd,created_at,root_job_id,parent_job_id,depth,caller,named,harness_version,expect_file,timeout_s,workspace,conversation,conversation_turn,released,replay_of,request_id,request_fingerprint,browser_project)
+      values(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).run(j.id, 'queued', j.route, j.adapter, j.activity, j.dataTier, j.tools, j.output, j.cwd, j.createdAt, j.rootJobId,
+      j.parentJobId, j.depth, JSON.stringify({ kind: j.caller.kind, ...(j.caller.label !== undefined ? { label: j.caller.label } : {}), ...(j.caller.session !== undefined ? { session: j.caller.session } : {}), ...(j.caller.interactive !== undefined ? { interactive: j.caller.interactive } : {}), ...(j.caller.intent !== undefined ? { intent: j.caller.intent } : {}) }), j.named ? 1 : 0, j.harnessVersion, j.expectFile, j.timeoutS, j.workspace, j.conversation ?? null, j.turn ?? null, j.released ? 1 : 0, j.replayOf ?? null, j.submission?.requestId ?? null, j.submission?.fingerprint ?? null,
+      typeof project === 'string' ? project.replace(/\s+/g, ' ').trim().slice(0, 256) || null : null);
   }
 
   submission(requestId: string): { id: string; fingerprint: string } | undefined {
@@ -120,6 +124,10 @@ export class Store {
 
   private row(id: string): Row | undefined { return this.db.prepare('select * from jobs where id=?').get(id) as Row | undefined; }
   get(id: string): JobRecord | null { const r = this.row(id); return r ? toRecord(r) : null; }
+  browserProject(id: string): string | undefined {
+    const row = this.db.prepare('select browser_project from jobs where id=?').get(id) as Pick<Row, 'browser_project'> | undefined;
+    return row?.browser_project ?? undefined;
+  }
   internal(id: string): { runnerPid: number | null; childPid: number | null; expectFile: string | null; timeoutS: number | null; purged: boolean } | null {
     const r = this.row(id); return r ? { runnerPid: r.runner_pid, childPid: r.child_pid, expectFile: r.expect_file, timeoutS: r.timeout_s, purged: r.purged === 1 } : null;
   }
