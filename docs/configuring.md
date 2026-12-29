@@ -379,6 +379,12 @@ To use Cloudflare Access on an API route, save the service token's client ID and
 
 The key is in plain text, so the file's mode is the only thing keeping it private. A key in the file store is not encrypted, and it is not protected by the operating system's credential store. Keep the file out of backups and out of any folder another user can read, and remember that `secrets.json` in the settings folder is the store, so it is as sensitive as the keys it holds.
 
+### Augur Browser
+
+Augur Browser opens new tabs in the background within collapsed purple job groups, and each approval shows the requested action, destination path, optional purpose, job, chat, parent job, and parent project while remaining scoped to its job.
+
+Chat titles use local Codex or Claude titles where available, and the project comes from `augur run --project` or the `augur_run` `project` parameter, with unstamped projects falling back to a labeled workspace folder.
+
 <!-- adapter-reference:start -->
 
 | Job request field | CLI option | Value | What it does |

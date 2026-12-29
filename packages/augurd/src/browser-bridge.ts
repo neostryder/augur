@@ -16,6 +16,8 @@ interface BrowserConnection { profile?: string; connection?: string }
 
 const PUBLICATION_LIMIT = 128 * 1024;
 const HEARTBEAT_MS = 8_000;
+const browserProject = (value: unknown): string | undefined => typeof value === 'string'
+  ? value.replace(/\s+/g, ' ').trim().slice(0, 256) || undefined : undefined;
 
 /** In-memory queue. A disconnected action is never automatically replayed. */
 export class BrowserBridge {
@@ -26,7 +28,8 @@ export class BrowserBridge {
   private readonly pending = new Map<string, Pending>();
   private readonly enrolled = new Set<string>();
 
-  constructor(private readonly secret: string, private readonly job: (id: string) => JobRecord | null) {}
+  constructor(private readonly secret: string, private readonly job: (id: string) => JobRecord | null,
+    private readonly titleOf: (id: string | undefined) => string | undefined = () => undefined) {}
 
   grant(id: string): string {
     return createHmac('sha256', this.secret).update('browser-job:').update(id).digest('hex');
@@ -74,16 +77,19 @@ export class BrowserBridge {
     const job = this.job(id);
     if (!job) return undefined;
     const root = job.rootJobId && job.rootJobId !== id ? this.job(job.rootJobId) : job;
-    const owner = root && (root.dataTier === 'public' || root.dataTier === 'internal') ? root : job;
+    const owner = root ?? job;
+    const ownerVisible = root && (owner.dataTier === 'public' || owner.dataTier === 'internal');
     const stamp = owner.ledger?.stamp;
     const parent = job.parentJobId ? this.job(job.parentJobId) : null;
     const parentName = parent && (parent.dataTier === 'public' || parent.dataTier === 'internal') ? parent.ledger?.name : undefined;
     return {
       name: job.ledger?.name,
       summary: job.ledger?.summary,
-      chat: stamp?.sessionTitle || job.ledger?.stamp.sessionTitle,
-      project: stamp?.project || job.ledger?.stamp.project,
-      workspace: owner.cwd?.split(/[\\/]+/).filter(Boolean).at(-1),
+      ...(ownerVisible ? {
+        chat: stamp?.sessionTitle || this.titleOf(stamp?.sessionId ?? owner.caller?.session),
+        project: browserProject(owner.caller?.project) || browserProject(job.caller?.project),
+        workspace: owner.cwd?.split(/[\\/]+/).filter(Boolean).at(-1),
+      } : {}),
       parent: parentName || job.parentJobId?.slice(0, 6),
       route: job.route,
     };

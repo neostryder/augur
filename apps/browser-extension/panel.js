@@ -59,8 +59,10 @@ function approvals(requests) {
       : request.action.action === 'navigate' ? 'Go to this site in an existing Augur tab.'
       : 'Read the current page in an Augur tab.';
     card.append(textNode('strong', request.origin));
+    const path = request.action.url ? new URL(request.action.url).pathname : '';
     attribution(card, [
       ['Tab plan', plan],
+      ['Destination path', path && path !== '/' ? path : null],
       ['Purpose (from job)', request.action.purpose],
       ['Job summary', context.summary && context.summary !== request.action.purpose ? context.summary : null],
       ['Job', context.name ? `${context.name} (${idLabel})` : idLabel],
