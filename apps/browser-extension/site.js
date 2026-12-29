@@ -28,6 +28,7 @@ export function captureVisiblePage(expectedOrigin, interaction) {
     const entry = globalThis.augurDocumentControls?.get(interaction.control);
     if (!entry || !enabled(entry.node) || kindOf(entry.node) !== interaction.kind || labelOf(entry.node) !== interaction.label ||
         (entry.destination !== undefined && entry.destination !== (entry.node.getAttribute('formaction') || entry.node.form?.action || location.href))) return null;
+    if (interaction.preview) return globalThis.augurPageCues?.pointAt(entry.node) ?? false;
     if (interaction.kind === 'press') entry.node.click();
     else {
       const prototype = entry.node instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;

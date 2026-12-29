@@ -119,6 +119,7 @@ function refresh(state) {
   element('message').textContent = state.message ?? '';
   element('message').hidden = !state.message;
   element('keep').checked = state.keepTabs;
+  element('page-cues').checked = state.pageCues !== false;
   element('requests').replaceChildren(...approvals(Object.entries(state.requests)));
   const entries = Object.entries(state.jobs).sort(([, a], [, b]) => b.firstSeen - a.firstSeen).slice(0, 12);
   element('jobs').replaceChildren(...jobs(entries));
@@ -126,6 +127,7 @@ function refresh(state) {
 
 element('connection').addEventListener('click', () => send({ kind: 'connection', enabled: !current.enabled }));
 element('keep').addEventListener('change', event => send({ kind: 'keep-tabs', enabled: event.target.checked }));
+element('page-cues').addEventListener('change', event => send({ kind: 'page-cues', enabled: event.target.checked }));
 element('theme').addEventListener('change', async event => {
   const theme = event.target.value;
   document.documentElement.dataset.theme = theme;
