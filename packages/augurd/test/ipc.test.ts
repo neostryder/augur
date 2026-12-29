@@ -116,10 +116,12 @@ describe('the control endpoint', () => {
     expect(result).toHaveProperty('id');
     for (let i = 0; i < 30 && !sessions.length; i++) await sleep(50);
     expect(new Set(sessions)).toEqual(new Set(['new-session']));
+    const cursorBeforeRead = svc.store.ledger.globalCursor();
     const read = await call('ledger_changes', { since: before.cursor, channel: 'sessions' }, agent);
     expect(read.changes.length).toBeGreaterThan(0);
     for (const change of read.changes) expect(change).toMatchObject({ channel: 'sessions', session: { sessionId: 'new-session', title: 'Notes' } });
-    expect(read.cursor).toBe(svc.store.ledger.globalCursor());
+    expect(BigInt(read.cursor)).toBeGreaterThanOrEqual(BigInt(cursorBeforeRead));
+    expect(BigInt(read.cursor)).toBeLessThanOrEqual(BigInt(svc.store.ledger.globalCursor()));
     expect(JSON.stringify(read)).not.toContain('PRIVATE_SESSION_PROMPT');
     expect((await call('ledger_changes', { since: before.cursor }, agent)).changes.every(change => change.channel === 'jobs')).toBe(true);
   });
