@@ -77,7 +77,7 @@ export interface RouteAddArgs {
 export interface RunArgs {
   request_id?: string;
   route: string; prompt: string; activity: string; data_tier: string; tools?: string; output?: string; cwd?: string; timeout_s?: number; wait_s?: number; runtime?: string;
-  effort?: string; schema?: Record<string, unknown>; persistPrompt?: boolean; name?: string;
+  effort?: string; schema?: Record<string, unknown>; persistPrompt?: boolean; name?: string; chat_title?: string; project?: string;
   packs?: string[]; no_charter?: boolean; conversation?: string; attachments?: string[]; urgent?: boolean; failover?: boolean;
 }
 
@@ -181,6 +181,8 @@ export function createTools(deps: McpDeps) {
     const scope = codexCall.getStore();
     const stamp = { ...d.stamp, origin: 'mcp' as const, originLabel: 'augur-mcp', sessionId: sessionNow() };
     if (a.name !== undefined) stamp.name = nameLine(a.name);
+    if (a.chat_title !== undefined) stamp.sessionTitle = a.chat_title;
+    if (a.project !== undefined) stamp.project = a.project;
     const req: JobRequest = { stamp, route: a.route, activity: activity as ActivityId, dataTier: dataTier as DataTier, tools: tools as ToolTier, output: output as OutputMode, cwd: a.cwd ?? d.cwd,
       ...(runtime ? { runtime } : {}), ...(a.failover === true ? { failover: true } : {}),
       ...(a.effort !== undefined ? { effort: a.effort } : {}), ...(a.schema !== undefined ? { schema: a.schema } : {}),

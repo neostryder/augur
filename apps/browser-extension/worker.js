@@ -1,6 +1,5 @@
 import { captureVisiblePage, site } from './site.js';
 
-const COLORS = ['purple', 'cyan', 'blue', 'orange', 'green', 'pink'];
 const HOST = 'com.augur.browser';
 const key = 'browserState';
 const state = { jobs: {}, connected: false, enabled: false, keepTabs: false, message: '', requests: {} };
@@ -34,9 +33,13 @@ function publish() {
     .sort(([, a], [, b]) => b.firstSeen - a.firstSeen);
   for (const [id] of history.slice(12)) delete state.jobs[id];
   const active = Object.values(state.jobs).filter(job => !job.ended).length;
+  const tabs = Object.values(state.jobs).filter(job => !job.ended && job.status === 'active').reduce((count, job) => count + job.tabs.length, 0);
   const badge = Object.keys(state.requests).length ? '!' : active ? String(active) : '';
   chrome.action.setBadgeText({ text: badge }).catch(() => {});
-  chrome.action.setBadgeBackgroundColor({ color: badge === '!' ? '#9d5b18' : '#5363bd' }).catch(() => {});
+  chrome.action.setBadgeBackgroundColor({ color: badge === '!' ? '#9d5b18' : '#5949ad' }).catch(() => {});
+  const title = badge === '!' ? 'Augur Browser | Permission request needs your review'
+    : tabs && state.connected ? `Augur Browser | Augur controls ${tabs} ${tabs === 1 ? 'tab' : 'tabs'}` : 'Augur Browser';
+  chrome.action.setTitle({ title }).catch(() => {});
   return chrome.storage.session.set({ [key]: state });
 }
 
@@ -236,9 +239,10 @@ async function requestInteraction(action, tab, page) {
 
 async function handle(action) {
   if (!state.jobs[action.job]) {
-    const color = COLORS[Object.keys(state.jobs).length % COLORS.length];
-    state.jobs[action.job] = { color, tabs: [], origins: [], firstSeen: Date.now(), activity: 'Waiting for browser', status: 'active' };
+    state.jobs[action.job] = { tabs: [], origins: [], firstSeen: Date.now(), activity: 'Waiting for browser', status: 'active' };
   }
+  const job = state.jobs[action.job];
+  if (action.context) job.context = action.context;
   try {
     const value = await perform(action, true);
     if (value !== undefined) await reply(action, true, value);
@@ -283,7 +287,12 @@ async function perform(action, rememberRequest) {
     try {
       job.group = await chrome.tabs.group({ tabIds: [created.id], ...(group ? { groupId: job.group } : {}) });
       job.tabs.push(created.id);
-      await chrome.tabGroups.update(job.group, { title: `Augur ${action.job.slice(0, 6)}`, color: job.color });
+      if (!group) {
+        const label = job.context?.name || job.context?.chat || job.context?.project;
+        const id = action.job.slice(0, 6);
+        const title = label ? `Augur | ${label.slice(0, 44)} (${id})` : `Augur ${id}`;
+        await chrome.tabGroups.update(job.group, { title, color: 'purple', collapsed: true });
+      }
       await navigationRules(created.id, job.origins);
       await publish();
       await chrome.tabs.update(created.id, { url: target.url });
@@ -427,6 +436,7 @@ chrome.runtime.onMessage.addListener((message, sender, send) => {
       if (!job) throw new Error('This job has no browser tabs.');
       if (message.kind === 'focus') {
         const tab = await ownedTab(job, job.tabs[0]);
+        await chrome.tabGroups.update(job.group, { collapsed: false });
         await chrome.windows.update(tab.windowId, { focused: true });
         await chrome.tabs.update(tab.id, { active: true });
       } else if (message.kind === 'pause' && !job.ended && job.status !== 'stopped') {

@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Augur Browser",
   "description": "Connects Augur Desktop jobs to your browser. Jobs use their own tab groups and ask before opening or reading a new site.",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "minimum_chrome_version": "120",
   "incognito": "not_allowed",
   "permissions": ["alarms", "declarativeNetRequest", "nativeMessaging", "scripting", "sidePanel", "storage", "tabGroups", "webNavigation"],

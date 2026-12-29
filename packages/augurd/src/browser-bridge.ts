@@ -5,7 +5,8 @@ export const browserBridgeGrant = Symbol('browserBridgeGrant');
 
 const ACTIONS = ['open', 'navigate', 'read', 'close', 'press', 'fill'] as const;
 type Action = typeof ACTIONS[number];
-interface Operation { id: string; job: string; action: Action; tab?: number; url?: string; control?: string; text?: string }
+interface BrowserJobContext { name?: string; summary?: string; chat?: string; project?: string; workspace?: string; parent?: string; route: string }
+interface Operation { id: string; job: string; action: Action; tab?: number; url?: string; control?: string; text?: string; purpose?: string }
 interface Pending {
   operation: Operation;
   dispatched: boolean;
@@ -37,7 +38,7 @@ export class BrowserBridge {
   }
 
   call(token: string, input: unknown): Promise<unknown> {
-    const { job, action, tab, url, control, text } = (input ?? {}) as Partial<Operation>;
+    const { job, action, tab, url, control, text, purpose } = (input ?? {}) as Partial<Operation>;
     if (typeof job !== 'string' || !/^[a-f0-9]{12}$/.test(job) || !/^[a-f0-9]{64}$/.test(token) ||
         !timingSafeEqual(Buffer.from(token, 'hex'), Buffer.from(this.grant(job), 'hex')) || !this.running(job)) {
       throw new Error('Browser permission is unavailable for this job.');
@@ -55,7 +56,8 @@ export class BrowserBridge {
     }
     if (this.pending.size >= 64 || [...this.pending.values()].some(p => p.operation.job === job)) throw new Error('A browser action is already in progress. Try again after it finishes.');
     this.enrolled.add(job);
-    const operation = { id: randomUUID(), job, action, tab, url, ...(interaction ? { control } : {}), ...(action === 'fill' ? { text } : {}) };
+    const operation = { id: randomUUID(), job, action, tab, url, ...(interaction ? { control } : {}), ...(action === 'fill' ? { text } : {}),
+      ...(typeof purpose === 'string' && purpose.trim() ? { purpose: purpose.trim().slice(0, 240) } : {}) };
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => settle('The browser action timed out. Check the Augur extension for pending site access.'), 90_000);
       const settle = (error: string | null, value?: unknown) => {
@@ -68,7 +70,26 @@ export class BrowserBridge {
     });
   }
 
-  poll(input: unknown): { ended: string[]; action: Operation | null } {
+  private context(id: string): BrowserJobContext | undefined {
+    const job = this.job(id);
+    if (!job) return undefined;
+    const root = job.rootJobId && job.rootJobId !== id ? this.job(job.rootJobId) : job;
+    const owner = root && (root.dataTier === 'public' || root.dataTier === 'internal') ? root : job;
+    const stamp = owner.ledger?.stamp;
+    const parent = job.parentJobId ? this.job(job.parentJobId) : null;
+    const parentName = parent && (parent.dataTier === 'public' || parent.dataTier === 'internal') ? parent.ledger?.name : undefined;
+    return {
+      name: job.ledger?.name,
+      summary: job.ledger?.summary,
+      chat: stamp?.sessionTitle || job.ledger?.stamp.sessionTitle,
+      project: stamp?.project || job.ledger?.stamp.project,
+      workspace: owner.cwd?.split(/[\\/]+/).filter(Boolean).at(-1),
+      parent: parentName || job.parentJobId?.slice(0, 6),
+      route: job.route,
+    };
+  }
+
+  poll(input: unknown): { ended: string[]; action: (Operation & { context?: BrowserJobContext }) | null } {
     const { profile, connection = profile, knownJobs } = (input ?? {}) as BrowserConnection & { knownJobs?: unknown };
     if (typeof profile !== 'string' || !/^[a-f0-9-]{36}$/.test(profile)) throw new Error('The browser profile ID is invalid.');
     if (typeof connection !== 'string' || !/^[a-f0-9-]{36}$/.test(connection)) throw new Error('The browser connection ID is invalid.');
@@ -91,7 +112,7 @@ export class BrowserBridge {
     }
     const next = [...this.pending.values()].find(p => !p.dispatched);
     if (next) next.dispatched = true;
-    return { ended: [...ended], action: next?.operation ?? null };
+    return { ended: [...ended], action: next ? { ...next.operation, context: this.context(next.operation.job) } : null };
   }
 
   reply(input: unknown): void {

@@ -26,6 +26,8 @@ const runSchema = z.object({
   failover: z.boolean().optional().describe('Allow configured fallback routes. By default the job stays on the requested route.'),
   prompt: z.string().describe('The full prompt for the model.'),
   name: z.string().optional().describe('Job name, limited to 10 words and 80 ASCII characters. Defaults to AUGUR_NAME.'),
+  chat_title: z.string().trim().min(1).max(256).optional().describe('Chat title shown in browser approvals.'),
+  project: z.string().trim().min(1).max(256).optional().describe('Parent project name shown in browser approvals.'),
   activity: z.enum(ACTIVITIES).describe('What the work is.'),
   data_tier: z.enum(DATA_TIERS).describe('The most sensitive data the prompt or the folder contains.'),
   tools: z.enum(['read', 'write', 'full']).optional().describe('read (default), write, or full. The no-tools tier is available only on adapters that can enforce it.'),

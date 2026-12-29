@@ -16,6 +16,7 @@
 :root[data-theme="light"] { color-scheme: light; }
 :root[data-theme="dark"] { color-scheme: dark; }
 * { box-sizing: border-box; }
+html, body { overflow-x: clip; }
 body { margin: 0; min-width: 220px; min-height: 100vh; display: flex; flex-direction: column; color: var(--text); background: var(--surface); }
 header, main, footer { padding: 16px; }
 header { border-bottom: 1px solid var(--line); }
@@ -37,6 +38,10 @@ p { margin: 6px 0 0; color: var(--muted); line-height: 1.45; }
 .job { border-inline-start: 3px solid var(--accent); }
 .card strong { font-size: 13px; }
 .detail { font-size: 12px; }
+.control-status { color: var(--accent); font-size: 12px; font-weight: 650; }
+.attribution { display: grid; grid-template-columns: minmax(0, 6.5rem) minmax(0, 1fr); gap: 5px 8px; margin: 9px 0 0; font-size: 12px; line-height: 1.4; }
+.attribution dt { color: var(--muted); }
+.attribution dd { margin: 0; overflow-wrap: anywhere; }
 .preview { max-height: 8rem; overflow: auto; white-space: pre-wrap; padding: 8px; border-radius: 6px; background: var(--surface); }
 .sites { color: var(--muted); margin-top: 12px; font-size: 12px; }
 .sites summary { cursor: pointer; }
