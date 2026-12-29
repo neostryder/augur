@@ -69,8 +69,7 @@ function approvals(requests) {
       [context.project ? 'Parent project' : context.workspace ? 'Workspace folder' : 'Parent project', context.project || context.workspace || 'Not available'],
       ['Parent job', context.parent],
     ]);
-    if (!request.interaction) card.append(textNode('p',
-      `Allow for this job lets job ${request.action.job.slice(0, 6)} send page content from ${request.origin} to its model.`, 'detail'));
+    if (!request.interaction) card.append(textNode('p', `${idLabel} may read this site and send page content to its model.`, 'detail'));
     if (request.action.action === 'fill') card.append(textNode('pre', request.action.text, 'preview'));
     card.append(actions);
     return card;
