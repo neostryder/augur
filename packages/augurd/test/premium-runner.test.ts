@@ -391,7 +391,7 @@ describe('premium backlog release selection', () => {
     const e = setup(); windowOpen(e);
     const path = join(e.home, 'usage.json'), resetsAt = JSON.parse(readFileSync(path, 'utf8')).providers.test.meters[0].resetsAt as string;
     const usage = (usedPct: number) => writeFileSync(path, JSON.stringify({ providers: { test: { fetchedAt: new Date().toISOString(), meters: [{ id: 'weekly', windowKind: 'weekly', usedPct, windowSeconds: 604800, resetsAt }] } } }));
-    usage(99); e.sup.tick();
+    usage(100); e.sup.tick();
     usage(90); e.sup.tick();
     const kinds = readGate(e.home).map(row => row.kind).filter(kind => kind.startsWith('surplus-'));
     expect(kinds).toEqual(['surplus-open', 'surplus-close', 'surplus-open']);
