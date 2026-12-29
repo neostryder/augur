@@ -43,6 +43,12 @@ describe('session titles from the desktop app', () => {
     now += 1; expect(titles.lookup('cli-a')).toBe('Two');
   });
 
+  it('reads the latest Codex thread title from the local index', () => {
+    const { root } = store(), index = join(root, 'session_index.jsonl');
+    writeFileSync(index, '{"id":"thread-a","thread_name":"First"}\n{"id":"thread-a","thread_name":"Release study"}\n{');
+    expect(new SessionTitles(root, Date.now, undefined, index).lookup('thread-a')).toBe('Release study');
+  });
+
   it('reads a missing folder or a broken file as no title', () => {
     const s = store();
     expect(new SessionTitles(join(s.root, 'absent')).lookup('x')).toBeUndefined();

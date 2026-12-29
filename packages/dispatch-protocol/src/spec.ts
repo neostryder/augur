@@ -9,6 +9,7 @@ export type JobRuntime = (typeof JOB_RUNTIMES)[number];
 
 export interface Caller {
   stamp?: Stamp;
+  project?: string;
   kind: 'cli' | 'mcp' | 'job' | 'other' | 'service';
   label?: string;
   /** The caller's own session, matched against recent picks when picks are required. */

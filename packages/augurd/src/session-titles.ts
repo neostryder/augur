@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { closeSync, fstatSync, openSync, readFileSync, readSync, readdirSync, statSync } from 'node:fs';
 import { homedir, platform } from 'node:os';
 import { join } from 'node:path';
 
@@ -9,6 +9,33 @@ export function desktopSessionsRoot(env: Record<string, string | undefined> = pr
   if (os === 'win32') return join(env.APPDATA ?? join(home, 'AppData', 'Roaming'), 'Claude', 'claude-code-sessions');
   if (os === 'darwin') return join(home, 'Library', 'Application Support', 'Claude', 'claude-code-sessions');
   return join(env.XDG_CONFIG_HOME ?? join(home, '.config'), 'Claude', 'claude-code-sessions');
+}
+
+export function codexSessionIndex(env: Record<string, string | undefined> = process.env): string {
+  return join(env.CODEX_HOME ?? join(homedir(), '.codex'), 'session_index.jsonl');
+}
+
+function readCodexTitles(path: string): Map<string, string> {
+  const titles = new Map<string, string>();
+  let fd: number | undefined;
+  try {
+    fd = openSync(path, 'r');
+    const size = fstatSync(fd).size;
+    const bytes = Buffer.alloc(Math.min(size, 512 * 1024));
+    const start = size - bytes.length;
+    const length = readSync(fd, bytes, 0, bytes.length, start);
+    const lines = bytes.subarray(0, length).toString('utf8').split('\n');
+    if (start) lines.shift();
+    for (const line of lines) {
+      try {
+        const data = JSON.parse(line) as { id?: unknown; thread_name?: unknown };
+        const title = cleanTitle(data?.thread_name);
+        if (typeof data?.id === 'string' && title) titles.set(data.id, title);
+      } catch { /* The index may contain a partial line. */ }
+    }
+  } catch { /* The index is optional. */ }
+  finally { if (fd !== undefined) closeSync(fd); }
+  return titles;
 }
 
 /** A title without its leading status emoji and spaces, or undefined when nothing readable is left. */
@@ -30,7 +57,7 @@ export class SessionTitles {
   private byId = new Map<string, string>();
   private scannedAt = -Infinity;
 
-  constructor(private root: string, private now = Date.now, private ttlMs = 30000) {}
+  constructor(private root: string, private now = Date.now, private ttlMs = 30000, private codexIndex?: string) {}
 
   lookup(id: string | undefined): string | undefined {
     if (!id) return undefined;
@@ -56,7 +83,7 @@ export class SessionTitles {
       }
     }
     for (const file of this.seen.keys()) if (!live.has(file)) this.seen.delete(file);
-    const next = new Map<string, string>();
+    const next = this.codexIndex ? readCodexTitles(this.codexIndex) : new Map<string, string>();
     for (const entry of this.seen.values()) if (entry.title) for (const id of entry.ids) next.set(id, entry.title);
     this.byId = next;
   }

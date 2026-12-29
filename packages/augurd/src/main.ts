@@ -40,7 +40,7 @@ import { Store } from './store.js';
 import { Supervisor } from './supervisor.js';
 import { CancelRequests } from './cancel-requests.js';
 import { JobsLiveWriter } from './jobs-live.js';
-import { SessionTitles, desktopSessionsRoot } from './session-titles.js';
+import { SessionTitles, codexSessionIndex, desktopSessionsRoot } from './session-titles.js';
 import { ViewHub } from './views.js';
 import { loadLocalSignIn } from './local-signin.js';
 import type { PolicyFile } from '@augur/core';
@@ -153,7 +153,8 @@ export async function startService(opts: ServiceOptions = {}) {
   const jobsOff = () => engine && engine.state.config.dispatch?.runJobs !== true ? 'Augur is set to usage only, so it does not run jobs. Choose Also run jobs in its settings to turn them on.' : null;
   const ledgerKeys = createKeyStore({ dir: appDirs().config });
   const cogitatorKey = () => engine ? ledgerKeys.get('cogitator.manageKey') : Promise.resolve(null);
-  const browser = new BrowserBridge(token, id => store.get(id));
+  const sessionTitles = new SessionTitles(desktopSessionsRoot(), Date.now, undefined, codexSessionIndex());
+  const browser = new BrowserBridge(token, id => store.get(id), id => sessionTitles.lookup(id));
   const supervisor = new Supervisor({ summarizer: new LocalJobSummarizer('http://127.0.0.1:8470', fetch, cogitatorKey), rates, store, config, dir, home, adapters: enabledAdapters(config.adapters, local.adapters), ...(decision ? { decision } : {}), decisions, browser, browserPipe: opts.pipe ?? pipeName(dir),
     routes: routesNow, policy: policyNow, usage: () => usage.read(), jobsOff, syncShare });
   const smokeAlias = createAliasSmoke({ home, routes: routesNow, policy: () => policy.read(), submit: (request, route) => supervisor.submit(request, route), getJob: id => store.get(id) });
@@ -271,7 +272,6 @@ export async function startService(opts: ServiceOptions = {}) {
   store.ledger.compact(resolveBalance(policy.read()?.balance).ledger.retentionDays);
   const ledgerMaintenance = setInterval(() => { try { maintainLedger(); } catch { log('The job ledger could not refresh.'); } }, 5000);
   const ledgerRetention = setInterval(() => { try { store.ledger.compact(resolveBalance(policy.read()?.balance).ledger.retentionDays); } catch { log('The job ledger could not compact.'); } }, 3600000);
-  const sessionTitles = new SessionTitles(desktopSessionsRoot());
   store.ledger.setSessionTitleLookup(id => sessionTitles.lookup(id));
   const jobsLive = new JobsLiveWriter(home, supervisor, () => config.stallMinutes, log, Date.now, id => sessionTitles.lookup(id), store.ledger);
   jobsLive.tick();

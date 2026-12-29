@@ -45,13 +45,14 @@ describe('browser job access', () => {
   it('attributes a browser request to its root chat and project', async () => {
     const root = {
       ...lookup(), id: other, cwd: 'C:/workspace/Tools',
-      ledger: { stamp: { project: 'Tools', sessionTitle: 'Research chat' }, name: 'Compare releases' },
+      caller: { kind: 'mcp', project: 'Tools', session: 'research-session' },
+      ledger: { stamp: {}, name: 'Compare releases' },
     } as JobRecord;
     const job = {
       ...lookup(), id: first, rootJobId: other, parentJobId: other, cwd: 'C:/workspace/child', route: 'test',
       ledger: { stamp: {}, name: 'Check changelog', summary: 'Find supported versions.' },
     } as JobRecord;
-    const bridge = new BrowserBridge('fixture', id => id === other ? root : job);
+    const bridge = new BrowserBridge('fixture', id => id === other ? root : job, id => id === 'research-session' ? 'Research chat' : undefined);
     bridge.poll({ profile });
     const pending = bridge.call(bridge.grant(first), { job: first, action: 'open', url: 'https://example.com', purpose: 'Read the release notes.' });
     const { action } = bridge.poll({ profile });
@@ -64,6 +65,17 @@ describe('browser job access', () => {
     });
     bridge.reply({ profile, id: action?.id, ok: true, value: { tab: 1 } });
     await pending;
+
+    root.dataTier = 'sensitive';
+    job.ledger!.stamp.sessionTitle = 'Inherited private title';
+    const privateParent = bridge.call(bridge.grant(first), read);
+    const next = bridge.poll({ profile }).action;
+    expect(next?.context).not.toHaveProperty('chat');
+    expect(next?.context).not.toHaveProperty('project');
+    expect(next?.context).not.toHaveProperty('workspace');
+    expect(next?.context?.parent).not.toBe('Compare releases');
+    bridge.reply({ profile, id: next?.id, ok: true, value: {} });
+    await privateParent;
   });
 
   it('keeps page interactions out of read-only jobs', () => {

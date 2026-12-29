@@ -657,7 +657,7 @@ async function conversationsCmd(p: Parsed, io: Io, opts: Opts, say: (h: string, 
 const conversationLine = (c: Conversation) => `${c.name}  ${c.route}  ${c.adapter}  ${c.turns}  ${new Date(c.lastUsedAt).toISOString().slice(0, 19)}Z`;
 function cliStamp(io: Io, opt: (name: string) => string | undefined, name: string | undefined): Stamp {
   const stamp = stampFromEnv({ AUGUR_SESSION: opt('session') ?? io.env.AUGUR_SESSION ?? io.env.CLAUDE_CODE_SESSION_ID, AUGUR_SESSION_TITLE: opt('session-title') ?? io.env.AUGUR_SESSION_TITLE,
-    AUGUR_PROJECT: opt('project') ?? io.env.AUGUR_PROJECT, AUGUR_ORIGIN: opt('origin') ?? io.env.AUGUR_ORIGIN, AUGUR_SUMMARY: opt('summary') ?? io.env.AUGUR_SUMMARY, AUGUR_NAME: name ?? io.env.AUGUR_NAME }, 'cli');
+    AUGUR_ORIGIN: opt('origin') ?? io.env.AUGUR_ORIGIN, AUGUR_SUMMARY: opt('summary') ?? io.env.AUGUR_SUMMARY, AUGUR_NAME: name ?? io.env.AUGUR_NAME }, 'cli');
   const result = { ...stamp, originLabel: 'augur', host: hostname(), pid: process.pid, parentPid: process.ppid };
   if (!validStamp(result)) throw new ServiceError('usage', 'The job stamp is invalid.');
   return result;
@@ -799,6 +799,7 @@ async function run(rest: string[], p: Parsed, io: Io, opts: Opts, say: (h: strin
   const caller = runsInsideJob(io) ? 'automated' : opt('caller') ?? io.env.AUGUR_CALLER ?? 'interactive';
   if (caller !== 'interactive' && caller !== 'automated') { io.err('--caller is interactive or automated.\n'); return EXIT_CODES.usage; }
   if (runsInsideJob(io) && allow.includes('unpicked')) { io.err('--allow unpicked is for the owner\'s own terminal, not for a job.\n'); return EXIT_CODES.usage; }
+  const project = opt('project') ?? io.env.AUGUR_PROJECT;
   const req: JobRequest = {
     stamp: opts.stamp,
     route, activity: activity as ActivityId, dataTier: dataTier as DataTier, tools: tools as ToolTier, output: output as OutputMode, cwd: resolve(io.cwd, opt('cwd') ?? '.'),
@@ -807,7 +808,7 @@ async function run(rest: string[], p: Parsed, io: Io, opts: Opts, say: (h: strin
     ...(p.flags.has('keep-prompt') ? { persistPrompt: true } : {}),
     ...(opt('expect-file') ? { expectFile: opt('expect-file') as string } : {}), ...(opt('timeout') ? { timeoutS: Number(opt('timeout')) } : {}),
     ...(p.flags.has('named') ? { named: true } : {}), ...(attach.length ? { attach } : {}), ...(p.flags.has('urgent') ? { urgent: true } : {}),
-    caller: { kind: parentId ? 'job' : 'cli', intent: caller, ...(parentId ? { label: parentId } : {}), ...((opts.stamp?.sessionId ?? io.env.CLAUDE_CODE_SESSION_ID) ? { session: opts.stamp?.sessionId ?? io.env.CLAUDE_CODE_SESSION_ID } : {}), ...(io.interactive ? { interactive: true } : {}) },
+    caller: { kind: parentId ? 'job' : 'cli', intent: caller, ...(project ? { project } : {}), ...(parentId ? { label: parentId } : {}), ...((opts.stamp?.sessionId ?? io.env.CLAUDE_CODE_SESSION_ID) ? { session: opts.stamp?.sessionId ?? io.env.CLAUDE_CODE_SESSION_ID } : {}), ...(io.interactive ? { interactive: true } : {}) },
     ...(allow.length ? { allow } : {}), ...(p.flags.has('no-failover') ? { failover: false } : p.flags.has('failover') ? { failover: true } : {}),
     ...(packs?.length ? { packs } : {}), ...(p.flags.has('no-charter') ? { noCharter: true } : {}), ...(opt('conversation') ? { conversation: opt('conversation') } : {}),
     ...(parentId ? { parent: { jobId: parentId, rootJobId: io.env.AUGUR_ROOT_JOB_ID ?? parentId, depth: 0 } } : {}),

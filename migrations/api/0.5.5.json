@@ -3,7 +3,7 @@
   "to": "0.5.5",
   "additive": true,
   "breaking": [],
-  "surfaceHash": "1ff46c84c59ce826d49f26ea6d34a45ccb2c80202f0e29bafb127c0e81a5ce6c",
+  "surfaceHash": "1f9d3c377842b455208256061902c0cf4187919efb1a862eab193d90b48bd374",
   "surface": {
     "declarations": {
       "packages/core/src/changelog.ts#ReleaseChanges": "430254caffe3a82f994e50433fd35d2c169f2a0932620e630700c69a703d1de8",
@@ -210,7 +210,7 @@
       "packages/dispatch-protocol/src/job-ledger.ts#SMOKE_OVERHEAD_LIMITS": "31bbf8acb0114e759d0ba699e196b3bff3be0e7b913ca3dd813d84cf186ee031",
       "packages/dispatch-protocol/src/job-ledger.ts#SmokeOverhead": "5f76cd5c2ade76532e1c4ad6373719f20b517442d4cac7df142b53bde8f6dde3",
       "packages/dispatch-protocol/src/job-ledger.ts#SmokeResult": "b617478f7fe6423b63d1e6086508ce46e68a232e6574f45fc5eec5d5064266ce",
-      "packages/dispatch-protocol/src/job-ledger.ts#Stamp": "d19643776e2912368626afe552fa7d16df3c71c05171a7528bdee24507684a88",
+      "packages/dispatch-protocol/src/job-ledger.ts#Stamp": "2dfe5ebd280cb323743f8eff3ac5ab72aac80dca6d12d279883c5afc1964a6aa",
       "packages/dispatch-protocol/src/ledger-query.ts#LedgerFilters": "8e2d65d166659c761250c11b849e9b2728a6c51366bc92261cdf84eb56a5832e",
       "packages/dispatch-protocol/src/pace.ts#Headroom": "b801a08b4bfa5c73ccc26444a173604dc05ed37d3927b2658302c51d5d4f19c4",
       "packages/dispatch-protocol/src/pace.ts#UsageMeter": "92e1fce7cf03efbbcdcd3902f9dd7c18664f2acc40d837debaf09bcdead3b3a6",
@@ -247,7 +247,7 @@
       "packages/dispatch-protocol/src/share.ts#ShareResult": "63fc93b69e2475ac34fde453c5f61ac2ad4ba9469dbb9d5fd342987901ff99ea",
       "packages/dispatch-protocol/src/share.ts#ShareStatus": "05ac42817144c409f67d78abc4bad06e7f3358ce57ece808a3d346f5f94162f8",
       "packages/dispatch-protocol/src/spec.ts#AttachmentKind": "95381f38bb1a238affa4eaaaba3e6b78d136afb4f4c3955d775ad057a250f544",
-      "packages/dispatch-protocol/src/spec.ts#Caller": "759be05562f9f37b2282cb6caa0c299e433fae21d8a628f3eb51768aa0fccdd0",
+      "packages/dispatch-protocol/src/spec.ts#Caller": "c1872830cad953c45d7e163b6921a883911031cbe32dd172db53699575663fa2",
       "packages/dispatch-protocol/src/spec.ts#Conversation": "4e263e19bd2a470bfa268e9dfc5391ace69b8d1b3195b5355f7b3e38db81a741",
       "packages/dispatch-protocol/src/spec.ts#JOB_RUNTIMES": "fd51fa0c47a23fd19c23b7f5ba460b1727f73b5e2723e35796f4e273c4e2d057",
       "packages/dispatch-protocol/src/spec.ts#JobEvent": "5543662a3bcc19e166d002b2f7c92d78875655500a5451642f5cfe52f7328eca",

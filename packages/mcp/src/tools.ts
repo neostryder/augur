@@ -182,14 +182,13 @@ export function createTools(deps: McpDeps) {
     const stamp = { ...d.stamp, origin: 'mcp' as const, originLabel: 'augur-mcp', sessionId: sessionNow() };
     if (a.name !== undefined) stamp.name = nameLine(a.name);
     if (a.chat_title !== undefined) stamp.sessionTitle = a.chat_title;
-    if (a.project !== undefined) stamp.project = a.project;
     const req: JobRequest = { stamp, route: a.route, activity: activity as ActivityId, dataTier: dataTier as DataTier, tools: tools as ToolTier, output: output as OutputMode, cwd: a.cwd ?? d.cwd,
       ...(runtime ? { runtime } : {}), ...(a.failover === true ? { failover: true } : {}),
       ...(a.effort !== undefined ? { effort: a.effort } : {}), ...(a.schema !== undefined ? { schema: a.schema } : {}),
       ...(a.persistPrompt !== undefined ? { persistPrompt: a.persistPrompt } : {}),
       prompt: { text: a.prompt }, ...(a.timeout_s ? { timeoutS: a.timeout_s } : {}), ...(a.packs ? { packs: a.packs } : {}), ...(a.no_charter ? { noCharter: true } : {}), ...(a.conversation ? { conversation: a.conversation } : {}),
       ...(a.attachments?.length ? { attach: a.attachments } : {}), ...(a.urgent ? { urgent: true } : {}),
-      caller: { kind: 'mcp', label: 'augur-mcp', session: runSession(), ...(scope?.turn ? { codexTurn: scope.turn } : {}), intent: 'interactive' } };
+      caller: { kind: 'mcp', label: 'augur-mcp', session: runSession(), ...(a.project ? { project: a.project } : {}), ...(scope?.turn ? { codexTurn: scope.turn } : {}), intent: 'interactive' } };
     if (a.request_id !== undefined) {
       const requestId = a.request_id.toLowerCase();
       try {
