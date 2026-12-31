@@ -72,6 +72,7 @@ export function createTauriShell(): Shell {
     setPopupPinned: (pinned: boolean) => invoke<void>('set_popup_pinned', { pinned }),
     startPopupDrag: () => invoke<void>('start_popup_drag'),
     dispatch: (args: string[]) => invoke<{ code: number; stdout: string; stderr: string }>('dispatch_cli', { args }),
+    setAskCommand: (value: string) => invoke<{ code: number; stdout: string; stderr: string } | null>('set_ask_command', { value }),
     async engineLink(onLine: (line: string) => void) {
       void engineListener?.then((stop) => stop());
       engineListener = listen<string>('engine-line', (e) => onLine(e.payload));

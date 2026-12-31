@@ -113,6 +113,8 @@ export interface Shell {
    * Desktop only; undefined on the phone. It rejects a command outside the read, cancel and service-control set.
    */
   dispatch?(args: string[]): Promise<{ code: number; stdout: string; stderr: string }>;
+  /** Desktop only: saves the Ask command after the owner confirms it in a native dialog. Resolves to null when the owner declines. */
+  setAskCommand?(value: string): Promise<{ code: number; stdout: string; stderr: string } | null>;
   /**
    * Desktop only: starts the link to the usage engine in the background service, replacing one already running. Each JSON line the link
    * prints goes to onLine, and send writes one line to it.

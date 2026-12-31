@@ -543,6 +543,15 @@ describe('the other commands', () => {
     expect(bad.err).toContain('whole number');
   });
 
+  it('turns the Ask command off with an empty value', async () => {
+    const { run } = await boot();
+    const value = async () => (JSON.parse((await run(['config', '--json'])).out) as Array<{ key: string; value: string }>).find(l => l.key === 'askCommand')?.value;
+    expect((await run(['config', 'set', 'askCommand', 'node ask.mjs'])).code).toBe(0);
+    expect(await value()).toBe('node ask.mjs');
+    expect((await run(['config', 'set', 'askCommand', ''])).code).toBe(0);
+    expect(await value()).toBe('');
+  });
+
   it('shows generic webhook formats in config output and validation', async () => {
     const { run } = await boot();
     const key = 'ledgerAlerts.webhookFormat';

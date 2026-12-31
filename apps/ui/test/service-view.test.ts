@@ -27,6 +27,13 @@ describe('the service page', () => {
     expect(html).not.toContain('type="number"');
   });
 
+  it('opens the Ask command, and only that program setting, where the app confirms it', () => {
+    const lines = [line({ key: 'askCommand', label: 'Ask command', kind: 'command', value: 'node ask.mjs', default: '' }), line({ key: 'other.command', label: 'Other', kind: 'command', value: 'x', default: '' })];
+    const html = renderService(model({ lines, askEditable: true }));
+    expect(html).not.toMatch(/data-cfg="askCommand"[^>]*disabled/);
+    expect(html).toMatch(/data-cfg="other\.command"[^>]*disabled/);
+  });
+
   it('lists the settings when jobs are on, and marks a changed value', () => {
     const html = renderService(model({ lines: [line({ value: '3' })] }));
     expect(html).toContain('data-cfg="maxConcurrent"');

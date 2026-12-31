@@ -1413,6 +1413,7 @@ export class App {
     }
     const page = this.servicePage;
     page.runJobs = this.config.dispatch?.runJobs === true;
+    page.askEditable = this.shell.setAskCommand !== undefined;
     page.agentApproval = this.config.agentApproval ?? 'risky';
     if (!this.shell.dispatch) { if (this.view === 'service') await this.render(); return; }
     try {
@@ -1505,9 +1506,14 @@ export class App {
     else value = t.type === 'checkbox' ? String(t.checked) : t.value;
     const page = this.servicePage;
     try {
-      const r = await this.augur(['config', 'set', key, value]);
-      page.error = r.code === 0 ? '' : r.err || 'That value was not accepted.';
-      page.note = r.code === 0 ? 'Saved. Restart the service to use it.' : '';
+      const r = key === 'askCommand' && this.shell.setAskCommand ? await this.shell.setAskCommand(value) : await this.shell.dispatch(['config', 'set', key, value]);
+      if (r === null) {
+        page.error = '';
+        page.note = 'Ask command not saved. Augur still runs the earlier command when a job uses augur ask.';
+      } else {
+        page.error = r.code === 0 ? '' : r.stderr.trim() || 'That value was not accepted.';
+        page.note = r.code === 0 ? 'Saved. Restart the service to use it.' : '';
+      }
     } catch (e) { page.error = e instanceof Error ? e.message : String(e); }
     await this.loadService();
     return true;

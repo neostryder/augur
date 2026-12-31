@@ -6,6 +6,7 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ### Added
 
+- [Visible] [Platform] The Ask command can now be edited on the desktop app's Service page. A confirmation dialog shows the command before it is saved.
 - [Visible] [Providers] Augur can hand a job to a Grok Bot routine with the new `grokbot-webhook` route and bring its report back. When a step needs your approval, the routine contacts you and the job waits for your answer. Models under a provider with id `grokbot` are paced on the weekly Grok Bot limit when the SpaceXSI card is set to read it.
 - [Visible] [Platform] The ask command (`askCommand`) can now be set from the terminal app and with `augur config set`, and is listed on the app's Service page.
 - [Visible] [Platform] A running job can now ask you a question and wait for your answer, with `augur ask` and the new `askCommand` setting. On Windows, sh shells such as Git Bash can now run `augur`.
@@ -23,6 +24,7 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ### Fixed
 
+- [Visible] [Platform] `augur config set <setting> ""` now stores the empty value instead of stopping with "Missing value.", so you can clear a text setting such as the charter folder or the Jev gateway address. Setting `askCommand` to an empty value turns `augur ask` off.
 - [Visible] [UI] Fix the SpaceXSI card missing the weekly Grok Bot limit, which could leave it at 0% while Grok Bot showed 14% used. An optional setting, off by default, adds a second bar with its own reset time after one sign-in at cursor.com.
 - [Visible] [Providers] Claude Code read-only jobs can now run WebSearch and WebFetch when the route enables web access, while file edits and shell commands remain unavailable to that permission tier.
 - [Visible] [Platform] Windows updates hand the job ledger to the new service while existing workers finish. If the installer cannot move the old executables aside, it stops the update without terminating workers or open MCP sessions.
