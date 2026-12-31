@@ -26,7 +26,7 @@ export function providerSessionIssues(p: ProviderSnapshot): Array<'cli' | 'usage
   const notes = p.notes ?? {};
   if (notes.cliSignInNeeded === true) issues.push('cli');
   if (p.credentialIssue === 'session' && (notes.cliSignInNeeded !== true || notes.ownUsageSignIn === true)) issues.push('usage');
-  if ([notes.consoleSignIn, notes.openaiSignIn, notes.resetsSignIn, notes.signInNeeded].some(value => value === true)) issues.push('web');
-  if ([notes.consoleChallenge, notes.openaiChallenge, notes.resetsChallenge, notes.cloudflareCheck].some(value => value === true)) issues.push('verification');
+  if ([notes.consoleSignIn, notes.openaiSignIn, notes.resetsSignIn, notes.grokBotSignIn, notes.signInNeeded].some(value => value === true)) issues.push('web');
+  if ([notes.consoleChallenge, notes.openaiChallenge, notes.resetsChallenge, notes.grokBotChallenge, notes.cloudflareCheck].some(value => value === true)) issues.push('verification');
   return issues;
 }

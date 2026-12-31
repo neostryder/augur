@@ -95,6 +95,14 @@ fn site(id: &str) -> Option<Site> {
             cache_for: CONSOLE_CACHE_FOR,
             timeout_message: "Could not read the Claude Console billing page within 45 seconds. Check that you are still signed in to platform.claude.com under Claude API in settings.",
         }),
+        "grokbot" => Some(Site {
+            title: "Sign in to cursor.com",
+            sign_in_url: "https://cursor.com/dashboard",
+            read_url: "https://cursor.com/dashboard/usage",
+            script: GROKBOT_SCRIPT,
+            cache_for: CACHE_FOR,
+            timeout_message: "Could not read the cursor.com usage page within 45 seconds. Check that you are still signed in to cursor.com under SpaceXSI in settings.",
+        }),
         "openai" => Some(Site {
             title: OPENAI_SIGN_IN_TITLE,
             sign_in_url: OPENAI_BILLING_URL,
@@ -119,6 +127,7 @@ fn site(id: &str) -> Option<Site> {
 const TYPESAFE_SCRIPT: &str = include_str!("readers/typesafe.js");
 const CLAUDE_SCRIPT: &str = include_str!("readers/claude.js");
 const CONSOLE_SCRIPT: &str = include_str!("readers/console.js");
+const GROKBOT_SCRIPT: &str = include_str!("readers/grokbot.js");
 const OPENAI_SCRIPT: &str = include_str!("readers/openai.js");
 const OPENAI_USAGE_SCRIPT: &str = include_str!("readers/openai-usage.js");
 const OPENAI_BILLING_URL: &str =
@@ -725,6 +734,9 @@ mod tests {
         assert_eq!(usage.sign_in_url, billing.sign_in_url);
         assert_eq!(sign_in_site("openai-usage"), "openai");
         assert_eq!(sign_in_site("console"), "console");
+        let grokbot = site("grokbot").unwrap();
+        assert_eq!(grokbot.read_url, "https://cursor.com/dashboard/usage");
+        assert_eq!(grokbot.cache_for, CACHE_FOR);
         assert_ne!(usage.script, billing.script);
     }
 

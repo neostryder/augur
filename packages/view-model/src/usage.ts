@@ -100,6 +100,8 @@ function noteEntries(p: ProviderSnapshot, now = new Date()): NotePart[] {
   }
   if (n.consoleSignIn) add('Claude API credit is not read yet. Sign in to the Claude Console in settings.');
   if (n.consoleChallenge) add('The Claude Console is showing a Cloudflare check. Open it from settings and pass it so your credit can be read.');
+  if (n.grokBotSignIn) add('The Grok Bot limit is not read yet. Sign in to cursor.com in settings.');
+  if (n.grokBotChallenge) add('cursor.com is showing a Cloudflare check. Open it from settings and pass it so your Grok Bot limit can be read.');
   if (n.cloudflareCheck) add('Open the TypeSafe console in settings and pass the Cloudflare check to show your balance');
   if (n.balanceMissing) add('The TypeSafe billing page opened but showed no credit balance');
   if (typeof n.latencyMs === 'number') more(`Answered in ${Math.round(n.latencyMs)} ms${n.model ? `, ${n.model}` : ''}`);
