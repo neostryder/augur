@@ -6,7 +6,7 @@ import { userInfo } from 'node:os';
 import net from 'node:net';
 import { dirname, join } from 'node:path';
 import { AUGUR_API_VERSION, PROTOCOL_VERSION, planRouteAdd, resetLedger, routeAddShapeProblems } from '@augur/dispatch-protocol';
-import type { EngineEvent, JobRequest, LedgerChannel, MethodName, Methods, RateCard, RouteAddAnswer, RouteConfig, RpcRequest, RpcResponse, ViewHello, ViewReply } from '@augur/dispatch-protocol';
+import type { AskRequest, AskState, EngineEvent, JobRequest, LedgerChannel, MethodName, Methods, RateCard, RouteAddAnswer, RouteConfig, RpcRequest, RpcResponse, ViewHello, ViewReply } from '@augur/dispatch-protocol';
 import { DEFAULT_APPROVAL, RULES_ONLY_PROVIDERS, allPlugins, callEngine, cogitatorBase, fleetOf, fleetOffers, parseResetEntries, providerResetStatus, regularReset, validResetDays, weeklyResetMeter, type EngineApi, type EngineKey, type EngineState, type ProviderAddition, type ResetStatus } from '@augur/core';
 import { pipePeer, readPipePeer, type PeerInfo } from './job-stamp.js';
 import { DURABLE_REQUEST_ID, DURABLE_TEXT, validStamp } from '@augur/dispatch-protocol';
@@ -70,7 +70,7 @@ export function rotateWebToken(dir: string): string {
 export type Role = 'owner' | 'agent';
 
 /** What an agent token may call. Everything else, including every request that records a person's word (a prompt, a pick answer, a grade label) and the engine's settings, is the owner's. */
-export const AGENT_METHODS: ReadonlySet<string> = new Set(['ledger_list', 'ledger_get', 'ledger_counts', 'ledger_changes', 'ledger_watch', 'ledger_nodes', 'ledger_refresh', 'ledger_alerts', 'ledger_smoke_latest', 'ping', 'submit', 'submit_durable', 'submission', 'code', 'smoke', 'replay', 'status', 'list', 'events', 'logs', 'result', 'cancel', 'pick', 'pressure', 'balance', 'gate_status', 'gate_report', 'resets', 'reset_plan', 'routes', 'route_add', 'prose_add', 'prose_list', 'prose_status', 'backlog_add', 'backlog_list', 'backlog_status', 'share']);
+export const AGENT_METHODS: ReadonlySet<string> = new Set(['ledger_list', 'ledger_get', 'ledger_counts', 'ledger_changes', 'ledger_watch', 'ledger_nodes', 'ledger_refresh', 'ledger_alerts', 'ledger_smoke_latest', 'ping', 'submit', 'submit_durable', 'submission', 'code', 'smoke', 'replay', 'status', 'list', 'events', 'logs', 'result', 'cancel', 'pick', 'pressure', 'balance', 'gate_status', 'gate_report', 'resets', 'reset_plan', 'routes', 'route_add', 'prose_add', 'prose_list', 'prose_status', 'backlog_add', 'backlog_list', 'backlog_status', 'share', 'ask']);
 
 /** A job request as an agent may make it: it cannot say a person is at the terminal or named the model, and it cannot waive the pick or quota checks. */
 export function attestAgentRequest(req: JobRequest): JobRequest {
@@ -112,6 +112,8 @@ export class IpcServer {
 
   /** Serves the usage engine's methods from now on. Before this they are refused. */
   attachEngine(engine: EngineLink | null): void { this.engine = engine; }
+
+  ask: (request: AskRequest) => AskState = () => ({ state: 'off' });
 
   /** The usage engine and its views, for the web app, or null when it is not running. */
   engineLink(): EngineLink | null { return this.engine; }
@@ -227,6 +229,7 @@ export class IpcServer {
         return id.slice(0, split) === this.store.ledger.node ? this.sup.result(id.slice(split + 1)) : null;
       }
       case 'cancel': return this.sup.cancel(String(p.id));
+      case 'ask': return this.ask(p as unknown as AskRequest);
       case 'apply': return this.sup.apply(String(p.id), p.check === true);
       case 'pick': {
         const request = p as Methods['pick']['params'];

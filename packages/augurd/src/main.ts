@@ -25,6 +25,7 @@ import { createEngineShell } from './engine-shell.js';
 import type { NodeEngineShell } from './engine-shell.js';
 import { usageLedger } from './usage-ledger.js';
 import { routeFile } from './home-files.js';
+import { AskDesk } from './ask.js';
 import { IpcServer, ensureToken, webToken } from './ipc.js';
 import { BrowserBridge } from './browser-bridge.js';
 import { webCertNames } from './web-cert.js';
@@ -163,6 +164,8 @@ export async function startService(opts: ServiceOptions = {}) {
   const listings = { ...providerListings, 'claude-api': async () => (await claudeApi.listModels?.(shell.host, {})) ?? [] };
   const runAliasRefresh = singleFlight(async (label?: string) => refreshAliasFiles(home, listings, label, new Date(), smokeAlias, (provider, modelId) => provider === 'openrouter' ? openRouterEndpoints(modelId) : Promise.resolve(null)));
   const server = new IpcServer(supervisor, store, token, routesNow, rates, registry, agentToken, runAliasRefresh, input => share.command(input), browser);
+  const asks = new AskDesk({ command: () => config.askCommand, waiting: job => supervisor.noteWaiting(job), note: (job, detail) => supervisor.noteAsk(job, detail) });
+  server.ask = request => asks.ask(request);
   const gatewayPath = join(dir, 'gateway.db');
   let users: UserStore | null = null;
   let gatewayStore = config.web.gatewayPort || existsSync(gatewayPath) ? new GatewayStore(gatewayPath) : null;
@@ -306,7 +309,7 @@ export async function startService(opts: ServiceOptions = {}) {
   return {
     supervisor, store, config,
     engine, web, gatewayWeb,
-    async stop() { supervisor.stopCoding(); clearInterval(ledgerMaintenance); await Promise.all([delivery.close(), providerAuth.stop()]); jobPoller.close(); clearInterval(ledgerPoll); clearInterval(ledgerRetention); await web?.close(); await chatWeb?.close(); await gatewayWeb?.close(); await gateway?.close(); chat?.close(); engine?.stop(); clearInterval(timer); clearInterval(daily); clearInterval(hourly); clearInterval(notices); await server.close(); users?.close(); await engine?.flush(); gatewayStore?.close(); store.close(); log('stopped'); },
+    async stop() { supervisor.stopCoding(); asks.stop(); clearInterval(ledgerMaintenance); await Promise.all([delivery.close(), providerAuth.stop()]); jobPoller.close(); clearInterval(ledgerPoll); clearInterval(ledgerRetention); await web?.close(); await chatWeb?.close(); await gatewayWeb?.close(); await gateway?.close(); chat?.close(); engine?.stop(); clearInterval(timer); clearInterval(daily); clearInterval(hourly); clearInterval(notices); await server.close(); users?.close(); await engine?.flush(); gatewayStore?.close(); store.close(); log('stopped'); },
   };
 }
 

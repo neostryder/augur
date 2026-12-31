@@ -58,6 +58,8 @@ export interface ServiceConfig {
   aliasRefreshHours: number;
   /** Keep the prompt of each job in its folder. Off by default. */
   persistPrompts: boolean;
+  /** Program and arguments that put a running job's question to the owner and print the answer. Empty turns `augur ask` off. */
+  askCommand: string[];
   /** Charter folder and whether a harness's own instructions stay on. */
   runner: RunnerSettings;
   maxConcurrent: number;
@@ -94,7 +96,7 @@ export interface ServiceConfig {
 export const DEFAULT_CONFIG: ServiceConfig = { retentionDays: 30, aliasRefreshHours: 24, persistPrompts: false, maxConcurrent: 8, quickSlots: 2, maxDepth: 2, maxDescendants: 16, proseBatchSize: 10, proseBatchHours: 24, proseRoute: 'claude/opus', proseAutoRun: false,
   codingInputTokens: 2000000, codingWallMinutes: 15,
   ledgerAlerts: { stalled: true, failed: true, overUsualTime: true, usualMultiple: 3, minSamples: 8, webhookUrl: '', webhookFormat: 'augur', webhookKeyName: '' },
-  jobhostPath: null, adapters: ['codex-exec'], requirePick: true, promptRoots: [], verifyNamed: 'off', decision: { backend: 'none' }, learn: { recordTasks: false }, runnerStaleS: 20, stallMinutes: 10, engine: true,
+  jobhostPath: null, adapters: ['codex-exec'], requirePick: true, promptRoots: [], verifyNamed: 'off', decision: { backend: 'none' }, learn: { recordTasks: false }, runnerStaleS: 20, stallMinutes: 10, engine: true, askCommand: [],
   web: { enabled: false, host: '127.0.0.1', port: 7420, chatPort: 0, chatHost: '0.0.0.0', gatewayPort: 0, gatewayHost: '127.0.0.1', accessTeam: '', accessAud: '', allowedHosts: [], tlsCert: '', tlsKey: '', tlsAuto: 'auto' },
   runner: { charterDir: '', ambient: 'keep', failover: 'off', networkRetries: 10 } };
 
@@ -183,6 +185,7 @@ export function loadConfig(dir: string): ServiceConfig {
     },
     ...(Array.isArray(raw.ledgerNodes) ? { ledgerNodes: raw.ledgerNodes.filter((v): v is { node: string; url: string; keyName?: string } => typeof v?.node === 'string' && /^[A-Za-z0-9._-]{1,128}$/.test(v.node) && typeof v?.url === 'string' && gatewayAddress(v.url) && (v.keyName === undefined || (typeof v.keyName === 'string' && /^[a-z0-9_-]+\.[A-Za-z0-9_]+$/.test(v.keyName)))) } : {}),
     retentionDays: num(raw.retentionDays, c.retentionDays, 0, 3650), aliasRefreshHours: num(raw.aliasRefreshHours, c.aliasRefreshHours, 0, 8760), persistPrompts: raw.persistPrompts === true,
+    askCommand: Array.isArray(raw.askCommand) && raw.askCommand.every(a => typeof a === 'string') ? raw.askCommand as string[] : [],
     maxConcurrent: num(raw.maxConcurrent, c.maxConcurrent, 1, 64), quickSlots: num(raw.quickSlots, c.quickSlots, 0, 63), maxDepth: num(raw.maxDepth, c.maxDepth, 0, 8),
     codingInputTokens: Number.isSafeInteger(raw.codingInputTokens) ? num(raw.codingInputTokens, c.codingInputTokens, 1, Number.MAX_SAFE_INTEGER) : c.codingInputTokens,
     codingWallMinutes: num(raw.codingWallMinutes, c.codingWallMinutes, 0.001, Number.MAX_SAFE_INTEGER / 60000),

@@ -677,6 +677,33 @@ A `grokbot-webhook` route posts a job to a Grok Bot routine, a saved automation 
 
 **What leaves the computer.** The task and the working folder path go through the Grok Bot service, which a third party runs. The signing secret and the Augur charter are not sent. Augur does not enforce the mode and cannot cancel the remote run.
 
+## Asking you while a job runs
+
+A job running on this computer can ask you a question with `augur ask` and wait for your reply, so it does not have to stop when it needs approval. Augur ships no delivery method. You supply a command that sends the question, for example to your phone by text message, and returns your answer.
+
+Set `askCommand` in Augur's `config.json` to a list with the program first, then its arguments. Restart the service after changing it.
+
+```json
+{
+  "askCommand": ["node", "/path/to/ask.mjs"]
+}
+```
+
+The command receives one JSON object on standard input with these fields:
+
+- `id`: identifies one question from one job. It stays the same while the job repeats that question unanswered, including when Augur reruns your command after a failure, so use it to avoid sending the question twice. Once the job has the answer, asking the same words again gets a new `id`. Restarting Augur's service also gives new ids.
+- `question`: the question text
+- `choices`: a list of suggested answers, which may be empty
+- `job`: the job that is asking
+
+Print the reply to standard output and exit with code 0. The command may run for as long as it needs to wait. Any other exit code, or no output, is reported to the job as a failure, and the next ask runs the command again.
+
+Only jobs with write or full tools are told about `augur ask`. Jobs with the regulated data tier and jobs on a shared machine's route are not told. Neither are jobs on Grok Bot routes, which have their own approval handling. Without `askCommand`, no job is told.
+
+`augur` must be on the job's `PATH`. A job whose sandbox blocks the connection to Augur's service cannot ask.
+
+The question leaves this computer through whatever your command does with it, so choose a delivery service you trust with the text.
+
 ## Standing instructions for every job
 
 Augur can put the same instructions at the top of every job's prompt, such as house rules for writing or for code. They live in a charter folder: the folder `runner.charterDir` names in the service settings, or else `charter` in `~/.augur` when that folder exists. With no folder, prompts go out as the caller wrote them.
