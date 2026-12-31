@@ -70,6 +70,25 @@ export interface Headroom { headroom: number; why: string; metered: boolean; spe
 /** Providers whose usage is the same allowance as another provider's, so they read that provider's meters. OpenAI counts a chatgpt.com message and a Codex task against one weekly window. */
 export const SHARED_METER: Readonly<Record<string, string>> = { chatgpt: 'codex' };
 
+/**
+ * Some subscriptions report a second, separate limit as one more meter of the same provider. Routing treats that meter as its own provider,
+ * so work sent there is paced on that limit and not on the first one.
+ */
+export const SPLIT_POOLS: Readonly<Record<string, { from: string; meter: string; as: string }>> = { grokbot: { from: 'grok', meter: 'grokbot_scoped', as: 'grokbot_week' } };
+
+/** Returns the usage snapshot with each split limit added as its own provider. A provider that already has an entry is left alone, so its own reading is kept. */
+export function withSplitPools<T extends UsageSnapshot | null>(usage: T): T {
+  if (!usage) return usage;
+  let providers: UsageSnapshot['providers'] | null = null;
+  for (const [id, pool] of Object.entries(SPLIT_POOLS)) {
+    const source = usage.providers[pool.from], meter = source?.meters?.find(m => m.id === pool.meter);
+    if (!source || !meter || usage.providers[id]) continue;
+    providers ??= { ...usage.providers };
+    providers[id] = { ...source, id, meters: [{ ...meter, id: pool.as, active: true }], money: [], notes: {} };
+  }
+  return providers ? { ...usage, providers } : usage;
+}
+
 /** Only session and weekly windows count. A meter with no kind counts, so a snapshot written by hand still works. */
 export const isWindowMeter = (m: UsageMeter): boolean =>
   typeof m.usedPct === 'number' && m.active !== false && (m.windowKind === undefined || m.windowKind === 'session' || m.windowKind === 'weekly');

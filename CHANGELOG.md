@@ -6,6 +6,8 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ### Added
 
+- [Visible] [Providers] Add a `grokbot-webhook` route that hands a job to a Grok Bot routine and brings its report back. Models under a provider with id `grokbot` are paced on the weekly Grok Bot limit when the SpaceXSI card is set to read it.
+
 - [Visible] [UI] Augur shows its name in the browser's native debugger warning, with a violet edge glow and a distinct pointer on active job tabs. You may need to accept the new debugger permission when updating.
 
 - [Visible] [UI] Augur Browser now shows job ownership in purple tab groups and adds the requested action, destination path, optional purpose, and source details to approvals.

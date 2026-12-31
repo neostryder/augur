@@ -23,6 +23,7 @@ const entries = {
   'provider-key': join(root, 'packages/augurd/src/adapters/provider-key.ts'),
   'api-call': join(root, 'packages/augurd/src/adapters/api-call.ts'),
   'fal-call': join(root, 'packages/augurd/src/adapters/fal-call.ts'),
+  'grokbot-call': join(root, 'packages/augurd/src/adapters/grokbot-call.ts'),
   'chat-call': join(root, 'packages/augurd/src/chat/call.ts'),
   'gateway-call': join(root, 'packages/augurd/src/gateway-call.ts'),
   augur: join(root, 'packages/dispatch-cli/src/main.ts'),
