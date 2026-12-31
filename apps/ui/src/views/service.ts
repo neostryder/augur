@@ -8,7 +8,7 @@ export { CLASSIFIER_TEXT, MODE_TEXT };
 
 /** One setting as `augur config --json` reports it. */
 export interface ConfigLine {
-  key: string; label: string; help: string; kind: 'number' | 'bool' | 'choice' | 'list' | 'text'; choices?: string[]; min?: number; max?: number;
+  key: string; label: string; help: string; kind: 'number' | 'bool' | 'choice' | 'list' | 'text' | 'command'; choices?: string[]; min?: number; max?: number;
   weakens: boolean; value: string; default: string;
 }
 
@@ -76,13 +76,13 @@ function control(l: ConfigLine, locked: boolean): string {
     return `<div class="cfglist" ${attrs.replace(' disabled', '')}>${(l.choices ?? []).filter((c) => c !== 'exec' || on.has('exec')).map((c) =>
       `<label><input type="checkbox" data-cfg-item="${esc(l.key)}" value="${esc(c)}" ${on.has(c) ? 'checked' : ''} ${locked ? 'disabled' : ''}> ${esc(c)}</label>`).join('')}</div>`;
   }
-  if (l.kind === 'text') return `<input type="text" ${attrs} value="${esc(l.value)}" spellcheck="false" autocomplete="off">`;
+  if (l.kind === 'text' || l.kind === 'command') return `<input type="text" ${attrs} value="${esc(l.value)}" spellcheck="false" autocomplete="off">`;
   return `<input type="number" ${attrs} value="${esc(l.value)}" min="${l.min ?? 0}" max="${l.max ?? ''}">`;
 }
 
 function settingRow(l: ConfigLine): string {
   // A setting that lowers the service's checks, or a list that carries the exec adapter, is changed by hand so the page cannot switch it.
-  const locked = l.weakens || (l.key === 'adapters' && l.value.split(',').includes('exec'));
+  const locked = l.weakens || l.kind === 'command' || (l.key === 'adapters' && l.value.split(',').includes('exec'));
   return `<div class="row rtrow"><label for="cfg-${esc(l.key)}"><span>${esc(l.label)}${l.value !== l.default ? ' <i>(changed)</i>' : ''}</span><small>${esc(l.help)}${locked ? ' Change it with augur config set, or in config.json.' : ''}</small></label>${control(l, locked)}</div>`;
 }
 

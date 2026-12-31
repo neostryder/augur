@@ -70,6 +70,18 @@ describe('config editing', () => {
     expect(configLines(dir).every(l => l.value === l.default)).toBe(true);
   });
 
+  it('stores the ask command as a program and its arguments', () => {
+    const dir = fresh();
+    expect(configLines(dir).find(l => l.key === 'askCommand')).toMatchObject({ value: '', default: '', kind: 'command' });
+    const line = '"C:\\Program Files\\node\\node.exe" C:\\tools\\ask.mjs --to "the owner"';
+    expect(setConfigValue(dir, 'askCommand', line)).toEqual({ ok: true, value: line });
+    expect(loadConfig(dir).askCommand).toEqual(['C:\\Program Files\\node\\node.exe', 'C:\\tools\\ask.mjs', '--to', 'the owner']);
+    expect(setConfigValue(dir, 'askCommand', '["ask", "say \\"hi\\""]')).toEqual({ ok: true, value: '["ask","say \\"hi\\""]' });
+    for (const bad of ['"unclosed', 'ask ""', '[1]', '[""]', '[oops']) expect(setConfigValue(dir, 'askCommand', bad), bad).toMatchObject({ ok: false });
+    expect(setConfigValue(dir, 'askCommand', ' ')).toEqual({ ok: true, value: '' });
+    expect(loadConfig(dir).askCommand).toEqual([]);
+  });
+
   it('stores the charter folder and the ambient choice', () => {
     const dir = fresh();
     expect(configLines(dir).find(l => l.key === 'runner.charterDir')).toMatchObject({ value: '', default: '', kind: 'text' });

@@ -19,6 +19,14 @@ describe('the service page', () => {
     expect(html).not.toContain('type="number"');
   });
 
+  it('shows a program setting as text the page cannot change', () => {
+    const html = renderService(model({ lines: [line({ key: 'askCommand', label: 'Ask command', kind: 'command', value: 'node ask.mjs', default: '' })] }));
+    expect(html).toContain('type="text"');
+    expect(html).toContain('value="node ask.mjs"');
+    expect(html).toContain('disabled');
+    expect(html).not.toContain('type="number"');
+  });
+
   it('lists the settings when jobs are on, and marks a changed value', () => {
     const html = renderService(model({ lines: [line({ value: '3' })] }));
     expect(html).toContain('data-cfg="maxConcurrent"');
