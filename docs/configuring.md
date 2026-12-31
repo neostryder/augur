@@ -681,7 +681,7 @@ A `grokbot-webhook` route posts a job to a Grok Bot routine, a saved automation 
 
 A job running on this computer can ask you a question with `augur ask` and wait for your reply, so it does not have to stop when it needs approval. Augur ships no delivery method. You supply a command that sends the question, for example to your phone by text message, and returns your answer.
 
-Set `askCommand` in Augur's `config.json` to a list with the program first, then its arguments. Restart the service after changing it.
+Set `askCommand` with `augur config set askCommand` followed by the program and its arguments as one quoted value, or edit "Ask command" in the terminal app's settings. Restart the service to use the new value. In `config.json` it is a list with the program first, then its arguments.
 
 ```json
 {

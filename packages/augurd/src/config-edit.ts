@@ -11,7 +11,7 @@ export interface ConfigKey {
   key: string;
   label: string;
   help: string;
-  kind: 'number' | 'bool' | 'choice' | 'list' | 'text';
+  kind: 'number' | 'bool' | 'choice' | 'list' | 'text' | 'command';
   choices?: string[];
   min?: number;
   max?: number;
@@ -31,6 +31,7 @@ export const CONFIG_KEYS: readonly ConfigKey[] = [
   { key: 'aliasRefreshHours', label: 'Alias refresh interval', help: 'Refresh model series listings every 24 hours. 0 turns scheduled refresh off.', kind: 'number', min: 0, max: 8760 },
   { key: 'retentionDays', label: 'Keep finished jobs', help: "Logs and results stay on disk this many days after a job ends, 30 by default. The job's record stays.", kind: 'number', min: 0, max: 3650 },
   { key: 'persistPrompts', label: 'Keep prompts', help: "Keep each job's prompt and input files in its job folder until retention deletes the job. It is off by default, so they are deleted once the job starts unless that run uses --keep-prompt.", kind: 'bool' },
+  { key: 'askCommand', label: 'Ask command', help: 'Program and arguments to run when a job asks you a question with augur ask. Leave empty to turn augur ask off. Put an argument that contains spaces in double quotes, and type backslashes as they are.', kind: 'command' },
   { key: 'runner.charterDir', label: 'Charter folder', help: "Folder of standing instructions put in front of every job's prompt. Empty uses the charter folder in the Augur home when there is one. With no folder, jobs get no charter.", kind: 'text' },
   { key: 'runner.ambient', label: 'Harness context', help: "keep, the default, leaves each harness's own instructions, tools and plugins on. trim turns them off for Codex and Copilot. A route's ambient option overrides this.", kind: 'choice', choices: ['keep', 'trim'] },
   { key: 'runner.failover', label: 'Retry on failure', help: "on runs a failed job again on its route's next fallback when a spawn error or a provider limit, including a used-up free allowance, stopped it, or when a read-only job timed out or lost its browser connection. off, the default, leaves the failure as it is.", kind: 'choice', choices: ['off', 'on'] },
@@ -83,10 +84,37 @@ function readRaw(dir: string): Record<string, unknown> {
   try { const v = JSON.parse(readFileSync(path(dir), 'utf8')) as unknown; return typeof v === 'object' && v !== null && !Array.isArray(v) ? v as Record<string, unknown> : {}; } catch { return {}; }
 }
 
+/** A program and its arguments as one line: quotes group an argument with spaces, and backslashes are ordinary characters, so Windows paths need no doubling. A line that opens with [ is read as a JSON list, for an argument that itself holds a quote. */
+export function parseCommand(text: string): string[] | null {
+  const t = text.trim();
+  if (t.startsWith('[')) {
+    try {
+      const v = JSON.parse(t) as unknown;
+      return Array.isArray(v) && v.every(a => typeof a === 'string' && a !== '') ? v as string[] : null;
+    } catch { return null; }
+  }
+  const args: string[] = [];
+  let arg = '', quoted = false, open = false;
+  for (const c of t) {
+    if (c === '"') { quoted = !quoted; open = true; }
+    else if (!quoted && /\s/.test(c)) { if (open) args.push(arg); arg = ''; open = false; }
+    else { arg += c; open = true; }
+  }
+  if (open) args.push(arg);
+  return quoted || args.some(a => a === '') ? null : args;
+}
+
+/** The line that parseCommand reads back as the same list. */
+export function showCommand(args: readonly string[]): string {
+  if (args.some(a => a.includes('"')) || args[0]?.startsWith('[')) return JSON.stringify(args);
+  return args.map(a => /\s/.test(a) ? `"${a}"` : a).join(' ');
+}
+
 function valueOf(config: ServiceConfig, key: string): string {
   if (key.startsWith('ledgerAlerts.')) return String(config.ledgerAlerts[key.slice(13) as keyof ServiceConfig['ledgerAlerts']]);
   switch (key) {
     case 'aliasRefreshHours': return String(config.aliasRefreshHours);
+    case 'askCommand': return showCommand(config.askCommand);
     case 'decision.backend': return config.decision.backend;
     case 'decision.shadow': return config.decision.shadow ?? 'none';
     case 'decision.gateway': return config.decision.gateway ?? '';
@@ -144,6 +172,10 @@ export function parseValue(k: ConfigKey, text: string): { ok: true; stored: unkn
     return { ok: true, stored: value, shown: value };
   }
   if (k.kind === 'text') { const problem = k.check?.(t) ?? null; return problem ? { ok: false, error: problem } : { ok: true, stored: t, shown: t }; }
+  if (k.kind === 'command') {
+    const args = parseCommand(t);
+    return args ? { ok: true, stored: args, shown: showCommand(args) } : { ok: false, error: `${k.key} is a program and its arguments, with quotes around any that hold a space.` };
+  }
   const items = t.split(',').map(s => s.trim()).filter(Boolean);
   const unknown = items.filter(i => !(k.choices ?? []).includes(i));
   if (!items.length || unknown.length) return { ok: false, error: `${k.key} is a comma-separated list from ${(k.choices ?? []).join(', ')}${unknown.length ? `; not known: ${unknown.join(', ')}` : ''}.` };
