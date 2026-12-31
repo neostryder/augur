@@ -11,6 +11,7 @@ import { copilot } from './copilot.js';
 import { cogitator } from './cogitator.js';
 
 export { openaiApi, claudeApi, claude, codex, grok, minimax, openrouter, fal, jev, copilot, cogitator };
+export { grokBotMeter } from './grok.js';
 export { baseOf as cogitatorBase } from './cogitator.js';
 export { openrouterDef } from './openrouter.def.js';
 export const builtinProviders = [claude, codex, grok, minimax, openrouter, fal, jev, copilot, cogitator, claudeApi, openaiApi];

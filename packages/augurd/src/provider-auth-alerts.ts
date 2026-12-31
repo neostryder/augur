@@ -12,6 +12,7 @@ const webLinks: Record<string, string> = {
   claude: 'https://claude.ai/settings/usage',
   'claude-api': 'https://platform.claude.com/',
   'openai-api': 'https://platform.openai.com/',
+  grok: 'https://cursor.com/dashboard',
 };
 
 function recovered(p: ProviderSnapshot, session: Session): boolean {

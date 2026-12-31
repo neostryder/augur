@@ -19,6 +19,7 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ### Fixed
 
+- [Visible] [UI] Fix the SpaceXSI card missing the weekly Grok Bot limit, which could leave it at 0% while Grok Bot showed 14% used. An optional setting, off by default, adds a second bar with its own reset time after one sign-in at cursor.com.
 - [Visible] [Providers] Claude Code read-only jobs can now run WebSearch and WebFetch when the route enables web access, while file edits and shell commands remain unavailable to that permission tier.
 - [Visible] [Platform] Windows updates hand the job ledger to the new service while existing workers finish. If the installer cannot move the old executables aside, it stops the update without terminating workers or open MCP sessions.
 - [Visible] [Providers] Confirmed models on the Claude provider can now run through an existing Claude Code subscription login, while the Claude API provider still uses the configured API key.
