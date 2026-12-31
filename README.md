@@ -219,7 +219,7 @@ flowchart LR
   providers["Providers read by packages/core<br/>Claude, Codex, Grok, MiniMax, OpenRouter,<br/>fal, Jev, Cogitator, custom JSON"]
   classify["Task classifiers<br/>packages/decision, packages/laya"]
   gate["Jev gateway<br/>packages/jev-gateway<br/>127.0.0.1:8020, holds the TypeSafe key"]
-  adapters["Adapters in packages/augurd/src/adapters<br/>Codex, Grok, Copilot CLIs, OpenAI and Anthropic APIs,<br/>fal, Cogitator /v1"]
+  adapters["Adapters in packages/augurd/src/adapters<br/>Codex, Grok, Copilot CLIs, OpenAI and Anthropic APIs,<br/>fal, Grok Bot routines,<br/>Cogitator /v1"]
   win -->|"shows and changes"| svc
   tui -->|"shows and changes"| svc
   web -->|"shows and changes, with a web token"| svc

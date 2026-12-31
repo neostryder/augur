@@ -1,7 +1,7 @@
 // Readers for the files Augur writes (policy.json, usage.json) and the user's route registry, cached by modification time and size.
 import { readFileSync, statSync } from 'node:fs';
 import type { PolicyFile } from '@augur/core';
-import { BUDGET_PERIODS, resolveLabel } from '@augur/dispatch-protocol';
+import { BUDGET_PERIODS, resolveLabel, withSplitPools } from '@augur/dispatch-protocol';
 import type { RouteBudget, RouteConfig, UsageSnapshot } from '@augur/dispatch-protocol';
 import { shareRoute } from './share.js';
 
@@ -36,7 +36,7 @@ export function validPolicyFile(v: unknown): boolean {
 }
 
 export const policySource = (path: string) => new JsonSource<PolicyFile>(path, v => validPolicyFile(v) ? v as unknown as PolicyFile : null);
-export const usageSource = (path: string) => new JsonSource<UsageSnapshot>(path, v => isObj(v) && isObj(v.providers) ? v as unknown as UsageSnapshot : null);
+export const usageSource = (path: string) => new JsonSource<UsageSnapshot>(path, v => isObj(v) && isObj(v.providers) ? withSplitPools(v as unknown as UsageSnapshot) : null);
 
 /** A budget with a known period and at least one positive limit; anything else is ignored rather than guessed at. */
 export function parseBudget(v: unknown): RouteBudget | null {

@@ -3,7 +3,7 @@ import {
   type ActivityId, type AppConfig, type DataTier, type FleetReading, type ModelCatalog, type ModelEntry, type ResolvedModel, type WeightLevel,
   type Snapshot,
 } from '@augur/core';
-import { rank, type Ranked, type UsageSnapshot } from '@augur/dispatch-protocol';
+import { rank, withSplitPools, type Ranked, type UsageSnapshot } from '@augur/dispatch-protocol';
 import { COST_LABELS, STATUS_LABELS } from './rules.js';
 
 export interface NodeState {
@@ -63,11 +63,11 @@ export function stepActivity(activity: ActivityId, direction: number): ActivityI
 
 function usageOf(snapshot: Snapshot | null): UsageSnapshot | null {
   if (!snapshot) return null;
-  return { providers: Object.fromEntries(Object.entries(snapshot.providers).map(([id, row]) => [id, {
+  return withSplitPools({ providers: Object.fromEntries(Object.entries(snapshot.providers).map(([id, row]) => [id, {
     ...row, meters: row.meters.map(meter => ({ ...meter, active: meter.active ?? undefined })),
     money: row.money.filter(money => money.amount !== null).map(money => ({ ...money, amount: money.amount! })),
     notes: row.notes as NonNullable<UsageSnapshot['providers'][string]>['notes'],
-  }])) };
+  }])) });
 }
 
 export function nodeMix(config: AppConfig, snapshot: Snapshot | null, activity: ActivityId, dataTier: DataTier, now = new Date()): NodeRow[] {

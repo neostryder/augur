@@ -11,6 +11,7 @@
     "openai-api": { "harness": "OpenAI-style chat completions", "transport": "api", "tested": "OpenRouter, deepseek/deepseek-v4.1-flash", "conformance": "verified", "reportsUsage": true, "readTier": "no tools", "notes": "Text only. The key is read from the environment variable the route names." },
     "anthropic-api": { "harness": "Anthropic-style messages", "transport": "api", "tested": "mock server", "conformance": "unit-only", "reportsUsage": true, "readTier": "no tools", "notes": "Text only. Cache tokens are added to input." },
     "fal-api": { "harness": "fal video queue", "transport": "api", "tested": "mock queue server", "conformance": "unit-only", "reportsUsage": true, "readTier": "no tools", "notes": "One video per job, saved in the job folder. The cost is the route's price per second times the length, checked before the job is sent." },
+    "grokbot-webhook": { "harness": "Grok Bot routine webhook", "transport": "api", "tested": "one real run in read mode, plus automated tests against a local mock server", "conformance": "shadow", "reportsUsage": false, "notes": "Posts a signed task to a Grok Bot routine and reads the result files it writes. Augur does not enforce the requested mode, and no token count or cost is recorded." },
     "exec": { "harness": "Any command", "transport": "exec", "tested": "test harness", "conformance": "unit-only", "reportsUsage": false, "notes": "Off unless the service config lists it." }
   }
 }

@@ -5,7 +5,7 @@ import { call as serviceCall } from '@augur/augurd/client';
 import type { ClientOptions } from '@augur/augurd/client';
 import { ACTIVITIES, DATA_TIERS, OUTPUT_MODES, balanceField, balanceSegments, checkEdit, cogitatorEntry, editKind, fleetCatalog, fleetOf, fleetOffers, isBalanceField, parseEditState, parseInbox, previewEdits } from '@augur/core';
 import type { ActivityId, DataTier, OutputMode, PolicyEdit, PolicyFile, Snapshot } from '@augur/core';
-import { JOB_RUNTIMES, TOOL_TIERS, checkBalanceSetting, describeCapabilities, isTerminal, rank, renderReport, renderResets, renderResetStatus, routeAddShapeProblems, seatLines, validateRunOptions } from '@augur/dispatch-protocol';
+import { JOB_RUNTIMES, TOOL_TIERS, checkBalanceSetting, describeCapabilities, isTerminal, rank, renderReport, renderResets, renderResetStatus, routeAddShapeProblems, seatLines, validateRunOptions, withSplitPools } from '@augur/dispatch-protocol';
 import { DURABLE_REQUEST_ID, DURABLE_TEXT, SMOKE_EVAL_TIMEOUT_S, ledgerDate, ledgerDetail, ledgerPage, ledgerQuery, ledgerTime, nameLine, smokeResultLine } from '@augur/dispatch-protocol';
 import type { LedgerFilters, LedgerJob, LedgerQuery } from '@augur/dispatch-protocol';
 import type { JobRecord, JobRequest, Methods, ProseAddParams, ProseQueueStatus, ProseStatus, ResetAction, ShareCommand, ToolTier, UsageSnapshot } from '@augur/dispatch-protocol';
@@ -526,7 +526,7 @@ export function createTools(deps: McpDeps) {
     if (!file) return fail('policy.json was not found.');
     const activity = oneOf(ACTIVITIES, a.activity), dataTier = oneOf(DATA_TIERS, a.data_tier);
     if (!activity || !dataTier) return fail(`Give an activity (${ACTIVITIES.join(', ')}) and a data tier (${DATA_TIERS.join(', ')}).`);
-    const usageValue = readJson(d.usageText?.() ?? null), usage = isObj(usageValue) && isObj(usageValue.providers) ? usageValue as unknown as UsageSnapshot : null;
+    const usageValue = readJson(d.usageText?.() ?? null), usage = isObj(usageValue) && isObj(usageValue.providers) ? withSplitPools(usageValue as unknown as UsageSnapshot) : null;
     const given: PolicyEdit[] = [], problems: string[] = [], at = new Date().toISOString();
     for (const [i, arg] of (a.edits ?? []).entries()) {
       const e = toEdit(file, arg, 'preview', `p${i}`, at);

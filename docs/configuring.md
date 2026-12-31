@@ -564,6 +564,20 @@ Sends a prompt, and optionally a first frame, a last frame, and an audio track, 
 
 `fal-call` retries a request after a dropped connection, up to 10 requests in all, waiting 2, 4, 8, 16, and 32 seconds and then 60 seconds between attempts, and it stops when the job's `timeoutS` (900 seconds by default) runs out. Status checks, the result, and the video download are retried freely, since repeating them costs nothing. The submit that starts the video is retried only when the connection never opened (refused, DNS failure, or no route). If the submit was sent and the connection was then cut, `fal-call` never sends it again, because fal may have accepted and billed it, and the job fails with a message saying the submit was not sent again to avoid a second charge. Once the submit has gone through, running out of retries fails the job with `request failed after N attempts: <reason>` or `the video could not be downloaded after N attempts: <reason>`, and augurd adds no retry of its own, since that would submit the video a second time. If the submit never connected and the retries run out, the job fails with `request failed: <reason>`, and the service's network retry (`runner.networkRetries`) can then run the job again, since nothing was sent.
 
+#### `grokbot-webhook`: Grok Bot webhook
+
+Posts the task to a Grok Bot routine's webhook and waits for the routine to write its result into a shared folder.
+
+| Option | Value | What it does |
+| --- | --- | --- |
+| `webhookUrl` (required) | text | The address that starts the routine, copied from the routine's webhook trigger in Grok Bot. It must start with https://. |
+| `resultRoot` (required) | text | The full path of a folder that both Augur and the routine can reach. Each job gets its own folder inside it. |
+| `keySource` | store, env | store, the default, reads the key from this computer's key store, saved with `augur key set <route>`. env reads it from an environment variable you name. |
+| `apiKeyEnv` | text | The name of the environment variable that holds the key, when Key kept in is set to env. The key itself is never stored in a route. |
+| `timeoutS` | number | How long to wait for the result, in seconds. Defaults to 3600 (60 minutes). |
+
+The routine runs on its own, and Augur cannot cancel or follow it. The task and the working folder path leave this computer and go through the Grok Bot service. The request is signed with the routine's signing secret, saved with `augur key set <route>`; the secret itself is never sent. `tools` sets the mode asked of the routine: none or read asks it to read, write asks it to edit, and full asks it to open a pull request. Augur does not enforce the mode. A request that never connected, or was answered with 408, 429, or a server error, is retried, up to 10 requests in all. A request that was sent and got no answer is never sent again, because a run may already have started. A job takes no attachments and cannot return a patch. Jobs use the Grok Bot account's usage limit, and Augur records no token count or cost for them.
+
 #### `exec`: Any command
 
 Runs any command the route names, with no checks on what it does. It is off unless the service settings list it.
@@ -618,6 +632,48 @@ Set the route up on the Routes page or with `augur_route_add`, then run `augur k
 Each job is priced before anything goes to fal, at the per-second price for its resolution times `duration`. Here that comes to $0.50, which is within `maxUsd`. Changing `resolution` to 1080P makes it $1.00, over the limit, so Augur refuses the job and sends nothing. A resolution missing from `usdPerSecondJson` is refused the same way, and the estimate is the cost the job reports.
 
 The finished video lands in the job folder as `video.mp4`, or under the file type fal reports, and the answer gives its path and the estimated cost.
+
+### Work handed to Grok Bot
+
+A `grokbot-webhook` route posts a job to a Grok Bot routine, a saved automation that a webhook call can start, and waits for its result files.
+
+1. In Grok Bot, make a routine with a webhook trigger. Tell it to:
+   - Verify the `X-Augur-Signature: t=<unix time>,v1=<hex>` header. The hex value is the HMAC-SHA256 of `<t>.<raw body>`, using the routine's signing secret.
+   - Do the `task`, honoring `mode` (`read`, `edit`, or `pr`).
+   - Write `result.md`, then `result.json` last, into `result_dir`.
+2. Add the route. Both Augur and the routine must be able to reach `resultRoot`.
+
+```json
+{
+  "routes": {
+    "grokbot": {
+      "model": "grokbot/agent",
+      "adapter": "grokbot-webhook",
+      "options": {
+        "webhookUrl": "https://example.com/your-routine-webhook",
+        "resultRoot": "/path/both/sides/can/reach"
+      }
+    }
+  }
+}
+```
+
+3. Save the routine's signing secret with `augur key set grokbot`.
+4. In Model rules, confirm the model under provider `grokbot` with label `grokbot/agent`.
+
+`result.json` has these fields:
+
+- `job_id`: the id from the request
+- `status`: `done`, `failed`, or `needs_approval`
+- `summary`: a summary of the result
+- `pr_urls`: the pull request URLs
+- `branch`: the branch name
+
+`needs_approval` ends as a successful job with a notice at the top, so no fallback route redoes the work.
+
+**Pacing.** The SpaceXSI (Grok) usage card can show the weekly Grok Bot limit as a second meter. Turn on reading it, and models under provider `grokbot` are paced by that meter, not by the other Grok limit.
+
+**What leaves the computer.** The task and the working folder path go through the Grok Bot service, which a third party runs. The signing secret and the Augur charter are not sent. Augur does not enforce the mode and cannot cancel the remote run.
 
 ## Standing instructions for every job
 
