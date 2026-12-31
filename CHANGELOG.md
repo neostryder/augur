@@ -31,6 +31,10 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 - [Visible] [UI] A paired phone or browser now keeps showing its desktop-only readings after a reload or periodic refresh, even when the relay is offline or has no newer update.
 - [Visible] [Providers] The Monthly credit bar could show a deadline later than the expiration on the Console billing page in some cases, and it now uses the billing page date when present.
 
+### Fixed
+
+- [Visible] [UI] On Windows, a usage refresh no longer flashes several windows on screen while Augur reads the Claude, Claude Console, OpenAI billing, OpenAI usage, and TypeSafe account pages.
+
 ## [1.25.0] - 2026-12-17
 
 ### Added
