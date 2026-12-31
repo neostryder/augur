@@ -23,3 +23,6 @@ minimumReleaseAgeExclude:
   - '@tauri-apps/plugin-opener@2.6.0'
   - '@cloudflare/workers-types@5.20261109.1'
   - '@tauri-apps/plugin-process@2.4.0'
+# miniflare pins ws to 8.23.1, which has published advisories; remove once miniflare moves past it.
+overrides:
+  ws@>=8.0.0 <8.23.4: 8.23.4
