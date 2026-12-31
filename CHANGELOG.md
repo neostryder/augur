@@ -24,6 +24,7 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ### Fixed
 
+- [Internal] [Security] Updated Rust libraries in the desktop app to address published security advisories: serde_json 1.0.158, tokio 1.55.1, url 2.5.9, webpki-root-certs 1.0.12 (removes a distrusted root certificate), zbus 5.19.2 and 6.11.1, and zvariant 5.15.2, along with ws 8.23.4 in the phone relay's local development server, which is not installed with Augur. Unmaintained-package notices remain for zbus_names, zvariant, and zvariant_derive because the current stable Tauri plugins still use zbus 5.
 - [Visible] [Platform] `augur config set <setting> ""` now stores the empty value instead of stopping with "Missing value.", so you can clear a text setting such as the charter folder or the Jev gateway address. Setting `askCommand` to an empty value turns `augur ask` off.
 - [Visible] [UI] Fix the SpaceXSI card missing the weekly Grok Bot limit, which could leave it at 0% while Grok Bot showed 14% used. An optional setting, off by default, adds a second bar with its own reset time after one sign-in at cursor.com.
 - [Visible] [Providers] Claude Code read-only jobs can now run WebSearch and WebFetch when the route enables web access, while file edits and shell commands remain unavailable to that permission tier.
