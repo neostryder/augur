@@ -575,8 +575,10 @@ Posts the task to a Grok Bot routine's webhook and waits for the routine to writ
 | `keySource` | store, env | store, the default, reads the key from this computer's key store, saved with `augur key set <route>`. env reads it from an environment variable you name. |
 | `apiKeyEnv` | text | The name of the environment variable that holds the key, when Key kept in is set to env. The key itself is never stored in a route. |
 | `timeoutS` | number | How long to wait for the result, in seconds. Defaults to 3600 (60 minutes). |
+| `approvalNote` | text | Optional. Tells the routine how to contact you when a step needs approval, such as by text message or in a named chat app. Sent with every job. If empty, the routine chooses. |
+| `approvalWaitS` | number | How long Augur keeps waiting after the routine asks for your approval. Defaults to 86400 (24 hours). |
 
-The routine runs on its own, and Augur cannot cancel or follow it. The task and the working folder path leave this computer and go through the Grok Bot service. The request is signed with the routine's signing secret, saved with `augur key set <route>`; the secret itself is never sent. `tools` sets the mode asked of the routine: none or read asks it to read, write asks it to edit, and full asks it to open a pull request. Augur does not enforce the mode. A request that never connected, or was answered with 408, 429, or a server error, is retried, up to 10 requests in all. A request that was sent and got no answer is never sent again, because a run may already have started. A job takes no attachments and cannot return a patch. Jobs use the Grok Bot account's usage limit, and Augur records no token count or cost for them.
+The routine runs on its own, and Augur cannot cancel or follow it. The task and the working folder path leave this computer and go through the Grok Bot service. The request is signed with the routine's signing secret, saved with `augur key set <route>`; the secret itself is never sent. `tools` sets the mode asked of the routine: none or read asks it to read, write asks it to edit, and full asks it to open a pull request. Augur does not enforce the mode. A request that never connected, or was answered with 408, 429, or a server error, is retried, up to 10 requests in all. A request that was sent and got no answer is never sent again, because a run may already have started. A job takes no attachments and cannot return a patch. Jobs use the Grok Bot account's usage limit, and Augur records no token count or cost for them. When a step needs approval, the routine is asked to mark the job needs_approval, contact you, and carry on after your answer. Augur keeps the job open until the status changes to done or failed, or the approval wait runs out. A job that runs out of wait ends as successful with a notice at the top, so no fallback route repeats the work.
 
 #### `exec`: Any command
 
@@ -640,7 +642,7 @@ A `grokbot-webhook` route posts a job to a Grok Bot routine, a saved automation 
 1. In Grok Bot, make a routine with a webhook trigger. Tell it to:
    - Verify the `X-Augur-Signature: t=<unix time>,v1=<hex>` header. The hex value is the HMAC-SHA256 of `<t>.<raw body>`, using the routine's signing secret.
    - Do the `task`, honoring `mode` (`read`, `edit`, or `pr`).
-   - Write `result.md`, then `result.json` last, into `result_dir`.
+   - Write `result.md` and then `result.json`, always last, into `result_dir`. When a step needs approval, it must write `result.json` with status `needs_approval` before it asks you, then replace that file when the job is finished.
 2. Add the route. Both Augur and the routine must be able to reach `resultRoot`.
 
 ```json
@@ -669,7 +671,7 @@ A `grokbot-webhook` route posts a job to a Grok Bot routine, a saved automation 
 - `pr_urls`: the pull request URLs
 - `branch`: the branch name
 
-`needs_approval` ends as a successful job with a notice at the top, so no fallback route redoes the work.
+**Approvals.** When a step needs your approval, the routine is asked to mark the job `needs_approval`, contact you, and carry on after your answer. Augur keeps the job open until the status becomes done or failed, or the wait runs out. If it runs out, the job ends as successful with a notice at the top, so no fallback route repeats the work. Set `approvalNote` to say how the routine should reach you, and `approvalWaitS` to change the 24 hour wait. A waiting job holds one of Augur's job slots. Cancelling the job in Augur stops the waiting but leaves the routine's own run going.
 
 **Pacing.** The SpaceXSI (Grok) usage card can show the weekly Grok Bot limit as a second meter. Turn on reading it, and models under provider `grokbot` are paced by that meter, not by the other Grok limit.
 

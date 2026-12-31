@@ -28,6 +28,7 @@ describe('grokbot-webhook adapter', () => {
     expect(grokBotWebhook.validate(route({ ...GOOD, resultRoot: 'relative/folder' }))).toContain('resultRoot');
     expect(grokBotWebhook.validate(route({ ...GOOD, keySource: 'env' }))).toContain('apiKeyEnv');
     expect(grokBotWebhook.validate(route({ ...GOOD, timeoutS: 0 }))).toContain('timeoutS');
+    expect(grokBotWebhook.validate(route({ ...GOOD, approvalWaitS: -1 }))).toContain('approvalWaitS');
     expect(grokBotWebhook.validate(route(GOOD))).toBeNull();
   });
 
@@ -38,6 +39,11 @@ describe('grokbot-webhook adapter', () => {
     const plan = grokBotWebhook.plan(base, route(GOOD), ctx);
     expect(plan.args).toEqual(expect.arrayContaining(['--mode', 'edit', '--job-id', 'j_123', '--repo', basename(cwd), '--timeout-s', '3600', '--key-name']));
     expect(plan.stdin).toContain('fix the bug');
+    expect(plan.stdin).toContain('needs_approval');
+    expect(plan.args).toEqual(expect.arrayContaining(['--approval-wait-s', '86400']));
+    const noted = grokBotWebhook.plan(base, route({ ...GOOD, approvalNote: 'send me a text', approvalWaitS: 60 }), ctx);
+    expect(noted.stdin).toContain('send me a text');
+    expect(noted.args).toEqual(expect.arrayContaining(['--approval-wait-s', '60']));
     expect(grokBotWebhook.plan({ ...base, tools: 'full' }, route(GOOD), ctx).args).toEqual(expect.arrayContaining(['--mode', 'pr']));
     expect(grokBotWebhook.plan(base, route({ ...GOOD, keySource: 'env', apiKeyEnv: 'BOT_KEY' }), ctx).args).toEqual(expect.arrayContaining(['--key-env', 'BOT_KEY']));
     expect(() => grokBotWebhook.plan({ ...base, output: 'patch_only' }, route(GOOD), ctx)).toThrow(/patch/);
@@ -100,10 +106,23 @@ describe('grokbot-call', () => {
     expect(seen[0]!.body + JSON.stringify(seen[0]!.headers) + r.err).not.toContain(SECRET);
   });
 
-  it('keeps a held step and a failed run apart', async () => {
+  it('waits through an approval and returns the finished result', async () => {
+    const { port } = await listen((seen, res) => {
+      res.writeHead(200).end('{}');
+      finish(seen, { status: 'needs_approval' }, 'asked');
+      setTimeout(() => finish(seen, { status: 'done' }, 'merged after the yes'), 300);
+    });
+    const r = await run(port);
+    expect(r.code).toBe(0);
+    expect(r.out).toEqual({ answer: 'merged after the yes' });
+    expect(r.err).toContain('waiting for your approval');
+  });
+
+  it('keeps an unanswered step and a failed run apart', async () => {
     const held = await listen(answerWith({ status: 'needs_approval' }));
-    const a = await run(held.port);
-    expect(a.out?.notice).toContain('needs approval');
+    const a = await run(held.port, ['--approval-wait-s', '1']);
+    expect(a.code).toBe(0);
+    expect(a.out?.notice).toContain('asked for your approval');
     expect(a.out?.answer).toContain('the report');
     expect(a.out?.failure).toBeUndefined();
     const failed = await listen(answerWith({ status: 'failed' }, 'connection reset by peer'));

@@ -12,6 +12,7 @@ const args = process.argv.slice(2);
 const opt = (name: string): string | undefined => { const i = args.indexOf(name); return i >= 0 ? args[i + 1] : undefined; };
 const url = opt('--webhook-url'), root = opt('--result-root'), jobId = opt('--job-id'), mode = opt('--mode') ?? 'read', repo = opt('--repo');
 const timeoutS = Number(opt('--timeout-s') ?? '3600');
+const approvalWaitS = Number(opt('--approval-wait-s') ?? '86400');
 if (!url || !root || !jobId) { console.error('missing --webhook-url, --result-root or --job-id'); process.exit(64); }
 
 // Shorter waits exist only for the tests, so they are honored only for a loopback webhook.
@@ -78,14 +79,28 @@ function readReport(): string {
   } catch { return ''; }
 }
 
-const started = Date.now(), deadline = started + timeoutS * 1000;
-let beat = started, result: Result | null = null;
+// The routine marks a job needs_approval before it asks the owner, and replaces the file after the answer, so that status is not the end of the job.
+const started = Date.now();
+let beat = started, deadline = started + timeoutS * 1000, askedAt = 0, latest: Result | null = null;
 console.error('Grok Bot started a run. Waiting for its result.');
-while (!(result = readResult())) {
-  if (Date.now() >= deadline) { console.error(`Grok Bot wrote no result within ${Math.round(timeoutS / 60)} minutes. Its run may still be going. Look for the result in ${resultDir} before running the job again, or raise timeoutS for longer jobs.`); process.exit(5); }
+for (;;) {
+  const next = readResult();
+  if (next) {
+    latest = next;
+    if (next.job_id !== jobId || next.status !== 'needs_approval') break;
+    if (!askedAt) { askedAt = beat = Date.now(); deadline = askedAt + approvalWaitS * 1000; console.error('Grok Bot is waiting for your approval. Answer the message it sent you.'); }
+  }
+  if (Date.now() >= deadline) {
+    if (askedAt) break;
+    console.error(`Grok Bot wrote no result within ${Math.round(timeoutS / 60)} minutes. Its run may still be going. Look for the result in ${resultDir} before running the job again, or raise timeoutS for longer jobs.`); process.exit(5);
+  }
   await sleep(POLL_MS);
-  if (Date.now() - beat >= BEAT_MS) { beat = Date.now(); console.error(`still waiting for Grok Bot (${Math.round((beat - started) / 60000)} min)`); }
+  if (Date.now() - beat >= BEAT_MS) {
+    beat = Date.now();
+    console.error(askedAt ? `still waiting for your approval (${Math.round((beat - askedAt) / 60000)} min)` : `still waiting for Grok Bot (${Math.round((beat - started) / 60000)} min)`);
+  }
 }
+const result = latest as Result;
 
 if (result.job_id !== jobId) { console.error(`the result in ${resultDir} is for another job. Check that the routine writes to the result_dir it was sent and copies job_id unchanged.`); process.exit(68); }
 const summary = typeof result.summary === 'string' ? result.summary.trim() : '';
@@ -94,9 +109,9 @@ const branch = typeof result.branch === 'string' ? result.branch : '';
 const report = readReport() || summary;
 const extra = [...links.filter(u => !report.includes(u)).map(u => `Pull request: ${u}`), ...(branch && !report.includes(branch) ? [`Branch: ${branch}`] : [])];
 const answer = [report, ...extra].filter(Boolean).join('\n\n');
-const HELD = 'Grok Bot stopped before a step that needs approval, and asked about it in its own chat. That step has not been done. Answer in Grok Bot.';
+const UNANSWERED = 'Grok Bot asked for your approval, and no answer came while Augur was waiting. The step has not been done. Augur has stopped watching this job, so if you approve the step later in Grok Bot, look for the outcome in the job\'s result folder.';
 if (result.status === 'done') process.stdout.write(JSON.stringify({ answer }));
-else if (result.status === 'needs_approval') process.stdout.write(JSON.stringify({ answer: `${HELD}\n\n${answer}`.trim(), notice: HELD }));
+else if (result.status === 'needs_approval') process.stdout.write(JSON.stringify({ answer: `${UNANSWERED}\n${resultDir}\n\n${answer}`.trim(), notice: UNANSWERED }));
 // The failure line is fixed text. Words from the remote report could be read as a network fault, which would run the job a second time.
 else if (result.status === 'failed') process.stdout.write(JSON.stringify({ answer: answer || null, failure: `Grok Bot reported that the job failed. Read its report in ${resultDir}.` }));
 else { console.error(`the result in ${resultDir} has no status Augur knows. The routine must set status to done, failed, or needs_approval.`); process.exit(68); }
