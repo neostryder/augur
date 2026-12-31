@@ -458,7 +458,8 @@ export async function main(argv: string[], io: Io): Promise<number> {
       case 'test': return await testCmd(need(rest[0], 'route'), p, io, opts, say, json);
       case 'config': {
         if (rest[0] === 'set') {
-          const r = setConfigValue(opts.dir, need(rest[1], 'setting'), need(rest[2], 'value'));
+          // An empty value is a value: it turns askCommand off and clears a text setting.
+          const r = setConfigValue(opts.dir, need(rest[1], 'setting'), rest[2] ?? need(rest[2], 'value'));
           if (!r.ok) { io.err(r.error + '\n'); return EXIT_CODES.usage; }
           say(`${rest[1]} is now ${r.value}. A running service reads it when it next starts.`, { setting: rest[1], value: r.value }); return 0;
         }

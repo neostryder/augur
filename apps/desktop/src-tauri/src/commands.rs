@@ -7,6 +7,7 @@ use std::{
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::Serialize;
 use tauri::{Manager, image::Image};
+use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
 use tauri_plugin_updater::UpdaterExt;
 
 use crate::{AppState, anchor_popup};
@@ -394,6 +395,70 @@ fn dispatch_args_allowed(args: &[String]) -> bool {
     }
 }
 
+const ASK_COMMAND_MAX: usize = 1000;
+const ASK_TITLE: &str = "Change the Ask command?";
+const ASK_SET: &str = "Augur will run this command on this computer whenever a job asks a question:\n\n{command}\n\nContinue only if you typed this command or know what it does.";
+const ASK_CLEAR: &str = "Clearing the Ask command turns off augur ask. Jobs cannot ask questions until a command is set again.";
+const ASK_USE: &str = "Use command";
+const ASK_OFF: &str = "Turn off augur ask";
+const ASK_CANCEL: &str = "Cancel";
+const ASK_HIDDEN: &str = "Could not save: the command contains line breaks, or invisible or text-direction characters. Remove them, or retype the command on one line, and try again.";
+const ASK_LONG: &str = "Could not save the Ask command: it is over 1000 characters. Move the long part into a script file and enter a command that runs that script.";
+
+/// The owner reads the Ask command word for word before it is saved, so text that could hide part of it is refused.
+fn ask_command_problem(value: &str) -> Option<&'static str> {
+    if value.chars().count() > ASK_COMMAND_MAX {
+        return Some(ASK_LONG);
+    }
+    let hides = |c: char| {
+        c.is_control()
+            || matches!(c, '\u{ad}' | '\u{61c}' | '\u{200b}'..='\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{feff}')
+    };
+    value.chars().any(hides).then_some(ASK_HIDDEN)
+}
+
+/// Saves the Ask command after the owner agrees in a native dialog, which the page cannot answer. None means the owner declined.
+#[tauri::command]
+pub async fn set_ask_command(
+    webview: tauri::Webview,
+    app: tauri::AppHandle,
+    value: String,
+) -> Result<Option<CommandOutput>, String> {
+    require_popup(&webview)?;
+    let value = value.trim().to_owned();
+    if let Some(problem) = ask_command_problem(&value) {
+        return Err(problem.into());
+    }
+    let window = app.get_webview_window("popup").ok_or("Popup unavailable")?;
+    let (message, confirm) = if value.is_empty() {
+        (ASK_CLEAR.to_owned(), ASK_OFF)
+    } else {
+        (ASK_SET.replace("{command}", &value), ASK_USE)
+    };
+    let dialog = app
+        .dialog()
+        .message(message)
+        .title(ASK_TITLE)
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom(
+            confirm.to_owned(),
+            ASK_CANCEL.to_owned(),
+        ))
+        .parent(&window);
+    let state = app.state::<AppState>();
+    if state.confirming.swap(true, Ordering::SeqCst) {
+        return Err("A confirmation is already open".into());
+    }
+    let answer = tauri::async_runtime::spawn_blocking(move || dialog.blocking_show()).await;
+    state.confirming.store(false, Ordering::SeqCst);
+    let _ = window.set_focus();
+    if !answer.map_err(|error| error.to_string())? {
+        return Ok(None);
+    }
+    let args = ["config", "set", "askCommand", &value].map(str::to_owned);
+    run_augur(&app, args.to_vec()).await.map(Some)
+}
+
 /// The folder holding the packaged service, its runtime and the `augur` command. AUGUR_SERVICE_DIR points a dev build at a local one.
 pub(crate) fn service_dir(app: &tauri::AppHandle) -> Result<PathBuf, String> {
     std::env::var_os("AUGUR_SERVICE_DIR")
@@ -419,7 +484,11 @@ pub async fn dispatch_cli(
     if !dispatch_args_allowed(&args) {
         return Err("Command and arguments are not allowed".into());
     }
-    let dir = service_dir(&app)?;
+    run_augur(&app, args).await
+}
+
+async fn run_augur(app: &tauri::AppHandle, args: Vec<String>) -> Result<CommandOutput, String> {
+    let dir = service_dir(app)?;
     let mut process = tokio::process::Command::new(dir.join(SERVICE_NODE));
     process
         .arg(dir.join("augur.mjs"))
@@ -741,6 +810,7 @@ mod tests {
         assert!(!allowed(&["jobs", "--state", "Running;x"]));
         assert!(!allowed(&["jobs", "--limit", "99999"]));
         assert!(!allowed(&["config", "set", "requirePick", "false"]));
+        assert!(!allowed(&["config", "set", "askCommand", "calc"]));
         assert!(!allowed(&["config", "set", "verifyNamed", "off"]));
         assert!(!allowed(&["config", "set", "adapters", "codex-exec,exec"]));
         assert!(!allowed(&["config", "set", "maxConcurrent", "4; calc"]));
@@ -748,5 +818,20 @@ mod tests {
         assert!(!allowed(&["test", "Luna"]));
         assert!(!allowed(&["test", "luna", "--prompt", "x"]));
         assert!(!allowed(&["test"]));
+    }
+}
+
+#[cfg(test)]
+mod ask_command_tests {
+    use super::{ASK_COMMAND_MAX, ask_command_problem};
+
+    #[test]
+    fn plain_commands_pass_and_hidden_text_is_refused() {
+        assert!(ask_command_problem("").is_none());
+        assert!(ask_command_problem("node \"C:\\my tools\\ask.mjs\"").is_none());
+        for hidden in ["a\nb", "a\tb", "a\u{202e}b", "a\u{200b}b"] {
+            assert!(ask_command_problem(hidden).is_some(), "{hidden:?}");
+        }
+        assert!(ask_command_problem(&"a".repeat(ASK_COMMAND_MAX + 1)).is_some());
     }
 }

@@ -6,6 +6,8 @@ import { APPROVAL_LEVELS, APPROVAL_TEXT, CLASSIFIER_TEXT, MODE_TEXT } from '@aug
 
 export { CLASSIFIER_TEXT, MODE_TEXT };
 
+const ASK_CONFIRMS = 'Before saving a new Ask command, Augur shows the full command in a dialog for you to confirm.';
+
 /** One setting as `augur config --json` reports it. */
 export interface ConfigLine {
   key: string; label: string; help: string; kind: 'number' | 'bool' | 'choice' | 'list' | 'text' | 'command'; choices?: string[]; min?: number; max?: number;
@@ -25,6 +27,8 @@ export interface ServiceModel {
   note: string;
   error: string;
   busy: boolean;
+  /** True where the app can ask the owner to confirm a new Ask command. */
+  askEditable?: boolean;
   /** Set when the app could not reach the bundled command at all. */
   unavailable: string;
 }
@@ -80,10 +84,12 @@ function control(l: ConfigLine, locked: boolean): string {
   return `<input type="number" ${attrs} value="${esc(l.value)}" min="${l.min ?? 0}" max="${l.max ?? ''}">`;
 }
 
-function settingRow(l: ConfigLine): string {
+function settingRow(l: ConfigLine, askEditable: boolean): string {
   // A setting that lowers the service's checks, or a list that carries the exec adapter, is changed by hand so the page cannot switch it.
-  const locked = l.weakens || l.kind === 'command' || (l.key === 'adapters' && l.value.split(',').includes('exec'));
-  return `<div class="row rtrow"><label for="cfg-${esc(l.key)}"><span>${esc(l.label)}${l.value !== l.default ? ' <i>(changed)</i>' : ''}</span><small>${esc(l.help)}${locked ? ' Change it with augur config set, or in config.json.' : ''}</small></label>${control(l, locked)}</div>`;
+  // The Ask command runs a program, so it is editable only where a native dialog confirms it.
+  const confirmed = l.key === 'askCommand' && askEditable;
+  const locked = l.weakens || (l.kind === 'command' && !confirmed) || (l.key === 'adapters' && l.value.split(',').includes('exec'));
+  return `<div class="row rtrow"><label for="cfg-${esc(l.key)}"><span>${esc(l.label)}${l.value !== l.default ? ' <i>(changed)</i>' : ''}</span><small>${esc(l.help)}${locked ? ' Change it with augur config set, or in config.json.' : ''}${confirmed ? ` ${ASK_CONFIRMS}` : ''}</small></label>${control(l, locked)}</div>`;
 }
 
 export function renderService(m: ServiceModel): string {
@@ -92,7 +98,7 @@ export function renderService(m: ServiceModel): string {
     : `<div class="card rbanner ${s?.running ? 'ok' : ''}"><span class="grow">${s === null ? 'Checking the service.' : s.running ? `Service running${s.pid ? ` (process ${s.pid})` : ''}.` : 'Service stopped.'}${m.note ? ` <span class="rnote" role="status">${esc(m.note)}</span>` : ''}</span>
       ${s?.running ? `<button class="btn small" data-action="service-restart" ${m.busy ? 'disabled' : ''}>Restart</button>` : ''}</div>`;
   const decision = m.lines?.find((l) => l.key === 'decision.backend')?.value ?? 'none';
-  const rows = m.lines ? m.lines.map(settingRow).join('') : '<div class="rempty big">Reading the settings.</div>';
+  const rows = m.lines ? m.lines.map((l) => settingRow(l, m.askEditable === true)).join('') : '<div class="rempty big">Reading the settings.</div>';
   return `<div class="rules-page jobs-page"><header class="top"><button class="icon" data-action="back" title="Back to usage" aria-label="Back to usage">${ICON.back}</button>
     <div><h1>Service</h1><div class="sub">The dispatch service on this computer</div></div><span class="grow"></span></header>
     ${dispatchTabs('service')}

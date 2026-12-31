@@ -36,6 +36,8 @@ pub struct AppState {
     // background process, and hiding on a blur that follows no focus would close
     // the popup the moment it opens.
     focused: AtomicBool,
+    // Set while a native confirmation is open, so the blur it causes does not hide the popup.
+    confirming: AtomicBool,
     // The webview's CSS pixel ratio over the monitor scale. Windows text scaling
     // enlarges CSS pixels without changing the monitor scale, so sizes in CSS
     // pixels need this extra factor to become physical pixels.
@@ -58,6 +60,7 @@ impl Default for AppState {
             anchor: Mutex::new(None),
             hidden_at: Mutex::new(None),
             focused: AtomicBool::new(false),
+            confirming: AtomicBool::new(false),
             zoom: Mutex::new(1.0),
             pinned: AtomicBool::new(false),
             pin_pos: Mutex::new(None),
@@ -468,6 +471,7 @@ pub fn run() {
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .invoke_handler(tauri::generate_handler![
             set_hotkey,
@@ -475,6 +479,7 @@ pub fn run() {
             commands::read_home_file,
             commands::write_home_file_atomic,
             commands::dispatch_cli,
+            commands::set_ask_command,
             engine::engine_start,
             engine::engine_send,
             commands::set_tray,
@@ -623,7 +628,10 @@ pub fn run() {
                     {
                         return;
                     }
-                    if window.state::<AppState>().pinned.load(Ordering::SeqCst) {
+                    let state = window.state::<AppState>();
+                    if state.pinned.load(Ordering::SeqCst)
+                        || state.confirming.load(Ordering::SeqCst)
+                    {
                         return;
                     }
                     let _ = window.hide();
