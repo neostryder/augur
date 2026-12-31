@@ -27,6 +27,8 @@ const SIGNED_OUT_CACHE_FOR: Duration = Duration::from_secs(900);
 const WATCH_EVERY: Duration = Duration::from_secs(5);
 const RETRY_AFTER: Duration = Duration::from_secs(30);
 const READ_TIMEOUT: Duration = Duration::from_secs(45);
+// Windows uses -32000 as the position for minimized windows, so this off-screen position is different.
+const OFF_SCREEN: i32 = -10000;
 // The reader script navigates here with its findings; the navigation is intercepted and never loads.
 const REPORT_HOST: &str = "augur.invalid";
 
@@ -511,8 +513,10 @@ async fn read_site(
         app,
         WebviewWindowBuilder::new(app, &label, WebviewUrl::External(url)),
     )
-    // -32000 is the minimized-window position on Windows, so use a plain off-screen position.
-    .position(-10000.0, -10000.0)
+    .position(f64::from(OFF_SCREEN), f64::from(OFF_SCREEN))
+    // Windows gives a window whose starting position is on no monitor a default on-screen spot, so the
+    // reader window starts hidden and is shown once it is off screen.
+    .visible(cfg!(not(windows)))
     .inner_size(1024.0, 768.0)
     .decorations(false)
     .focused(false)
@@ -530,8 +534,10 @@ async fn read_site(
     .build();
     let result = match built {
         Ok(window) => {
-            let _ = window.set_position(tauri::PhysicalPosition::new(-10000, -10000));
+            let _ = window.set_position(tauri::PhysicalPosition::new(OFF_SCREEN, OFF_SCREEN));
             let _ = window.set_ignore_cursor_events(true);
+            #[cfg(windows)]
+            show_off_screen(&window);
             trace(
                 app,
                 &format!(
@@ -576,6 +582,35 @@ async fn read_site(
         );
     }
     Ok(Some(value))
+}
+
+/// Shows a hidden reader window off screen without focus, because the window's own `show` method would activate it.
+/// The call is queued on the UI thread after the earlier window changes, because each of those would hide the window again.
+#[cfg(windows)]
+fn show_off_screen(window: &tauri::WebviewWindow) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        GWL_EXSTYLE, GetWindowLongW, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SWP_SHOWWINDOW,
+        SetWindowLongW, SetWindowPos, WS_EX_APPWINDOW, WS_EX_TOOLWINDOW,
+    };
+    let Ok(hwnd) = window.hwnd() else {
+        return;
+    };
+    let hwnd = hwnd.0 as isize;
+    let _ = window.run_on_main_thread(move || unsafe {
+        // A skip-taskbar setting applied while the window is hidden is lost on show, so a tool window is used instead.
+        let style = GetWindowLongW(hwnd as _, GWL_EXSTYLE) as u32;
+        let style = (style & !WS_EX_APPWINDOW) | WS_EX_TOOLWINDOW;
+        SetWindowLongW(hwnd as _, GWL_EXSTYLE, style as i32);
+        SetWindowPos(
+            hwnd as _,
+            std::ptr::null_mut(),
+            OFF_SCREEN,
+            OFF_SCREEN,
+            0,
+            0,
+            SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW,
+        );
+    });
 }
 
 pub(crate) fn has_sign_in_window<'a>(labels: impl IntoIterator<Item = &'a str>) -> bool {
