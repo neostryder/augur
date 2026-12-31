@@ -7,6 +7,7 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 ### Added
 
 - [Visible] [Providers] Augur can hand a job to a Grok Bot routine with the new `grokbot-webhook` route and bring its report back. When a step needs your approval, the routine contacts you and the job waits for your answer. Models under a provider with id `grokbot` are paced on the weekly Grok Bot limit when the SpaceXSI card is set to read it.
+- [Visible] [Platform] A running job can now ask you a question and wait for your answer, with `augur ask` and the new `askCommand` setting. On Windows, sh shells such as Git Bash can now run `augur`.
 
 - [Visible] [UI] Augur shows its name in the browser's native debugger warning, with a violet edge glow and a distinct pointer on active job tabs. You may need to accept the new debugger permission when updating.
 

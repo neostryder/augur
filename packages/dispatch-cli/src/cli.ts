@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { ACTIVITIES, DATA_TIERS, OUTPUT_MODES, feedFor, fleetCatalog, fleetOf, fleetOffers, validResetDays } from '@augur/core';
 import type { AliasRefreshResult } from '@augur/core';
 import type { ActivityId, DataTier, EngineState, OutputMode, ProviderAdded, Snapshot } from '@augur/core';
-import { SHARE_BACKUP_NOTICE, stampFromEnv, validStamp, EXIT_CODES, JOB_RUNTIMES, MAX_SCHEMA_BYTES, TOOL_TIERS, validateRunOptions, describeCapabilities, describeFigure, exitCodeForState, isTerminal, renderReport, renderResets, renderResetStatus, seatLines } from '@augur/dispatch-protocol';
+import { ASK_TEXT, SHARE_BACKUP_NOTICE, stampFromEnv, validStamp, EXIT_CODES, JOB_RUNTIMES, MAX_SCHEMA_BYTES, TOOL_TIERS, validateRunOptions, describeCapabilities, describeFigure, exitCodeForState, isTerminal, renderReport, renderResets, renderResetStatus, seatLines } from '@augur/dispatch-protocol';
 import type { Stamp, Conversation, Depth, JobRecord, JobRequest, ProseAddParams, ProseStatus, ResetAction, ToolTier } from '@augur/dispatch-protocol';
 import { STATUS_TEXT, duration, isLive, servedText, statusLine } from '@augur/view-model';
 import { SMOKE_EVAL_TIMEOUT_S, failureLine, ledgerDate, ledgerDetail, ledgerPage, ledgerQuery, ledgerTime, smokeResultLine } from '@augur/dispatch-protocol';
@@ -95,6 +95,8 @@ augur pick-preview (--task <description> | --activity <a> --data <tier>) [--dept
 augur pick-answer <pick id> --model <route> [--why <text>]     records the route a person chose for a proposed pick and clears that route for jobs
 augur alias list | init | refresh [--label <label>] | accept <offer id> | reject <offer id> | set <label> --kind <llm|image|speech|embed> --pattern <glob>
 augur roles | set <name> --activity <activity> --candidates <labels> [--caller-chooses] | remove <name>
+augur ask "<question>" [--choice <text>]... [--timeout <seconds>]
+    Ask the owner a question through askCommand and print the answer. --timeout defaults to 540 seconds.
 augur pressure
 augur resets [--provider <id>]   reset grants and week status
 augur resets set <provider> <count>[@YYYY-MM-DD] [...]   replace manual grants
@@ -148,7 +150,7 @@ augur service enable | disable    start the service at each login (systemd on Li
 Every command takes --json. Exit codes: 0 completed, 1 usage, 2 rejected, 3 needs approval, 4 failed, 5 artifact check failed, 6 cancelled, 7 lost, 124 wait timed out.`;
 
 interface Parsed { cmd: string[]; flags: Map<string, string | true>; /** Values of the flags that may be given more than once, in order. */ repeated: Map<string, string[]> }
-const REPEATABLE = new Set(['attach', 'fact', 'must-include', 'must-avoid']);
+const REPEATABLE = new Set(['attach', 'fact', 'must-include', 'must-avoid', 'choice']);
 export function parse(argv: string[]): Parsed {
   const cmd: string[] = [], flags = new Map<string, string | true>(), repeated = new Map<string, string[]>(), boolean = new Set(['json', 'watch', 'refresh', 'running', 'wait', 'named', 'follow', 'stderr', 'help', 'if-idle', 'keep-jobs', 'keep-prompt', 'failover', 'no-failover', 'no-charter', 'urgent', 'waybar', 'all', 'force', 'stdin', 'dry-run', 'no-key', 'best', 'snippet', 'report', 'can-land-later', 'caller-chooses', 'untested', 'yes', 'enable', 'disable', 'purge', 'replace', 'clear']);
   for (let i = 0; i < argv.length; i++) {
@@ -272,6 +274,19 @@ export async function main(argv: string[], io: Io): Promise<number> {
         return isTerminal(r.job.state) ? exitCodeForState(r.job.state) : EXIT_CODES.wait_timeout;
       }
       case 'logs': return await logs(await executionId(need(rest[0], 'job id'), opts), p.flags.has('stderr') ? 'stderr' : 'stdout', p.flags.has('follow'), io, opts);
+      case 'ask': {
+        const question = rest.join(' ').trim(), wait = Number(opt('timeout') ?? '540'), job = io.env.AUGUR_ASK_JOB;
+        if (!question || !(wait >= 0)) { io.err(ASK_TEXT.usage + '\n'); return EXIT_CODES.usage; }
+        const request = { question, choices: p.repeated.get('choice') ?? [], ...(job ? { job } : {}) };
+        for (const until = Date.now() + wait * 1000; ;) {
+          const r = await call('ask', request, opts);
+          if (r.state === 'answered') { say(r.answer, r); return EXIT_CODES.completed; }
+          if (r.state === 'failed') { io.err(r.reason + '\n'); return EXIT_CODES.failed; }
+          if (r.state === 'off') { io.err(ASK_TEXT.off(join(opts.dir, 'config.json')) + '\n'); return EXIT_CODES.usage; }
+          if (Date.now() >= until) { say(ASK_TEXT.stillWaiting, r); return EXIT_CODES.wait_timeout; }
+          await sleep(Math.min(2000, Math.max(100, until - Date.now())));
+        }
+      }
       case 'cancel': {
         const r = await call('cancel', { id: await executionId(need(rest[0], 'job id'), opts) }, opts);
         if (!r) { io.err('No such job.\n'); return EXIT_CODES.usage; }

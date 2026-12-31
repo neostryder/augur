@@ -2,7 +2,7 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { hostname, tmpdir } from 'node:os';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
-import { appendFileSync, closeSync, cpSync, existsSync, mkdtempSync, lstatSync, mkdirSync, opendirSync, openSync, readFileSync, readdirSync, readSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { utimesSync, appendFileSync, closeSync, cpSync, existsSync, mkdtempSync, lstatSync, mkdirSync, opendirSync, openSync, readFileSync, readdirSync, readSync, renameSync, rmSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { setTimeout as sleep } from 'node:timers/promises';
@@ -10,7 +10,7 @@ import { ACTIVITIES, DATA_TIERS, OUTPUT_MODES } from '@augur/core';
 import type { PolicyFile } from '@augur/core';
 import { BRIEF_RESULTS, GRADE_LABELS, STUDENT_RE, classifyDepth, classifyTask, decide as decideGrade, fitScores, grade as gradeText, gradeStats, gradeTier } from '@augur/decision';
 import type { BriefResult, DecisionBackend, GradeVerdictLabel } from '@augur/decision';
-import { BUDGET_WINDOW_MS, NAMED_PROMPT_WINDOW, PICK_WINDOW_MIN, TOOL_TIERS, account, agreement, attachmentKind, balanceReport, budgetStatus, calibrateRoutes, copilotSpend, checkLineage, routeSecretName, checkNamed, checkPick, evaluate, failureLine, isTerminal, learnedShares, learnedTilt, lookup, matchNamedModels, pressure, propose, rank, resolveBalance, resolveLabel, surplusWindowStatus, trainingKey, usageFactors, schemaPrompt, validateRunOptions, validateSchemaAnswer } from '@augur/dispatch-protocol';
+import { ASK_TEXT, BUDGET_WINDOW_MS, NAMED_PROMPT_WINDOW, PICK_WINDOW_MIN, TOOL_TIERS, account, agreement, attachmentKind, balanceReport, budgetStatus, calibrateRoutes, copilotSpend, checkLineage, routeSecretName, checkNamed, checkPick, evaluate, failureLine, isTerminal, learnedShares, learnedTilt, lookup, matchNamedModels, pressure, propose, rank, resolveBalance, resolveLabel, surplusWindowStatus, trainingKey, usageFactors, schemaPrompt, validateRunOptions, validateSchemaAnswer } from '@augur/dispatch-protocol';
 import type { Adapter, BalanceReport, BudgetStatus, Conversation, Depth, GradeAnswer, GradeParams, GradeReport, JobRecord, JobRequest, LaunchPlan, PickAnswer, PickParams, RateCard, Rejection, ResolvedAttachment, RouteCapabilities, RouteConfig, UsageSnapshot } from '@augur/dispatch-protocol';
 import { JOB_RUNTIMES } from '@augur/dispatch-protocol';
 import { routeRuntimes, runtimeCredential, type RuntimeCredential } from './route-runtimes.js';
@@ -272,6 +272,17 @@ export class Supervisor {
   }
 
   jobDir(id: string): string { return join(this.d.dir, 'jobs', id); }
+
+  /** A job waiting on the owner's answer writes nothing and uses nothing, so its error log's time is moved up: neither the stall flag nor its inactivity limit counts the wait. */
+  noteWaiting(id: string): void {
+    if (this.d.store.get(id)?.state !== 'running') return;
+    const at = new Date();
+    try { utimesSync(join(this.jobDir(id), 'stderr.log'), at, at); } catch { /* no log yet */ }
+  }
+
+  noteAsk(id: string, detail: string): void {
+    if (this.d.store.get(id)) this.d.store.event(id, 'permission_requested', detail, this.now());
+  }
 
   /** Adapter ids this service can run. */
   private adapterFor(route: RouteConfig): Adapter | undefined {
@@ -744,7 +755,9 @@ export class Supervisor {
       dir: resolveCharterDir(this.d.config.runner.charterDir, this.d.home ?? augurHome(this.d.env)),
       engine: adapter.charterEngine, tools: req.tools, cwd: req.cwd, packs: [...(req.packs ?? []), ...(kit?.pack ? [kit.pack] : [])],
     });
-    const sent = schemaPrompt(charter?.text ? charter.text + prompt : prompt, req.schema, adapter.id);
+    // A job that can act here is told how to ask the owner. A Grok Bot routine runs elsewhere and has its own approval step.
+    const asks = this.d.config.askCommand.length > 0 && (req.tools === 'write' || req.tools === 'full') && adapter.id !== 'grokbot-webhook' && !route.share && smokeVersion === undefined && req.dataTier !== 'regulated';
+    const sent = schemaPrompt((charter?.text ? charter.text + prompt : prompt) + (asks ? `\n\n${ASK_TEXT.jobNote}` : ''), req.schema, adapter.id);
     const inputFiles = req.persistPrompt ? attached.items.map((a, i) => `input-${i}-${basename(a.path)}`) : [];
     const attachments = attached.items.map((a, i) => inputFiles[i] ? { ...a, path: join(dir, inputFiles[i]!), sourcePath: a.path } : a);
     let plan: LaunchPlan;
@@ -771,7 +784,7 @@ export class Supervisor {
     if (browserGrant && browser) writeFileSync(browserGrant, browser.grant(id), { mode: 0o600, flag: 'wx' });
     for (let i = 0; i < inputFiles.length; i++) cpSync(attached.items[i]!.path, join(dir, inputFiles[i]!));
     const file: JobFile = { command: plan.command, args: plan.args, cwd: plan.cwd, stdin: plan.stdin === null ? 'none' : 'prompt', timeoutS: req.timeoutS ?? null,
-      jobhost: this.d.config.jobhostPath, env: plan.env, files: plan.files ?? [], promptArgs: plan.promptArgs ?? [], redact: !req.persistPrompt, inputFiles,
+      jobhost: this.d.config.jobhostPath, env: asks ? { ...plan.env, AUGUR_ASK_JOB: id } : plan.env, files: plan.files ?? [], promptArgs: plan.promptArgs ?? [], redact: !req.persistPrompt, inputFiles,
       ...(plan.doneMarker ? { doneMarker: plan.doneMarker } : {}),
       ...(smokeVersion !== undefined ? { smokeVersion } : {}),
       replayInputs: attached.items.map(a => REPLAY_TEXT.inputFile(basename(a.path))),

@@ -72,6 +72,8 @@ if (process.platform === 'win32' && !terminal) {
   copyFileSync(runtime, join(out, 'augur-node.exe'));
   writeFileSync(join(out, 'augur.cmd'), '@"%~dp0augur-node.exe" "%~dp0augur.mjs" %*\r\n');
   writeFileSync(join(out, 'augur-mcp.cmd'), '@"%~dp0augur-node.exe" "%~dp0augur-mcp.mjs" %*\r\n');
+  // Shells such as Git Bash, which agent harnesses use on Windows, do not find a .cmd file by its bare name.
+  writeFileSync(join(out, 'augur'), '#!/bin/sh\nexec "$(dirname "$0")/augur-node.exe" "$(dirname "$0")/augur.mjs" "$@"\n');
 } else {
   if (runtime) {
     copyFileSync(runtime, join(out, 'augur-node'));

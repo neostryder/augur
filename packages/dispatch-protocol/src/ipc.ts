@@ -99,6 +99,8 @@ export interface Methods {
   logs: { params: { id: string; stream?: 'stdout' | 'stderr'; offset?: number; limit?: number }; result: { text: string; next: number; done: boolean } };
   result: { params: { id: string }; result: { job: JobRecord; answer: string | null } | null };
   cancel: { params: { id: string }; result: { ok: boolean; state: JobState } | null };
+  /** A running job's question to the owner. Each call reports where the same question stands, and the first one sends it. */
+  ask: { params: import('./ask.js').AskRequest; result: import('./ask.js').AskState };
   /** Applies the patch a job left in its isolated workspace to the working directory the job was started for. */
   apply: { params: { id: string; check?: boolean }; result: { ok: boolean; output: string } | null };
   /** Ranks the models a task may use, draws the pick from the odds unless `best` or `preview` is set, and records it, so later jobs for the same caller are cleared against it. A preview records nothing. */
