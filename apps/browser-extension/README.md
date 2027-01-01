@@ -25,11 +25,11 @@ The registration script supports Brave, Chrome, and Edge.
 
 Each job gets its own background tab group. It can open and navigate tabs, read visible text and links, and close its own tabs. Your existing personal tabs are out of scope.
 
-The side panel asks for approval before a job opens or reads an origin for the first time. Approval applies to that job only. The browser may show its own site permission prompt at the same time. Open **Approved sites** on the job to revoke access.
+Each job gets its own tabs, and Augur asks for read approval per job until you change the default. You can set read access to allow eligible HTTPS sites automatically, and Chromium asks for the optional site permission when you configure it. Allow and deny rules for a specific origin take precedence over the default, and each rule matches one scheme, host, and port. An allow rule grants access only when Chromium also grants site access. Removing a rule returns the origin to the current default. Revoking access from within a job blocks the origin for the rest of that job, even if a saved rule allows it. Write controls, such as filling fields and pressing buttons, always require action approval. Browser profile settings apply to the Augur extension.
 
 With write tools, a job can also request button presses or text entry in supported fields. The side panel shows each action and waits for your approval. Credential fields are excluded.
 
-From the side panel you can focus a job's tabs, pause or stop browser access for one job, disconnect the companion, or keep tabs open when jobs finish.
+From the side panel you can focus a job's tabs, pause or stop browser access for one job, or disconnect the companion.
 
 ## Choose a route
 

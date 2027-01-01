@@ -1,10 +1,30 @@
 export function site(value) {
   const url = new URL(value);
   const local = ['localhost', '127.0.0.1'].includes(url.hostname);
-  if (url.username || url.password || (url.protocol !== 'https:' && !(local && url.protocol === 'http:'))) {
+  if (url.username || url.password || url.hostname.includes('*') ||
+      (url.protocol !== 'https:' && !(local && url.protocol === 'http:'))) {
     throw new Error('Use HTTPS, or HTTP for a local development site.');
   }
   return { url: url.href, origin: url.origin, permission: `${url.protocol}//${url.hostname}/*` };
+}
+
+export const blanketPermission = 'https://*/*';
+
+export function readPolicy(policy, origin) {
+  return policy.rules[origin] ?? (origin.startsWith('https://') ? policy.default : 'ask');
+}
+
+export function updateReadPolicy(policy, { origin, rule }) {
+  if (origin === undefined) {
+    if (rule !== 'allow' && rule !== 'ask') throw new TypeError();
+    return { ...policy, default: rule };
+  }
+  if (rule !== 'allow' && rule !== 'deny' && rule !== null) throw new TypeError();
+  const key = site(origin).origin;
+  const rules = { ...policy.rules };
+  if (rule === null) delete rules[key];
+  else rules[key] = rule;
+  return { ...policy, rules };
 }
 
 export function captureVisiblePage(expectedOrigin, interaction) {

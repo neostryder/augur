@@ -20,20 +20,93 @@ function fixture() {
     sidePanel: { setPanelBehavior: noop },
     alarms: { create: noop, onAlarm: event('alarm') },
     runtime: { onConnect: event('connect'), onInstalled: event('install'), onStartup: event('startup'), onMessage: event('message') },
-    tabs: { get: async (id: number) => id === one.id ? one : two, onRemoved: event('removed'), onUpdated: event('updated') },
-    webNavigation: { getFrame: async () => frame, onBeforeNavigate: event('beforeNavigate'), onCompleted: event('completed') },
+    tabs: { get: async (id: number) => id === one.id ? one : two, remove: vi.fn(noop), onRemoved: event('removed'), onUpdated: event('updated') },
+    webNavigation: { getFrame: async () => frame, onBeforeNavigate: event('beforeNavigate'), onCompleted: event('completed'), onCreatedNavigationTarget: event('createdNavigationTarget') },
     permissions: { contains: vi.fn(async () => true), onRemoved: event('permissionRemoved') },
     debugger: { attach: vi.fn(noop), detach: vi.fn(noop), onDetach: event('detach') },
     scripting: { executeScript: vi.fn(noop) },
     declarativeNetRequest: { getSessionRules: async () => [], updateSessionRules: noop },
   };
-  const { ready, state, refreshTabIndicators, operations } = runInNewContext(
-    site + '\n' + worker + '\n({ ready, state, refreshTabIndicators, operations: () => operations })',
-    { chrome, crypto, URL, PAGE_CUE_PORT: 'test-cue', showPageCues: () => {} },
+  const { ready, state, refreshTabIndicators, operations, requireSite, siteTarget, saveReadPolicy, finish, readPolicy, resumeBrowserJobs } = runInNewContext(
+    site + '\n' + worker + '\n({ ready, state, refreshTabIndicators, operations: () => operations, requireSite, siteTarget: site, saveReadPolicy, finish, readPolicy, resumeBrowserJobs })',
+    { chrome, crypto, URL, setTimeout: () => undefined, PAGE_CUE_PORT: 'test-cue', showPageCues: () => {} },
   );
-  const job = { status: 'active', origins: ['https://example.com'], tabs: [one.id], group: one.groupId };
-  return { ready, state, job, chrome, events, refresh: refreshTabIndicators, operations, frame, one, two };
+  const job = {
+    status: 'active', origins: ['https://example.com'], tabs: [one.id], group: one.groupId,
+    automaticOrigins: [] as string[], revokedOrigins: [] as string[],
+  };
+  return { ready, state, job, chrome, events, refresh: refreshTabIndicators, operations, frame, one, two, requireSite, siteTarget, saveReadPolicy, finish, readPolicy, resumeBrowserJobs };
 }
+
+it('does not reclaim tabs explicitly kept by earlier versions', async () => {
+  const f = fixture();
+  await f.ready;
+  expect(f.resumeBrowserJobs({ jobs: { active: { ...f.job }, kept: { ...f.job, ended: true } } })).toMatchObject({
+    active: { tabs: [f.one.id] }, kept: { tabs: [] },
+  });
+  expect(f.resumeBrowserJobs({ cleanupVersion: f.state.cleanupVersion, jobs: { retry: { ...f.job, ended: true } } }))
+    .toMatchObject({ retry: { tabs: [f.one.id] } });
+});
+
+it('requires a Chromium grant and keeps per-job approval as the default', async () => {
+  const f = fixture();
+  await f.ready;
+  Object.assign(f.state, { enabled: true, connected: true, jobs: { active: f.job } });
+  const action = { job: 'active', id: 'open' };
+  const target = f.siteTarget('https://another.example');
+  await expect(f.requireSite(action, target, true)).resolves.toBe(false);
+  expect(f.state.requests.open.origin).toBe(target.origin);
+  f.chrome.permissions.contains.mockResolvedValue(false);
+  await expect(f.saveReadPolicy({ rule: 'allow' })).rejects.toThrow(/did not grant/);
+  expect(f.state.readPolicy.default).toBe('ask');
+});
+
+it('allows exact origins across jobs and honors a block over blanket and prior grants', async () => {
+  const f = fixture();
+  await f.ready;
+  Object.assign(f.state, { enabled: true, connected: true, jobs: { active: f.job } });
+  const action = { job: 'active', id: 'open' };
+  const target = f.siteTarget('https://allowed.example');
+  await f.saveReadPolicy({ origin: target.origin, rule: 'allow' });
+  await expect(f.requireSite(action, target, true)).resolves.toBe(true);
+  const second = { ...f.job, tabs: [], origins: [], automaticOrigins: [], revokedOrigins: [] };
+  f.state.jobs.second = second;
+  await expect(f.requireSite({ ...action, job: 'second' }, target, true)).resolves.toBe(true);
+  expect(f.readPolicy(f.state.readPolicy, 'https://allowed.example:8443')).toBe('ask');
+  await expect(f.saveReadPolicy({ origin: 'https://*.example.com', rule: 'allow' })).rejects.toThrow();
+  await f.saveReadPolicy({ rule: 'allow' });
+  expect(f.readPolicy(f.state.readPolicy, 'http://127.0.0.1:8443')).toBe('ask');
+  await f.saveReadPolicy({ origin: target.origin, rule: 'deny' });
+  expect(second.origins).toEqual([]);
+  await expect(f.requireSite(action, target, true)).rejects.toThrow(/blocked/);
+  await f.saveReadPolicy({ origin: target.origin, rule: null });
+  expect(f.readPolicy(f.state.readPolicy, target.origin)).toBe('allow');
+  f.job.revokedOrigins.push(target.origin);
+  await expect(f.requireSite(action, target, true)).rejects.toThrow(/revoked/);
+});
+
+it('retries job-owned tab cleanup and leaves tabs moved outside the group alone', async () => {
+  const f = fixture();
+  await f.ready;
+  Object.assign(f.state, { enabled: true, connected: true, jobs: { active: f.job } });
+  f.job.tabs.push(f.two.id);
+  f.chrome.tabs.remove.mockRejectedValueOnce(new Error('tab temporarily unavailable'));
+  await f.finish('active');
+  expect(f.job.tabs).toEqual([f.one.id]);
+  await f.finish('active');
+  expect(f.job.tabs).toEqual([]);
+  expect(f.chrome.tabs.remove.mock.calls).toEqual([[f.one.id], [f.one.id]]);
+});
+
+it('closes a navigation target created from a job tab and ignores unrelated tabs', async () => {
+  const f = fixture();
+  await f.ready;
+  Object.assign(f.state, { enabled: true, connected: true, jobs: { active: f.job } });
+  f.events.get('createdNavigationTarget')!({ sourceTabId: f.two.id, tabId: 100 });
+  f.events.get('createdNavigationTarget')!({ sourceTabId: f.one.id, tabId: 101 });
+  await vi.waitFor(() => expect(f.chrome.tabs.remove.mock.calls).toEqual([[101]]));
+  await f.operations();
+});
 
 it('attaches only after site approval and detaches when the managed tab is handed back', async () => {
   const f = fixture();

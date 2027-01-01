@@ -8,6 +8,7 @@ import type { ExtractInput, JobRequest, PlanContext, RouteConfig, Toolkit } from
 import { claudeExec } from '../src/adapters/index.js';
 import { claudeToolkitArgs } from '../src/adapters/claude-exec.js';
 import { MAX_COMMAND_LINE } from '../src/adapters/util.js';
+import { browserBridgeGrant } from '../src/browser-bridge.js';
 import { classifyFailure } from '../src/failover.js';
 import { isUsageLimit } from '../src/route-limits.js';
 
@@ -124,6 +125,16 @@ describe('claude launch plans', () => {
     const writeArgs = claudeArgs(claudeExec.plan(req({ activity: 'research' }), subscription, ctx()).args);
     expect(value(writeArgs, '--permission-mode')).toBe('default');
     expect(value(writeArgs, '--allowedTools')).toBe(value(args, '--allowedTools'));
+  });
+
+  it('keeps built-in web tools out of a managed browser job', () => {
+    const managed = { command: 'node', args: [], [browserBridgeGrant]: true };
+    const context = ctx({ toolkit: { mcp: { augur_browser: managed } } });
+    const args = claudeArgs(claudeExec.plan(req({ tools: 'read' }), route({ allowWeb: true }), context).args);
+    expect(value(args, '--tools')).toBe('Read,Grep,Glob');
+    expect(value(args, '--allowedTools')).toBe('mcp__augur_browser');
+    expect(args).toContain('WebSearch,WebFetch');
+    expect(args).not.toContain('--chrome');
   });
 
   it('applies route caps, effort precedence, and ambient precedence', () => {

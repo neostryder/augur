@@ -1,4 +1,4 @@
-import { site } from './site.js';
+import { blanketPermission, site } from './site.js';
 
 const element = id => document.getElementById(id);
 const error = element('error');
@@ -7,9 +7,11 @@ const send = async data => {
   try {
     const response = await chrome.runtime.sendMessage(data);
     if (response?.error) throw new Error(response.error);
+    return true;
   } catch (failure) {
     error.textContent = failure.message;
     error.hidden = false;
+    return false;
   }
 };
 let current = {};
@@ -118,7 +120,18 @@ function refresh(state) {
   element('control-status').hidden = !element('control-status').textContent;
   element('message').textContent = state.message ?? '';
   element('message').hidden = !state.message;
-  element('keep').checked = state.keepTabs;
+  const policy = state.readPolicy ?? { default: 'ask', rules: {} };
+  element('read-default').value = policy.default;
+  const entriesByOrigin = Object.entries(policy.rules).sort(([a], [b]) => a.localeCompare(b));
+  element('site-rules').replaceChildren(...entriesByOrigin.map(([origin, rule]) => {
+    const row = textNode('li', '', 'site');
+    const label = textNode('span', origin);
+    label.append(textNode('p', element('rule-policy').querySelector(`option[value="${rule}"]`).textContent));
+    const remove = button('Remove rule', () => send({ kind: 'read-policy', origin, rule: null }));
+    remove.setAttribute('aria-label', `Remove rule ${origin}`);
+    row.append(label, remove);
+    return row;
+  }));
   element('page-cues').checked = state.pageCues !== false;
   element('requests').replaceChildren(...approvals(Object.entries(state.requests)));
   const entries = Object.entries(state.jobs).sort(([, a], [, b]) => b.firstSeen - a.firstSeen).slice(0, 12);
@@ -126,7 +139,30 @@ function refresh(state) {
 }
 
 element('connection').addEventListener('click', () => send({ kind: 'connection', enabled: !current.enabled }));
-element('keep').addEventListener('change', event => send({ kind: 'keep-tabs', enabled: event.target.checked }));
+async function saveReadPolicy(rule, value) {
+  error.hidden = true;
+  try {
+    const target = value === undefined ? null : site(value);
+    if (rule === 'allow' && !await chrome.permissions.request({ origins: [target?.permission ?? blanketPermission] })) {
+      throw new Error('The browser did not grant site access.');
+    }
+    return await send({ kind: 'read-policy', rule, ...(target ? { origin: target.origin } : {}) });
+  } catch (failure) {
+    error.textContent = failure.message;
+    error.hidden = false;
+    return false;
+  }
+}
+
+element('read-default').addEventListener('change', async event => {
+  const select = event.target;
+  if (!await saveReadPolicy(select.value)) select.value = current.readPolicy?.default ?? 'ask';
+});
+element('site-rule').addEventListener('submit', async event => {
+  event.preventDefault();
+  const origin = element('rule-origin');
+  if (await saveReadPolicy(element('rule-policy').value, origin.value)) origin.value = '';
+});
 element('page-cues').addEventListener('change', event => send({ kind: 'page-cues', enabled: event.target.checked }));
 element('theme').addEventListener('change', async event => {
   const theme = event.target.value;

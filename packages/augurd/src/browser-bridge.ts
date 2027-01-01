@@ -9,6 +9,7 @@ interface BrowserJobContext { name?: string; summary?: string; chat?: string; pr
 interface Operation { id: string; job: string; action: Action; tab?: number; url?: string; control?: string; text?: string; purpose?: string }
 interface Pending {
   operation: Operation;
+  profile: string;
   dispatched: boolean;
   settle: (error: string | null, value?: unknown) => void;
 }
@@ -45,9 +46,11 @@ export class BrowserBridge {
         !timingSafeEqual(Buffer.from(token, 'hex'), Buffer.from(this.grant(job), 'hex')) || !this.running(job)) {
       throw new Error('Browser permission is unavailable for this job.');
     }
-    if (!this.profile || Date.now() - this.lastSeen > HEARTBEAT_MS) throw new Error('Open the Augur extension and connect it to the desktop service.');
-    if (Date.now() < this.updateUntil) throw new Error('The Augur browser extension is updating. Try again when it reconnects.');
     if (!action || !ACTIONS.includes(action)) throw new Error('Unsupported browser action.');
+    const profile = this.profile;
+    const connected = this.connection && Date.now() - this.lastSeen <= HEARTBEAT_MS;
+    if (!profile || (!connected && action !== 'open')) throw new Error('Open the Augur extension and connect it to the desktop service.');
+    if (Date.now() < this.updateUntil) throw new Error('The Augur browser extension is updating. Try again when it reconnects.');
     if (action !== 'open' && (!Number.isSafeInteger(tab) || (tab ?? -1) < 0)) throw new Error('Select a tab opened by this job.');
     if ((action === 'open' || action === 'navigate') && (typeof url !== 'string' || url.length > 2048)) throw new Error('Enter a browser URL.');
     const interaction = action === 'press' || action === 'fill';
@@ -62,13 +65,17 @@ export class BrowserBridge {
       ...(typeof purpose === 'string' && purpose.trim() ? { purpose: purpose.trim().slice(0, 240) } : {}) };
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => settle('The browser action timed out. Check the Augur extension for pending site access.'), 90_000);
+      const reconnect = connected ? undefined : setTimeout(() => {
+        if (!this.pending.get(operation.id)?.dispatched) settle('Open the Augur extension and connect it to the desktop service.');
+      }, HEARTBEAT_MS);
       const settle = (error: string | null, value?: unknown) => {
         clearTimeout(timer);
+        clearTimeout(reconnect);
         this.pending.delete(operation.id);
         if (error) reject(new Error(error));
         else resolve(value);
       };
-      this.pending.set(operation.id, { operation, dispatched: false, settle });
+      this.pending.set(operation.id, { operation, profile, dispatched: false, settle });
     });
   }
 
@@ -99,8 +106,8 @@ export class BrowserBridge {
     if (typeof profile !== 'string' || !/^[a-f0-9-]{36}$/.test(profile)) throw new Error('The browser profile ID is invalid.');
     if (typeof connection !== 'string' || !/^[a-f0-9-]{36}$/.test(connection)) throw new Error('The browser connection ID is invalid.');
     if (this.profile && this.profile !== profile && Date.now() - this.lastSeen <= HEARTBEAT_MS) throw new Error('Augur is connected to another browser profile.');
-    if (this.connection && this.connection !== connection) {
-      this.dropPending();
+    if (this.profile !== profile || this.connection !== connection) {
+      this.dropPending(profile);
       this.updateUntil = 0;
     }
     this.profile = profile;
@@ -152,8 +159,7 @@ export class BrowserBridge {
 
   disconnect(input: unknown): void {
     if (!this.matches(input)) return;
-    this.dropPending();
-    this.profile = null;
+    this.dropPending(this.profile);
     this.connection = null;
     this.lastSeen = 0;
     this.updateUntil = 0;
@@ -164,8 +170,9 @@ export class BrowserBridge {
     return !!this.connection && profile === this.profile && connection === this.connection;
   }
 
-  private dropPending(): void {
+  private dropPending(reconnectingProfile: string | null): void {
     for (const pending of this.pending.values()) {
+      if (!pending.dispatched && pending.operation.action === 'open' && reconnectingProfile === pending.profile) continue;
       pending.settle(pending.dispatched ? 'The browser connection ended. Check the outcome before retrying.' : 'The browser connection ended before the action started.');
     }
   }
