@@ -100,4 +100,33 @@ describe('browser job access', () => {
     idle.disconnect({ profile, connection });
     expect(() => idle.call(idle.grant(first), read)).toThrow(/connect/);
   });
+
+  it('delivers an undispatched open after the same profile reconnects', async () => {
+    const bridge = new BrowserBridge('fixture', lookup);
+    const connection = '10408f52-df13-458a-9587-d473ce1afe71';
+    bridge.poll({ profile, connection });
+    bridge.disconnect({ profile, connection });
+    const open = { job: first, action: 'open', url: 'https://example.com' };
+    const pending = bridge.call(bridge.grant(first), open);
+    const { action } = bridge.poll({ profile });
+    expect(action).toMatchObject(open);
+    bridge.reply({ profile, id: action?.id, ok: true, value: { tab: 1 } });
+    await expect(pending).resolves.toEqual({ tab: 1 });
+  });
+
+  it('never replays a dispatched open or transfers an open to another profile', async () => {
+    const bridge = new BrowserBridge('fixture', lookup);
+    const nextProfile = '10408f52-df13-458a-9587-d473ce1afe71';
+    bridge.poll({ profile });
+    const open = { job: first, action: 'open', url: 'https://example.com' };
+    const dispatched = bridge.call(bridge.grant(first), open);
+    const lost = expect(dispatched).rejects.toThrow(/check the outcome/i);
+    expect(bridge.poll({ profile }).action).toMatchObject(open);
+    bridge.disconnect({ profile });
+    await lost;
+    const waiting = bridge.call(bridge.grant(first), open);
+    const rejected = expect(waiting).rejects.toThrow(/before the action started/);
+    expect(bridge.poll({ profile: nextProfile }).action).toBeNull();
+    await rejected;
+  });
 });

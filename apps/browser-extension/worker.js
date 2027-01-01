@@ -1,9 +1,12 @@
-import { captureVisiblePage, site } from './site.js';
+import { blanketPermission, captureVisiblePage, readPolicy, site, updateReadPolicy } from './site.js';
 import { PAGE_CUE_PORT, showPageCues } from './page-cues.js';
 
 const HOST = 'com.augur.browser';
 const key = 'browserState';
-const state = { jobs: {}, connected: false, enabled: false, keepTabs: false, pageCues: true, message: '', requests: {} };
+const state = {
+  jobs: {}, connected: false, enabled: false, pageCues: true, message: '', requests: {},
+  readPolicy: { default: 'ask', rules: {} }, cleanupVersion: 1,
+};
 let profile;
 let port;
 let timer;
@@ -19,13 +22,13 @@ const indicatorRefreshes = new Map();
 const ready = initialize();
 
 async function initialize() {
-  const preferences = await chrome.storage.local.get(['profile', 'enabled', 'keepTabs', 'pageCues']);
+  const preferences = await chrome.storage.local.get(['profile', 'enabled', 'pageCues', 'readPolicy']);
   const resume = (await chrome.storage.session.get(key))[key];
   profile = preferences.profile ?? crypto.randomUUID();
   if (!preferences.profile) await chrome.storage.local.set({ profile });
-  state.jobs = resume?.jobs ?? {};
+  state.jobs = resumeBrowserJobs(resume);
   state.enabled = preferences.enabled === true;
-  state.keepTabs = preferences.keepTabs === true;
+  state.readPolicy = preferences.readPolicy ?? state.readPolicy;
   state.pageCues = preferences.pageCues !== false;
   await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
   await chrome.alarms.create('reconnect', { periodInMinutes: 0.5 });
@@ -33,8 +36,18 @@ async function initialize() {
   await publish();
 }
 
+function resumeBrowserJobs(resume) {
+  const jobs = resume?.jobs ?? {};
+  for (const job of Object.values(jobs)) {
+    if (resume.cleanupVersion !== state.cleanupVersion && (job.ended || job.status === 'stopped')) job.tabs = [];
+    job.automaticOrigins ??= [];
+    job.revokedOrigins ??= [];
+  }
+  return jobs;
+}
+
 function publish() {
-  const history = Object.entries(state.jobs).filter(([, job]) => job.ended && !job.tabs.length)
+  const history = Object.entries(state.jobs).filter(([, job]) => job.ended && !job.tabs.length && !job.childTabs?.length)
     .sort(([, a], [, b]) => b.firstSeen - a.firstSeen);
   for (const [id] of history.slice(12)) delete state.jobs[id];
   const active = Object.values(state.jobs).filter(job => !job.ended).length;
@@ -63,6 +76,7 @@ function connect() {
     const error = chrome.runtime.lastError?.message;
     port = undefined;
     disconnected(error);
+    void enqueue(closeDisconnectedTabs).catch(() => {});
     if (state.enabled) schedule(backoff());
   });
   schedule(0);
@@ -118,7 +132,7 @@ async function poll() {
   }
   polling = true;
   try {
-    const liveJobs = Object.entries(state.jobs).filter(([, job]) => !job.ended).map(([id]) => id);
+    const liveJobs = Object.entries(state.jobs).filter(([, job]) => !job.ended || job.tabs.length || job.childTabs?.length).map(([id]) => id);
     const { ended, action, update } = await native('browser_poll', { knownJobs: liveJobs });
     const statusChanged = !state.connected || Boolean(state.message);
     state.connected = true;
@@ -128,7 +142,7 @@ async function poll() {
     if (action || ended.length) enqueue(async () => {
       for (const id of ended) await finish(id);
       if (action) await handle(action);
-    });
+    }).catch(() => {});
     if (statusChanged) enqueue(async () => {
       for (const job of Object.values(state.jobs)) {
         if (job.ended || job.status === 'stopped') continue;
@@ -336,13 +350,75 @@ chrome.permissions.onRemoved.addListener(({ origins }) => {
   const cleared = clearAllIndicators();
   void ready.then(() => enqueue(async () => {
     await cleared;
-    for (const job of Object.values(state.jobs)) for (const tab of job.tabs) await refreshTabIndicators(job, tab);
+    for (const job of Object.values(state.jobs)) await refreshSiteAccess(job);
+    await publish();
   }));
 });
 
+function siteBlocked(job, origin) {
+  return job.revokedOrigins?.includes(origin) || readPolicy(state.readPolicy, origin) === 'deny';
+}
+
+function assertSite(job, origin) {
+  if (siteBlocked(job, origin)) {
+    throw new Error("Request blocked by an Augur site rule or because access was revoked for this job. Check the site's rule in the side panel. If access was revoked, it stays blocked until this job ends.");
+  }
+}
+
+async function refreshSiteAccess(job) {
+  const allowed = await Promise.all(job.origins.map(async origin =>
+    !siteBlocked(job, origin) &&
+    (!job.automaticOrigins?.includes(origin) || readPolicy(state.readPolicy, origin) === 'allow') &&
+    await chrome.permissions.contains({ origins: [site(origin).permission] }) ? origin : null
+  ));
+  job.origins = allowed.filter(Boolean);
+  job.automaticOrigins = job.automaticOrigins?.filter(origin => job.origins.includes(origin)) ?? [];
+  for (const id of [...job.tabs]) {
+    if (!await ownedTab(job, id).catch(() => null)) continue;
+    try {
+      await navigationRules(id, job.origins);
+    } catch {
+      await clearTabIndicators(id);
+      job.status = 'stopped';
+      await closeOwned(job);
+      break;
+    }
+    await refreshTabIndicators(job, id);
+  }
+}
+
+async function saveReadPolicy(message) {
+  const policy = updateReadPolicy(state.readPolicy, message);
+  if (message.rule === 'allow') {
+    const permission = message.origin === undefined ? blanketPermission : site(message.origin).permission;
+    if (!await chrome.permissions.contains({ origins: [permission] })) {
+      throw new Error('The browser did not grant site access.');
+    }
+  }
+  await chrome.storage.local.set({ readPolicy: policy });
+  state.readPolicy = policy;
+  for (const job of Object.values(state.jobs)) await refreshSiteAccess(job);
+  for (const [id, request] of Object.entries(state.requests)) {
+    const job = state.jobs[request.action.job];
+    if (job && siteBlocked(job, request.origin)) await decide(id, false);
+    else if (!request.interaction && readPolicy(policy, request.origin) === 'allow' &&
+        await chrome.permissions.contains({ origins: [site(request.origin).permission] })) await decide(id, true, true);
+  }
+}
+
 async function requireSite(action, target, rememberRequest) {
   const job = jobOf(action.job);
-  if (job.origins.includes(target.origin) && await chrome.permissions.contains({ origins: [target.permission] })) return true;
+  assertSite(job, target.origin);
+  const permitted = await chrome.permissions.contains({ origins: [target.permission] });
+  if (permitted && job.origins.includes(target.origin)) return true;
+  if (permitted && readPolicy(state.readPolicy, target.origin) === 'allow') {
+    job.origins.push(target.origin);
+    job.automaticOrigins.push(target.origin);
+    await refreshSiteAccess(job);
+    jobOf(action.job);
+    if (!job.origins.includes(target.origin)) throw new Error('The browser did not grant site access.');
+    return true;
+  }
   if (!rememberRequest) throw new Error('Open the Augur side panel to approve this site.');
   state.requests[action.id] = { action, origin: target.origin, path: new URL(target.url).pathname, expires: Date.now() + 75_000 };
   await publish();
@@ -352,6 +428,7 @@ async function requireSite(action, target, rememberRequest) {
 
 async function requestInteraction(action, tab, page) {
   const job = jobOf(action.job);
+  assertSite(job, site(page.url).origin);
   const snapshot = observed.get(tab.id);
   const control = snapshot?.controls.find(item => item.control === action.control && item.kind === action.action);
   if (!control || snapshot.documentId !== page.documentId || !job.origins.includes(site(page.url).origin)) {
@@ -367,7 +444,10 @@ async function requestInteraction(action, tab, page) {
 
 async function handle(action) {
   if (!state.jobs[action.job]) {
-    state.jobs[action.job] = { tabs: [], origins: [], firstSeen: Date.now(), activity: 'Waiting for browser', status: 'active' };
+    state.jobs[action.job] = {
+      tabs: [], origins: [], automaticOrigins: [], revokedOrigins: [],
+      firstSeen: Date.now(), activity: 'Waiting for browser', status: 'active',
+    };
   }
   const job = state.jobs[action.job];
   if (action.context) job.context = action.context;
@@ -405,6 +485,7 @@ async function perform(action, rememberRequest) {
   if (!await requireSite(action, target, rememberRequest)) return undefined;
   await native('browser_claim', { id: action.id });
   jobOf(action.job);
+  if (!await chrome.permissions.contains({ origins: [target.permission] })) throw new Error('The browser did not grant site access.');
   job.activity = target.origin;
   if (action.action === 'open') {
     const group = job.group !== undefined && job.tabs.length
@@ -414,6 +495,7 @@ async function perform(action, rememberRequest) {
       active: false, url: 'about:blank', ...(group ? { windowId: group.windowId } : {}),
     });
     try {
+      jobOf(action.job);
       job.group = await chrome.tabs.group({ tabIds: [created.id], ...(group ? { groupId: job.group } : {}) });
       job.tabs.push(created.id);
       if (!group) {
@@ -427,9 +509,13 @@ async function perform(action, rememberRequest) {
       await chrome.tabs.update(created.id, { url: target.url });
       return { tab: created.id, origin: target.origin };
     } catch (error) {
-      await chrome.tabs.remove(created.id).catch(() => {});
-      await navigationRules(created.id).catch(() => {});
-      job.tabs = job.tabs.filter(id => id !== created.id);
+      try {
+        await chrome.tabs.remove(created.id);
+        await navigationRules(created.id).catch(() => {});
+        job.tabs = job.tabs.filter(id => id !== created.id);
+      } catch {
+        if (!job.tabs.includes(created.id)) rememberChildTab(job, created.id);
+      }
       throw error;
     }
   }
@@ -457,6 +543,7 @@ async function performInteraction(action, job, request) {
   const tab = await ownedTab(job, action.tab);
   const page = await currentDocument(tab.id);
   const target = site(page.url);
+  assertSite(job, target.origin);
   if (page.documentId !== request.interaction.documentId || target.origin !== request.origin ||
       !job.origins.includes(target.origin) || !await chrome.permissions.contains({ origins: [target.permission] })) {
     throw new Error('The page or site permission changed. Read the page again.');
@@ -485,14 +572,19 @@ async function performInteraction(action, job, request) {
   return { changed: true };
 }
 
-async function decide(id, approved) {
+async function decide(id, approved, automatic = false) {
   const request = state.requests[id];
   if (!request) return;
   delete state.requests[id];
   const { action, origin, expires } = request;
   try {
     const job = jobOf(action.job);
+    if (!approved && !request.interaction && Date.now() < expires && !job.revokedOrigins.includes(origin)) {
+      job.revokedOrigins.push(origin);
+      await refreshSiteAccess(job);
+    }
     if (!approved || Date.now() >= expires) throw new Error('Site permission was denied or expired.');
+    assertSite(job, origin);
     if (request.interaction) {
       await reply(action, true, await performInteraction(action, job, request));
       return;
@@ -501,7 +593,7 @@ async function decide(id, approved) {
     if (action.action === 'read') await ownedTab(job, action.tab);
     const current = action.action === 'read' ? (await currentDocument(action.tab)).url : action.url;
     if (site(current).origin !== origin) throw new Error('The site changed while approval was pending.');
-    if (!job.origins.includes(origin)) job.origins.push(origin);
+    if (!automatic && !job.origins.includes(origin)) job.origins.push(origin);
     await reply(action, true, await perform(action, false));
   } catch (error) {
     await reply(action, false, error.message).catch(() => {});
@@ -512,24 +604,47 @@ async function decide(id, approved) {
 
 async function finish(id) {
   const job = state.jobs[id];
-  if (!job || job.ended) return;
+  if (!job) return;
   job.ended = true;
   await Promise.all(job.tabs.map(clearTabIndicators));
   for (const [request, entry] of Object.entries(state.requests)) if (entry.action.job === id) delete state.requests[request];
-  if (!state.keepTabs) await closeOwned(job);
-  else for (const tab of job.tabs) await navigationRules(tab);
+  await closeOwned(job);
   await publish();
 }
 
 async function closeOwned(job) {
-  for (const id of job.tabs) {
+  for (const id of [...job.tabs]) {
     observed.delete(id);
     await clearTabIndicators(id);
     const tab = await ownedTab(job, id).catch(() => null);
-    if (tab) await chrome.tabs.remove(id).catch(() => {});
+    if (tab) {
+      try { await chrome.tabs.remove(id); }
+      catch {
+        if (await chrome.tabs.get(id).catch(() => null)) continue;
+      }
+    }
     await navigationRules(id).catch(() => {});
+    job.tabs = job.tabs.filter(tabId => tabId !== id);
   }
-  job.tabs = [];
+  for (const id of [...(job.childTabs ?? [])]) await closeChildTab(job, id);
+}
+
+function rememberChildTab(job, id) {
+  job.childTabs ??= [];
+  if (!job.childTabs.includes(id)) job.childTabs.push(id);
+}
+
+async function closeChildTab(job, id) {
+  try { await chrome.tabs.remove(id); }
+  catch {
+    if (await chrome.tabs.get(id).catch(() => null)) return;
+  }
+  job.childTabs = job.childTabs.filter(tab => tab !== id);
+}
+
+async function closeDisconnectedTabs() {
+  for (const job of Object.values(state.jobs)) await closeOwned(job);
+  await publish();
 }
 
 chrome.tabs.onRemoved.addListener(id => {
@@ -542,7 +657,22 @@ chrome.tabs.onRemoved.addListener(id => {
       await navigationRules(id);
       await publish();
     }
+    const parent = Object.values(state.jobs).find(job => job.childTabs?.includes(id));
+    if (parent) {
+      parent.childTabs = parent.childTabs.filter(tab => tab !== id);
+      await publish();
+    }
   }));
+});
+
+chrome.webNavigation.onCreatedNavigationTarget.addListener(({ sourceTabId, tabId }) => {
+  const owner = Object.values(state.jobs).find(job => job.tabs.includes(sourceTabId) || job.childTabs?.includes(sourceTabId));
+  if (!owner) return;
+  rememberChildTab(owner, tabId);
+  void ready.then(() => enqueue(async () => {
+    await closeChildTab(owner, tabId);
+    await publish();
+  })).catch(() => {});
 });
 
 chrome.tabs.onUpdated.addListener((id, change) => {
@@ -557,7 +687,17 @@ chrome.tabs.onUpdated.addListener((id, change) => {
   }));
 });
 
-chrome.alarms.onAlarm.addListener(() => { void ready.then(() => { if (state.enabled && !port) connect(); }); });
+chrome.alarms.onAlarm.addListener(() => { void ready.then(() => {
+  if (state.enabled && !port) connect();
+  if (!state.connected) void enqueue(closeDisconnectedTabs).catch(() => {});
+  else void enqueue(async () => {
+    for (const job of Object.values(state.jobs)) {
+      if (job.ended || job.status === 'stopped') await closeOwned(job);
+      else for (const id of [...(job.childTabs ?? [])]) await closeChildTab(job, id);
+    }
+    await publish();
+  }).catch(() => {});
+}); });
 chrome.runtime.onInstalled.addListener(() => { void ready; });
 chrome.runtime.onStartup.addListener(() => { void ready; });
 
@@ -573,13 +713,10 @@ chrome.runtime.onMessage.addListener((message, sender, send) => {
         port?.disconnect();
         port = undefined;
         disconnected();
-        for (const job of Object.values(state.jobs)) {
-          for (const tab of job.tabs) await navigationRules(tab);
-        }
+        await closeDisconnectedTabs();
       }
-    } else if (message.kind === 'keep-tabs') {
-      state.keepTabs = message.enabled === true;
-      await chrome.storage.local.set({ keepTabs: state.keepTabs });
+    } else if (message.kind === 'read-policy') {
+      await saveReadPolicy(message);
     } else if (message.kind === 'page-cues') {
       state.pageCues = message.enabled === true;
       await chrome.storage.local.set({ pageCues: state.pageCues });
@@ -599,20 +736,13 @@ chrome.runtime.onMessage.addListener((message, sender, send) => {
         job.status = job.status === 'paused' ? 'active' : 'paused';
         for (const id of job.tabs) await refreshTabIndicators(job, id);
       } else if (message.kind === 'revoke' && !job.ended && job.origins.includes(message.origin)) {
-        job.origins = job.origins.filter(origin => origin !== message.origin);
-        for (const id of job.tabs) {
-          const tab = await ownedTab(job, id).catch(() => null);
-          if (tab) {
-            await navigationRules(id, job.origins);
-            await refreshTabIndicators(job, id);
-          }
-        }
+        if (!job.revokedOrigins.includes(message.origin)) job.revokedOrigins.push(message.origin);
+        await refreshSiteAccess(job);
       } else if (message.kind === 'stop') {
         job.status = 'stopped';
         await Promise.all(job.tabs.map(clearTabIndicators));
         for (const [id, request] of Object.entries(state.requests)) if (request.action.job === message.id) await decide(id, false);
-        if (!state.keepTabs) await closeOwned(job);
-        else for (const tab of job.tabs) await navigationRules(tab);
+        await closeOwned(job);
       }
     }
     await publish();

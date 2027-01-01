@@ -6,6 +6,8 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ### Added
 
+- [Visible] [UI] Added a default read access setting and per-site read permissions to the side panel.
+
 - [Visible] [Platform] The Ask command can now be edited on the desktop app's Service page. A confirmation dialog shows the command before it is saved.
 - [Visible] [Providers] Augur can hand a job to a Grok Bot routine with the new `grokbot-webhook` route and bring its report back. When a step needs your approval, the routine contacts you and the job waits for your answer. Models under a provider with id `grokbot` are paced on the weekly Grok Bot limit when the SpaceXSI card is set to read it.
 - [Visible] [Platform] The ask command (`askCommand`) can now be set from the terminal app and with `augur config set`, and is listed on the app's Service page.

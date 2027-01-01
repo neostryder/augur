@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { routeSecretName, tierNote } from '@augur/dispatch-protocol';
 import type { Adapter, ExtractInput, Extraction, JobRequest, LaunchPlan, PlanContext, RouteConfig, Toolkit, UsageReport } from '@augur/dispatch-protocol';
 import { resolveAmbient } from '../charter.js';
+import { browserBridgeGrant } from '../browser-bridge.js';
 import { scriptPath } from '../paths.js';
 import { keyFileOnly, keyFilePath } from '../secrets.js';
 import { engineFailure, MAX_COMMAND_LINE, optNum, optStr, resolveExecutable } from './util.js';
@@ -75,7 +76,9 @@ export const claudeExec: Adapter = {
     const subscription = route.model.startsWith('claude/');
     const chrome = subscription && o?.chrome === true && request.tools !== 'none' &&
       (o.allowWeb === true || (o.allowWeb !== false && request.activity === 'research'));
-    const webTools = request.tools === 'read' && o?.allowWeb && !chrome ? ['WebSearch', 'WebFetch'] : [];
+    const browser = ctx.toolkit?.mcp.augur_browser;
+    const managedBrowser = browser && browserBridgeGrant in browser;
+    const webTools = request.tools === 'read' && o?.allowWeb && !chrome && !managedBrowser ? ['WebSearch', 'WebFetch'] : [];
     if (effort !== undefined && !EFFORTS.includes(effort)) throw new Error(`effort must be one of ${EFFORTS.join(', ')}`);
     const args = ['-p', '--output-format', 'json', '--model', optStr(o, 'model') as string, '--max-turns', String(optNum(o, 'maxTurns') ?? 400)];
     if (subscription) args.push('--setting-sources', '');
@@ -85,9 +88,8 @@ export const claudeExec: Adapter = {
       args.push('--tools', ['Read', 'Grep', 'Glob', ...webTools].join(','), '--permission-mode', 'dontAsk', '--disallowedTools', 'Edit,Write,NotebookEdit,Bash,PowerShell');
     }
     else args.push('--permission-mode', chrome ? 'default' : 'bypassPermissions');
-    if (chrome) {
-      args.push('--chrome', '--disallowedTools', 'WebSearch,WebFetch');
-    }
+    if (chrome) args.push('--chrome');
+    if (chrome || managedBrowser) args.push('--disallowedTools', 'WebSearch,WebFetch');
     const toolkitArgs = claudeToolkitArgs(ctx.toolkit);
     args.push(...toolkitArgs);
     if (subscription && !toolkitArgs.length) args.push('--strict-mcp-config');
