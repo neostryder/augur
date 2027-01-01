@@ -6,6 +6,8 @@ const site = readFileSync(new URL('../../../apps/browser-extension/site.js', imp
   .replace(/^export /gm, '');
 const worker = readFileSync(new URL('../../../apps/browser-extension/worker.js', import.meta.url), 'utf8')
   .replace(/^import .*;\r?$/gm, '');
+const actionPolicy = readFileSync(new URL('../../../apps/browser-extension/action-policy.js', import.meta.url), 'utf8')
+  .replace(/^export /gm, '');
 
 function fixture() {
   const events = new Map<string, (...args: unknown[]) => void>();
@@ -16,7 +18,7 @@ function fixture() {
   const frame = { documentId: 'doc-test', url: 'https://example.com/page' };
   const chrome = {
     action: { setBadgeText: noop, setBadgeBackgroundColor: noop, setTitle: noop },
-    storage: { local: { get: noop, set: noop }, session: { get: noop, set: noop } },
+    storage: { local: { get: noop, set: vi.fn(noop) }, session: { get: noop, set: noop } },
     sidePanel: { setPanelBehavior: noop },
     alarms: { create: noop, onAlarm: event('alarm') },
     runtime: { onConnect: event('connect'), onInstalled: event('install'), onStartup: event('startup'), onMessage: event('message') },
@@ -27,16 +29,102 @@ function fixture() {
     scripting: { executeScript: vi.fn(noop) },
     declarativeNetRequest: { getSessionRules: async () => [], updateSessionRules: noop },
   };
-  const { ready, state, refreshTabIndicators, operations, requireSite, siteTarget, saveReadPolicy, finish, readPolicy, resumeBrowserJobs } = runInNewContext(
-    site + '\n' + worker + '\n({ ready, state, refreshTabIndicators, operations: () => operations, requireSite, siteTarget: site, saveReadPolicy, finish, readPolicy, resumeBrowserJobs })',
+  const { ready, state, refreshTabIndicators, operations, requireSite, siteTarget, saveReadPolicy, finish, readPolicy, resumeBrowserJobs, bindNative, handle, approvePermissions } = runInNewContext(
+    site + '\n' + actionPolicy + '\n' + worker + `
+      ({ ready, state, refreshTabIndicators, operations: () => operations, requireSite, siteTarget: site, saveReadPolicy,
+        finish, readPolicy, resumeBrowserJobs, handle, approvePermissions,
+        bindNative: handler => { port = { postMessage: message => {
+          const waiter = pending.get(message.id);
+          pending.delete(message.id);
+          Promise.resolve().then(() => handler(message.method, message.params)).then(waiter.resolve, waiter.reject);
+        } }; },
+      })
+    `,
     { chrome, crypto, URL, setTimeout: () => undefined, PAGE_CUE_PORT: 'test-cue', showPageCues: () => {} },
   );
   const job = {
     status: 'active', origins: ['https://example.com'], tabs: [one.id], group: one.groupId,
     automaticOrigins: [] as string[], revokedOrigins: [] as string[],
   };
-  return { ready, state, job, chrome, events, refresh: refreshTabIndicators, operations, frame, one, two, requireSite, siteTarget, saveReadPolicy, finish, readPolicy, resumeBrowserJobs };
+  return { ready, state, job, chrome, events, refresh: refreshTabIndicators, operations, frame, one, two, requireSite, siteTarget, saveReadPolicy, finish, readPolicy, resumeBrowserJobs, bindNative, handle, approvePermissions };
 }
+
+it('keeps a saved interaction grant separate from sign-in, money, and tokens', async () => {
+  const f = fixture();
+  await f.ready;
+  Object.assign(f.state, { enabled: true, connected: true, jobs: { active: f.job } });
+  const prepare = vi.fn();
+  const execute = vi.fn(() => ({ changed: true }));
+  f.bindNative((method: string) => method === 'browser_prepare_site_action' ? prepare() : method === 'browser_execute_site_action' ? execute() : {});
+  const action = { job: 'active', action: 'site_action', tab: f.one.id };
+  prepare.mockReturnValue({ operation: 'lookup', kind: 'interact', label: 'Open filter', account: 'Sandbox' });
+  await f.handle({ ...action, id: 'one' });
+  expect(execute).not.toHaveBeenCalled();
+  await f.approvePermissions({ id: 'one', scope: 'all', permissions: { interact: true } });
+  await f.handle({ ...action, id: 'two' });
+  expect(execute).toHaveBeenCalledTimes(2);
+  for (const kind of ['signIn', 'money', 'tokens']) {
+    prepare.mockReturnValue({ operation: kind, kind, label: 'Check permissions', account: 'Sandbox', amount: 5, unit: 'test units' });
+    await f.handle({ ...action, id: kind });
+    expect(f.state.requests[kind].verified.kind).toBe(kind);
+  }
+  expect(execute).toHaveBeenCalledTimes(2);
+});
+
+it('holds spending after an ambiguous outcome and enforces per-action and daily limits', async () => {
+  const f = fixture();
+  await f.ready;
+  Object.assign(f.state, { enabled: true, connected: true, jobs: { active: f.job } });
+  const execute = vi.fn(() => ({ changed: true }));
+  const preview = { operation: 'buy', kind: 'money', label: 'Buy sandbox unit', account: 'Sandbox', amount: 3, unit: 'USD cents' };
+  f.bindNative((method: string) => method === 'browser_prepare_site_action' ? preview :
+    method === 'browser_execute_site_action' ? execute() : {});
+  const action = { job: 'active', action: 'site_action', tab: f.one.id };
+  const approval = { scope: 'all', permissions: { money: true }, limits: { single: 4, daily: 9 } };
+  await f.handle({ ...action, id: 'first' });
+  await f.approvePermissions({ ...approval, id: 'first' });
+  preview.amount = 5;
+  await f.handle({ ...action, id: 'over-cap' });
+  expect(f.state.requests['over-cap']).toBeTruthy();
+  expect(execute).toHaveBeenCalledTimes(1);
+  preview.amount = 3;
+  execute.mockImplementationOnce(() => { throw new Error('uncertain'); });
+  await f.handle({ ...action, id: 'uncertain' });
+  await f.handle({ ...action, id: 'review' });
+  expect(f.state.requests.review.reviewOutcome).toBe(true);
+  expect(execute).toHaveBeenCalledTimes(2);
+  await expect(f.approvePermissions({ ...approval, id: 'review' })).rejects.toThrow(/already carried out/);
+  expect(execute).toHaveBeenCalledTimes(2);
+  await f.approvePermissions({ ...approval, id: 'review', reviewed: true });
+  await f.handle({ ...action, id: 'exhausted' });
+  expect(f.state.requests.exhausted).toBeTruthy();
+  expect(execute).toHaveBeenCalledTimes(3);
+});
+
+it('reuses verified sign-in only for the approved account and schedule', async () => {
+  const f = fixture();
+  await f.ready;
+  const schedule = { id: 'a'.repeat(64), name: 'Daily report' };
+  const scheduled = { ...f.job, context: { schedule } };
+  const other = { ...scheduled, context: { schedule: { ...schedule, id: 'b'.repeat(64) } } };
+  Object.assign(f.state, { enabled: true, connected: true, jobs: { active: scheduled, repeat: { ...scheduled }, other } });
+  const preview = { operation: 'sign-in', kind: 'signIn', label: 'Sign in to the fixture', account: 'Account one' };
+  const execute = vi.fn(() => ({ changed: true }));
+  f.bindNative((method: string) => method === 'browser_prepare_site_action' ? { ...preview } :
+    method === 'browser_execute_site_action' ? execute() : {});
+  const action = { job: 'active', action: 'site_action', tab: f.one.id };
+  await f.handle({ ...action, id: 'first' });
+  await f.approvePermissions({ id: 'first', scope: 'schedule', permissions: { signIn: true } });
+  await f.handle({ ...action, id: 'second', job: 'repeat' });
+  expect(execute).toHaveBeenCalledTimes(2);
+  preview.account = 'Account two';
+  await f.handle({ ...action, id: 'other-account', job: 'repeat' });
+  preview.account = 'Account one';
+  await f.handle({ ...action, id: 'other-schedule', job: 'other' });
+  expect(f.state.requests['other-account'].verified.account).toBe('Account two');
+  expect(f.state.requests['other-schedule'].verified.account).toBe('Account one');
+  expect(execute).toHaveBeenCalledTimes(2);
+});
 
 it('does not reclaim tabs explicitly kept by earlier versions', async () => {
   const f = fixture();

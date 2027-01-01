@@ -74,8 +74,9 @@ export const codexExec: Adapter = {
     if (browser && browserBridgeGrant in browser && request.tools !== 'none') {
       // Codex exec cannot prompt. The bridge and extension enforce site and action permissions.
       const tools = ['open', 'navigate', 'read', 'close'];
-      if (request.tools === 'write' || request.tools === 'full') tools.push('press', 'fill');
-      configArgs.push('-c', 'mcp_servers.augur_browser.tool_timeout_sec=100');
+      const write = request.tools === 'write' || request.tools === 'full';
+      if (write) tools.push('press', 'fill', 'site_action');
+      configArgs.push('-c', `mcp_servers.augur_browser.tool_timeout_sec=${write ? 130 : 100}`);
       for (const tool of tools) configArgs.push('-c', `mcp_servers.augur_browser.tools.browser_${tool}.approval_mode="approve"`);
     }
     if (request.schema) validateCodexSchema(request.schema);

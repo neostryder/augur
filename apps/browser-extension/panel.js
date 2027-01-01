@@ -1,4 +1,11 @@
 import { blanketPermission, site } from './site.js';
+import { actionRuleId, spending } from './action-policy.js';
+
+const permissionLabels = {
+  read: 'Read pages', interact: 'Interact', signIn: 'Sign in', money: 'Spend money', tokens: 'Spend tokens',
+};
+const scopeLabels = { job: 'This job', schedule: 'Future runs of this task', all: 'All jobs in this profile' };
+const approvalDrafts = new Map();
 
 const element = id => document.getElementById(id);
 const error = element('error');
@@ -42,32 +49,19 @@ function approvals(requests) {
   element('approvals').hidden = !requests.length;
   return requests.map(([id, request]) => {
     const card = textNode('article', '', 'card request');
-    const actions = textNode('div', '', 'actions');
     const context = request.action.context ?? current.jobs?.[request.action.job]?.context ?? {};
-    const allow = request.interaction ? (request.action.action === 'press' ? 'Press button' : 'Fill field') : 'Allow for this job';
-    actions.append(button(allow, async () => {
-      const { permission } = site(request.origin);
-      let approved = Boolean(request.interaction);
-      if (!approved) {
-        try { approved = await chrome.permissions.request({ origins: [permission] }); }
-        catch { approved = false; }
-      }
-      await send({ kind: 'decide', id, approved });
-    }, 'primary'), button('Deny', () => send({ kind: 'decide', id, approved: false })));
-    if (!request.interaction) {
-      if (context.schedule) actions.append(button('Always allow reads for this schedule', () => rememberSite(id, request.origin, 'schedule')));
-      actions.append(button('Always allow reads for all Augur jobs', () => rememberSite(id, request.origin, 'all')));
-    }
     const idLabel = `Job ${request.action.job.slice(0, 6)}`;
     const operation = request.action.action === 'press' ? 'press' : 'fill';
-    const plan = request.interaction ? `${operation === 'press' ? 'Click' : 'Fill'} "${request.interaction.label}" in an existing Augur tab.`
+    const plan = request.verified?.label ?? (request.interaction ? `${operation === 'press' ? 'Click' : 'Fill'} "${request.interaction.label}" in an existing Augur tab.`
       : request.action.action === 'open' ? 'Open a new background tab in the Augur group.'
       : request.action.action === 'navigate' ? 'Go to this site in an existing Augur tab.'
-      : 'Read the current page in an Augur tab.';
+      : 'Read the current page in an Augur tab.');
     card.append(textNode('strong', request.origin));
     const path = request.path;
     attribution(card, [
-      ['Tab plan', plan],
+      [request.verified ? 'Action' : 'Tab plan', plan],
+      ['Account', request.verified?.account],
+      ['Quoted amount', request.verified?.amount === undefined ? null : `${request.verified.amount} ${request.verified.unit}`],
       ['Destination path', path && path !== '/' ? path : null],
       ['Purpose (from job)', request.action.purpose],
       ['Job summary', context.summary && context.summary !== request.action.purpose ? context.summary : null],
@@ -78,20 +72,95 @@ function approvals(requests) {
       [context.project ? 'Parent project' : context.workspace ? 'Workspace folder' : 'Parent project', context.project || context.workspace || 'Not available'],
       ['Parent job', context.parent],
     ]);
-    if (!request.interaction) card.append(textNode('p', `${idLabel} may read this site and send page content to its model.`, 'detail'));
+    if (!request.interaction && !request.verified) card.append(textNode('p', `${idLabel} may read this site and send page content to its model.`, 'detail'));
     if (request.action.action === 'fill') card.append(textNode('pre', request.action.text, 'preview'));
+    if (request.reviewOutcome) card.append(textNode('p', 'Augur may have already carried out this action on the site. If it spends money or tokens, the amount is reserved against your limit.', 'detail'));
+    const actions = textNode('div', '', 'actions');
+    if (request.interaction) {
+      card.append(textNode('p', 'Augur can press this button or fill this text field, but it does not know what the site will do afterward. Choose Allow once to permit only this press or entry.', 'detail'));
+      actions.append(button('Allow once', () => send({ kind: 'decide', id, approved: true }), 'primary'));
+    } else card.append(permissionForm(id, request, context));
+    actions.append(button('Deny', () => send({ kind: 'decide', id, approved: false })));
     card.append(actions);
     return card;
   });
 }
 
-async function rememberSite(id, origin, scope) {
+function permissionForm(id, request, context) {
+  const verified = request.verified;
+  const required = verified?.kind ?? 'read';
+  const draft = approvalDrafts.get(id) ?? { scope: 'job', permissions: { [required]: true }, single: verified?.amount, daily: verified?.amount };
+  approvalDrafts.set(id, draft);
+  const form = textNode('form', '', 'permission-form');
+  const group = textNode('fieldset', '');
+  group.append(textNode('legend', 'Actions to allow'));
+  for (const [permission, name] of Object.entries(permissionLabels)) {
+    const checkbox = document.createElement('input');
+    checkbox.type = 'checkbox';
+    checkbox.checked = draft.permissions[permission] === true;
+    checkbox.disabled = permission === required || !['read', 'interact', required].includes(permission);
+    checkbox.addEventListener('change', () => { draft.permissions[permission] = checkbox.checked; });
+    const label = textNode('label', '');
+    label.append(checkbox, name);
+    group.append(label);
+  }
+  form.append(group);
+  const scope = document.createElement('select');
+  for (const [value, label] of Object.entries(scopeLabels)) {
+    if (value === 'schedule' && !context.schedule) continue;
+    const option = textNode('option', label);
+    option.value = value;
+    scope.append(option);
+  }
+  scope.value = draft.scope;
+  scope.addEventListener('change', () => { draft.scope = scope.value; });
+  const scopeLabel = textNode('label', 'Applies to');
+  scopeLabel.append(scope);
+  form.append(scopeLabel);
+  if (spending(required)) {
+    for (const [name, label] of [['single', 'Limit per action'], ['daily', 'Limit per UTC day']]) {
+      const field = document.createElement('input');
+      field.type = 'number';
+      field.min = '1';
+      field.step = '1';
+      field.required = true;
+      field.value = draft[name];
+      field.addEventListener('input', () => { draft[name] = field.valueAsNumber; });
+      const row = textNode('label', `${label} (${verified.unit})`);
+      row.append(field);
+      form.append(row);
+    }
+  }
+  if (request.reviewOutcome) {
+    const confirm = document.createElement('input');
+    confirm.type = 'checkbox';
+    confirm.required = true;
+    confirm.checked = draft.reviewed === true;
+    confirm.addEventListener('change', () => { draft.reviewed = confirm.checked; });
+    const label = textNode('label', '', 'outcome-confirmation');
+    label.append(confirm, "Check the site's history before approving a second attempt.");
+    form.append(label);
+  }
+  const approve = textNode('button', 'Save and allow', 'primary');
+  approve.type = 'submit';
+  form.append(approve);
+  form.addEventListener('submit', event => {
+    event.preventDefault();
+    void savePermissionRequest(id, request.origin, draft);
+  });
+  return form;
+}
+
+async function savePermissionRequest(id, origin, draft) {
   error.hidden = true;
   try {
     if (!await chrome.permissions.request({ origins: [site(origin).permission] })) {
       throw new Error('The browser did not grant site access.');
     }
-    await send({ kind: 'remember-site', id, scope });
+    await send({
+      kind: 'approve-permissions', id, scope: draft.scope, permissions: draft.permissions,
+      limits: { single: draft.single, daily: draft.daily }, reviewed: draft.reviewed === true,
+    });
   } catch (failure) {
     error.textContent = failure.message;
     error.hidden = false;
@@ -140,6 +209,7 @@ function jobs(entries) {
 function refresh(state) {
   if (!state) return;
   current = state;
+  for (const id of approvalDrafts.keys()) if (!state.requests[id]) approvalDrafts.delete(id);
   element('connection').textContent = state.enabled ? 'Disconnect' : 'Connect';
   element('status').dataset.state = state.connected ? 'connected' : state.enabled ? 'waiting' : 'off';
   element('status-text').textContent = state.connected ? 'Connected to Augur' : state.enabled ? 'Waiting for Augur' : 'Disconnected';
@@ -156,6 +226,12 @@ function refresh(state) {
       element('rule-policy').querySelector(`option[value="${rule}"]`).textContent, { kind: 'read-policy', origin, rule: null })),
     ...Object.entries(policy.schedules ?? {}).flatMap(([schedule, entry]) => [...entry.origins].sort().map(origin =>
       siteRuleRow(origin, entry.name, { kind: 'remove-schedule-site', origin, schedule }))),
+    ...(state.actionRules ?? []).map(rule => {
+      const scope = rule.scheduleName ?? scopeLabels[rule.scope];
+      const details = [permissionLabels[rule.kind], scope, rule.account, rule.operation === '*' ? '' : rule.operation,
+        spending(rule.kind) ? `${rule.single} ${rule.unit} / action, ${rule.daily} ${rule.unit} / UTC day` : ''];
+      return siteRuleRow(rule.origin, details.filter(Boolean).join(' | '), { kind: 'remove-action-rule', id: actionRuleId(rule) });
+    }),
   );
   element('page-cues').checked = state.pageCues !== false;
   element('requests').replaceChildren(...approvals(Object.entries(state.requests)));

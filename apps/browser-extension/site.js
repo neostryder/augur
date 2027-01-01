@@ -94,3 +94,35 @@ export function captureVisiblePage(expectedOrigin, interaction) {
     .map(link => ({ text: link.textContent.trim().slice(0, 150), href: link.href.slice(0, 300) }));
   return { title: document.title.slice(0, 200), origin: location.origin, text: text.slice(0, 18_000), links, controls };
 }
+
+export async function executeBrowserSiteCommand(expectedOrigin, command) {
+  if (location.origin !== expectedOrigin) return false;
+  if (command.type === 'request') {
+    const url = new URL(command.path, location.origin);
+    if (url.origin !== expectedOrigin) return false;
+    const response = await fetch(url.href, {
+      method: 'POST', mode: 'same-origin', credentials: 'same-origin', redirect: 'error',
+      ...(command.body === undefined ? {} : { body: command.body, headers: { 'Content-Type': 'application/json' } }),
+    });
+    return response.ok;
+  }
+  const [node, duplicate] = document.querySelectorAll(command.selector);
+  if (!node || duplicate || !node.getClientRects().length || node.disabled ||
+      node.closest('[inert], [aria-hidden="true"]') || getComputedStyle(node).visibility !== 'visible') return false;
+  const label = (node.getAttribute('aria-label') || [...(node.labels ?? [])].map(label => label.innerText).join(' ') ||
+    node.innerText || node.getAttribute('placeholder') || '').trim();
+  if (label !== command.label) return false;
+  if (command.type === 'press' && node instanceof HTMLButtonElement && node.type === 'button') {
+    node.click();
+    return true;
+  }
+  const textInput = node instanceof HTMLInputElement && ['text', 'search', 'url'].includes(node.type);
+  if (command.type !== 'fill' || (!textInput && !(node instanceof HTMLTextAreaElement)) || node.readOnly ||
+      node.form?.querySelector('input[type="password"]') ||
+      /password|passcode|captcha|security.?code|verif|token|credit|cc-|card|one-time/i.test([node.name, node.id, node.autocomplete, label].join(' '))) return false;
+  const prototype = textInput ? HTMLInputElement.prototype : HTMLTextAreaElement.prototype;
+  Object.getOwnPropertyDescriptor(prototype, 'value').set.call(node, command.text);
+  node.dispatchEvent(new Event('input', { bubbles: true }));
+  node.dispatchEvent(new Event('change', { bubbles: true }));
+  return true;
+}

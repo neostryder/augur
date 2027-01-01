@@ -6,6 +6,7 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ### Added
 
+- [Visible] [UI] Added browser permission grants for site actions, with spending limits per action and per day.
 - [Visible] [UI] Added a default read access setting and per-site read permissions to the side panel.
 
 - [Visible] [Platform] The Ask command can now be edited on the desktop app's Service page. A confirmation dialog shows the command before it is saved.

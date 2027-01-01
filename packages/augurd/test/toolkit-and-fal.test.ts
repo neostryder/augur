@@ -79,13 +79,13 @@ describe('toolkit flags per harness', () => {
     expect(codexExec.plan(req, route, ctx).args.some(arg => arg.includes('approval_mode'))).toBe(false);
     const browser = { ...toolkit.mcp.augur_browser!, [browserBridgeGrant]: true };
     const granted = { mcp: { ...toolkit.mcp, augur_browser: browser } };
-    const approved = ['open', 'navigate', 'read', 'close', ...(tools === 'write' ? ['press', 'fill'] : [])];
+    const approved = ['open', 'navigate', 'read', 'close', ...(tools === 'write' ? ['press', 'fill', 'site_action'] : [])];
     for (const resume of [undefined, { id: 'thread', fresh: false, name: 'browser' }]) {
       const { args } = codexExec.plan(req, route, { ...ctx, resume, toolkit: granted });
       expect(args.filter(arg => arg.includes('approval_mode'))).toEqual(
         approved.map(tool => `mcp_servers.augur_browser.tools.browser_${tool}.approval_mode="approve"`),
       );
-      expect(args).toContain('mcp_servers.augur_browser.tool_timeout_sec=100');
+      expect(args).toContain(`mcp_servers.augur_browser.tool_timeout_sec=${tools === 'write' ? 130 : 100}`);
     }
   });
 

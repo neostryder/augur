@@ -1,12 +1,17 @@
-import { blanketPermission, captureVisiblePage, readPolicy, site, updateReadPolicy } from './site.js';
+import { blanketPermission, captureVisiblePage, executeBrowserSiteCommand, readPolicy, site, updateReadPolicy } from './site.js';
 import { PAGE_CUE_PORT, showPageCues } from './page-cues.js';
+import { actionResourceId, actionRule, actionRuleId, canUseActionRule, findActionRule, putActionRule, reserveActionSpend } from './action-policy.js';
 
 const HOST = 'com.augur.browser';
 const key = 'browserState';
+const uncertainAction = "Augur may have already carried out this action on the site. If it spends money or tokens, the amount is reserved against your limit. Check the site's history before approving a second attempt.";
+const actionBlocked = 'Saved permissions or limits block this action.';
 const state = {
   jobs: {}, connected: false, enabled: false, pageCues: true, message: '', requests: {},
   readPolicy: { default: 'ask', rules: {} }, cleanupVersion: 1,
+  actionRules: [],
 };
+let spendLedger;
 let profile;
 let port;
 let timer;
@@ -22,13 +27,15 @@ const indicatorRefreshes = new Map();
 const ready = initialize();
 
 async function initialize() {
-  const preferences = await chrome.storage.local.get(['profile', 'enabled', 'pageCues', 'readPolicy']);
+  const preferences = await chrome.storage.local.get(['profile', 'enabled', 'pageCues', 'readPolicy', 'actionRules', 'spendLedger']);
   const resume = (await chrome.storage.session.get(key))[key];
   profile = preferences.profile ?? crypto.randomUUID();
   if (!preferences.profile) await chrome.storage.local.set({ profile });
   state.jobs = resumeBrowserJobs(resume);
   state.enabled = preferences.enabled === true;
   state.readPolicy = preferences.readPolicy ?? state.readPolicy;
+  state.actionRules = [...(preferences.actionRules ?? []), ...(resume?.actionRules ?? []).filter(rule => rule.scope === 'job')];
+  spendLedger = preferences.spendLedger;
   state.pageCues = preferences.pageCues !== false;
   await chrome.sidePanel.setPanelBehavior({ openPanelOnActionClick: true });
   await chrome.alarms.create('reconnect', { periodInMinutes: 0.5 });
@@ -113,7 +120,7 @@ function native(method, params) {
     const timer = setTimeout(() => {
       pending.delete(id);
       reject(new Error('Augur did not respond.'));
-    }, 5_000);
+    }, method === 'browser_prepare_site_action' || method === 'browser_execute_site_action' ? 27_000 : 5_000);
     pending.set(id, { resolve, reject, timer });
     try { port.postMessage({ id, method, params: { profile, ...params } }); }
     catch (error) {
@@ -405,22 +412,124 @@ async function saveReadPolicy(message) {
   for (const [id, request] of Object.entries(state.requests)) {
     const job = state.jobs[request.action.job];
     if (job && siteBlocked(job, request.origin)) await decide(id, false);
-    else if (job && !request.interaction && siteReadPolicy(job, request.origin) === 'allow' &&
+    else if (job && !request.interaction && !request.verified && siteReadPolicy(job, request.origin) === 'allow' &&
         await chrome.permissions.contains({ origins: [site(request.origin).permission] })) await decide(id, true, true);
   }
 }
 
-async function rememberRequestedSite(id, scope) {
-  const request = state.requests[id];
-  if (!request || request.interaction || Date.now() >= request.expires) {
-    throw new Error('This browser action is no longer pending.');
-  }
+async function saveActionRules(rules) {
+  await chrome.storage.local.set({ actionRules: rules.filter(rule => rule.scope !== 'job') });
+  state.actionRules = rules;
+}
+
+function dailySpend() {
+  const day = new Date().toISOString().slice(0, 10);
+  return spendLedger?.day === day ? spendLedger : { day, entries: {}, unresolved: spendLedger?.unresolved ?? [] };
+}
+
+async function approvePermissions(message) {
+  const request = state.requests[message.id];
+  if (!request || request.interaction || Date.now() >= request.expires) throw new Error('This browser action is no longer pending.');
   const job = jobOf(request.action.job);
   assertSite(job, request.origin);
-  const schedule = scope === 'schedule' ? job.context?.schedule : undefined;
-  if (scope !== 'all' && !schedule) throw new Error('This browser action is no longer pending.');
-  await native('browser_claim', { id });
-  await saveReadPolicy({ origin: request.origin, rule: 'allow', schedule });
+  if (request.reviewOutcome && message.reviewed !== true) throw new Error(uncertainAction);
+  const { scope, permissions, limits } = message;
+  const owner = scope === 'job' ? request.action.job : scope === 'schedule' ? job.context?.schedule?.id : '';
+  if (!permissions || !['job', 'schedule', 'all'].includes(scope) || (scope === 'schedule' && !owner) ||
+      (!request.verified && permissions.read !== true) || (request.verified && permissions[request.verified.kind] !== true)) {
+    throw new Error(actionBlocked);
+  }
+  let rules = state.actionRules;
+  for (const kind of ['interact', 'signIn', 'money', 'tokens']) {
+    if (permissions[kind] !== true) continue;
+    let rule;
+    try { rule = actionRule(request, scope, owner, kind, limits); }
+    catch { throw new Error(actionBlocked); }
+    if (request.verified?.kind === kind && !canUseActionRule(rule, request, dailySpend().entries)) {
+      throw new Error(actionBlocked);
+    }
+    rules = putActionRule(rules, { ...rule, scheduleName: scope === 'schedule' ? job.context.schedule.name : undefined });
+  }
+  if (!await chrome.permissions.contains({ origins: [site(request.origin).permission] })) {
+    throw new Error('The browser did not grant site access.');
+  }
+  await native('browser_claim', { id: message.id });
+  if (rules !== state.actionRules) await saveActionRules(rules);
+  if (permissions.read === true && scope !== 'job') {
+    await saveReadPolicy({ origin: request.origin, rule: 'allow', schedule: scope === 'schedule' ? job.context.schedule : undefined });
+  }
+  if (state.requests[message.id]) await decide(message.id, true, false, message.reviewed === true);
+}
+
+async function requestVerifiedAction(action, tab) {
+  const job = jobOf(action.job);
+  const page = await currentDocument(tab.id);
+  const target = site(page.url);
+  assertSite(job, target.origin);
+  if (!job.origins.includes(target.origin) || !await chrome.permissions.contains({ origins: [target.permission] })) {
+    throw new Error('Open the Augur side panel to approve this site.');
+  }
+  const verified = await native('browser_prepare_site_action', { id: action.id, origin: target.origin });
+  const request = {
+    action, origin: target.origin, path: new URL(page.url).pathname, expires: Date.now() + 75_000,
+    documentId: page.documentId, verified,
+  };
+  const rule = findActionRule(state.actionRules, request, job);
+  const ledger = dailySpend();
+  request.reviewOutcome = ledger.unresolved.includes(actionResourceId(request));
+  if (!request.reviewOutcome && canUseActionRule(rule, request, ledger.entries)) return executeVerifiedAction(action, job, request);
+  state.requests[action.id] = request;
+  await publish();
+  setTimeout(() => enqueue(() => decide(action.id, false)), 75_000);
+}
+
+async function executeVerifiedAction(action, job, request, ownerReviewed = false) {
+  await ownedTab(job, action.tab);
+  const page = await currentDocument(action.tab);
+  const target = site(page.url);
+  assertSite(job, target.origin);
+  if (page.documentId !== request.documentId || target.origin !== request.origin ||
+      !job.origins.includes(target.origin) || !await chrome.permissions.contains({ origins: [target.permission] })) {
+    throw new Error('The page or site permission changed. Read the page again.');
+  }
+  const ledger = dailySpend();
+  const rule = findActionRule(state.actionRules, request, job);
+  if (!canUseActionRule(rule, request, ledger.entries)) throw new Error(actionBlocked);
+  const resource = actionResourceId(request);
+  if (ledger.unresolved.includes(resource) && !ownerReviewed) throw new Error(uncertainAction);
+  const reserved = { ...ledger, entries: reserveActionSpend(ledger.entries, request, job), unresolved: [...new Set([...ledger.unresolved, resource])] };
+  await saveSpendLedger(reserved);
+  try {
+    await ownedTab(jobOf(action.job), action.tab);
+    if ((await currentDocument(action.tab)).documentId !== request.documentId) throw new Error('The page or site permission changed. Read the page again.');
+  } catch (error) {
+    await saveSpendLedger(ledger);
+    throw error;
+  }
+  const result = await native('browser_execute_site_action', { id: action.id, origin: target.origin })
+    .catch(() => { throw new Error(uncertainAction); });
+  if (result?.review) {
+    await saveSpendLedger(ledger);
+    throw new Error(actionBlocked);
+  }
+  if (result?.command) {
+    await native('browser_claim', { id: action.id });
+    await ownedTab(jobOf(action.job), action.tab);
+    const [executed] = await chrome.scripting.executeScript({
+      target: { tabId: action.tab, documentIds: [request.documentId] },
+      func: executeBrowserSiteCommand, args: [target.origin, result.command],
+    }).catch(() => []);
+    if (!executed?.result) throw new Error(uncertainAction);
+  } else if (!result?.changed) {
+    throw new Error(uncertainAction);
+  }
+  await saveSpendLedger({ ...reserved, unresolved: reserved.unresolved.filter(key => key !== resource) });
+  return { changed: true };
+}
+
+async function saveSpendLedger(ledger) {
+  await chrome.storage.local.set({ spendLedger: ledger });
+  spendLedger = ledger;
 }
 
 async function requireSite(action, target, rememberRequest) {
@@ -496,6 +605,7 @@ async function perform(action, rememberRequest) {
     await requestInteraction(action, tab, await currentDocument(tab.id));
     return undefined;
   }
+  if (action.action === 'site_action') return requestVerifiedAction(action, tab);
   if (action.action === 'read' && (tab.status !== 'complete' || tab.pendingUrl)) throw new Error('The page is still loading. Try reading it again when ready.');
   const document = action.action === 'read' ? await currentDocument(tab.id) : null;
   const target = site(document?.url ?? action.url);
@@ -589,19 +699,23 @@ async function performInteraction(action, job, request) {
   return { changed: true };
 }
 
-async function decide(id, approved, automatic = false) {
+async function decide(id, approved, automatic = false, ownerReviewed = false) {
   const request = state.requests[id];
   if (!request) return;
   delete state.requests[id];
   const { action, origin, expires } = request;
   try {
     const job = jobOf(action.job);
-    if (!approved && !request.interaction && Date.now() < expires && !job.revokedOrigins.includes(origin)) {
+    if (!approved && !request.interaction && !request.verified && Date.now() < expires && !job.revokedOrigins.includes(origin)) {
       job.revokedOrigins.push(origin);
       await refreshSiteAccess(job);
     }
     if (!approved || Date.now() >= expires) throw new Error('Site permission was denied or expired.');
     assertSite(job, origin);
+    if (request.verified) {
+      await reply(action, true, await executeVerifiedAction(action, job, request, ownerReviewed));
+      return;
+    }
     if (request.interaction) {
       await reply(action, true, await performInteraction(action, job, request));
       return;
@@ -623,6 +737,7 @@ async function finish(id) {
   const job = state.jobs[id];
   if (!job) return;
   job.ended = true;
+  state.actionRules = state.actionRules.filter(rule => rule.scope !== 'job' || rule.owner !== id);
   await Promise.all(job.tabs.map(clearTabIndicators));
   for (const [request, entry] of Object.entries(state.requests)) if (entry.action.job === id) delete state.requests[request];
   await closeOwned(job);
@@ -734,8 +849,10 @@ chrome.runtime.onMessage.addListener((message, sender, send) => {
       }
     } else if (message.kind === 'read-policy') {
       await saveReadPolicy({ origin: message.origin, rule: message.rule });
-    } else if (message.kind === 'remember-site') {
-      await rememberRequestedSite(message.id, message.scope);
+    } else if (message.kind === 'approve-permissions') {
+      await approvePermissions(message);
+    } else if (message.kind === 'remove-action-rule') {
+      await saveActionRules(state.actionRules.filter(rule => actionRuleId(rule) !== message.id));
     } else if (message.kind === 'remove-schedule-site') {
       await saveReadPolicy({ origin: message.origin, rule: null, schedule: { id: message.schedule } });
     } else if (message.kind === 'page-cues') {

@@ -51,7 +51,12 @@ button, select, input[type="url"] { background: var(--card); color: var(--text);
 .policy-default { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .site-rule { display: grid; gap: 8px; margin-top: 12px; }
 .site-rule label { display: grid; gap: 4px; }
-.site-rule input { width: 100%; }
+.site-rule input, .permission-form input[type="number"] { width: 100%; }
+.permission-form { display: grid; gap: 8px; margin-top: 12px; }
+.permission-form fieldset { margin: 0; border: 1px solid var(--line); border-radius: 7px; display: grid; grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr)); gap: 4px 8px; }
+.permission-form label { display: grid; gap: 4px; }
+.permission-form fieldset label, .permission-form .outcome-confirmation { display: flex; align-items: center; }
+.permission-form button { justify-self: start; }
 .site-rule button { justify-self: start; }
 .site-rules { list-style: none; padding: 0; overflow-wrap: anywhere; }
 button { cursor: pointer; }

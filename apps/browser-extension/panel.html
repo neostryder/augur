@@ -28,14 +28,14 @@
       <div id="jobs"></div>
     </section>
     <section aria-labelledby="read-policy-title">
-      <h2 id="read-policy-title">Read access</h2>
+      <h2 id="read-policy-title">Site access</h2>
       <label class="policy-default">Default
         <select id="read-default" aria-describedby="policy-help">
           <option value="ask">Ask per job</option>
           <option value="allow">Allow reads</option>
         </select>
       </label>
-      <p id="policy-help" class="detail">The default applies to eligible HTTPS origins unless a rule matches the exact origin. Filling fields, pressing buttons, and similar actions need separate approval. Browser site access is still required.</p>
+      <p id="policy-help" class="detail">Existing blanket access covers reading only, and saved rules for other permissions apply only to verified actions. Browser access settings and site blocks still apply.</p>
       <form id="site-rule" class="site-rule">
         <label>Site origin <input id="rule-origin" type="url" placeholder="https://example.com" required></label>
         <label>Site rule

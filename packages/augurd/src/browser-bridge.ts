@@ -1,10 +1,11 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { isTerminal } from '@augur/dispatch-protocol';
 import type { JobRecord } from '@augur/dispatch-protocol';
+import { browserSiteCommand, prepareBrowserSiteAction, validSiteActionId, type BrowserSiteAction, type BrowserSiteCommand, type SiteActionPreview } from './browser-site-actions.js';
 
 export const browserBridgeGrant = Symbol('browserBridgeGrant');
 
-const ACTIONS = ['open', 'navigate', 'read', 'close', 'press', 'fill'] as const;
+const ACTIONS = ['open', 'navigate', 'read', 'close', 'press', 'fill', 'site_action'] as const;
 type Action = typeof ACTIONS[number];
 interface BrowserSchedule { id: string; name: string }
 interface BrowserJobContext { name?: string; summary?: string; chat?: string; project?: string; workspace?: string; parent?: string; route: string; schedule?: BrowserSchedule }
@@ -13,12 +14,14 @@ interface Pending {
   operation: Operation;
   profile: string;
   dispatched: boolean;
+  siteAction?: { name: string; input: unknown; preparing?: boolean; started?: boolean; cancel: AbortController; prepared?: { preview: SiteActionPreview; definition: BrowserSiteAction } };
   settle: (error: string | null, value?: unknown) => void;
 }
 interface BrowserConnection { profile?: string; connection?: string }
 
 const PUBLICATION_LIMIT = 128 * 1024;
 const HEARTBEAT_MS = 8_000;
+const SITE_ACTION_UNAVAILABLE = "Augur could not run browser_site_action: local-browser-actions.mjs has no matching action for this origin, or its integration could not verify the action's conditions. Check the action's id and origin in that file, and check that the integration can read the current account and any quote.";
 
 /** In-memory queue. A disconnected action is never automatically replayed. */
 export class BrowserBridge {
@@ -32,7 +35,8 @@ export class BrowserBridge {
 
   constructor(private readonly secret: string, private readonly job: (id: string) => JobRecord | null,
     private readonly titleOf: (id: string | undefined) => string | undefined = () => undefined,
-    private readonly projectOf: (id: string) => string | undefined = () => undefined) {}
+    private readonly projectOf: (id: string) => string | undefined = () => undefined,
+    private readonly siteActions: readonly BrowserSiteAction[] = []) {}
 
   grant(id: string): string {
     return createHmac('sha256', this.secret).update('browser-job:').update(id).digest('hex');
@@ -55,7 +59,8 @@ export class BrowserBridge {
   }
 
   call(token: string, input: unknown): Promise<unknown> {
-    const { job, action, tab, url, control, text, purpose } = (input ?? {}) as Partial<Operation>;
+    const { job, action, tab, url, control, text, purpose, name, arguments: args } =
+      (input ?? {}) as Partial<Operation> & { name?: string; arguments?: unknown };
     if (typeof job !== 'string' || !/^[a-f0-9]{12}$/.test(job) || !/^[a-f0-9]{64}$/.test(token) ||
         !timingSafeEqual(Buffer.from(token, 'hex'), Buffer.from(this.grant(job), 'hex')) || !this.running(job)) {
       throw new Error('Browser permission is unavailable for this job.');
@@ -68,17 +73,23 @@ export class BrowserBridge {
     if (action !== 'open' && (!Number.isSafeInteger(tab) || (tab ?? -1) < 0)) throw new Error('Select a tab opened by this job.');
     if ((action === 'open' || action === 'navigate') && (typeof url !== 'string' || url.length > 2048)) throw new Error('Enter a browser URL.');
     const interaction = action === 'press' || action === 'fill';
+    if ((interaction || action === 'site_action') && !['write', 'full'].includes(this.job(job)?.tools ?? 'none')) {
+      throw new Error('This job can read pages. Interacting with controls requires write tools.');
+    }
     if (interaction) {
-      if (!['write', 'full'].includes(this.job(job)?.tools ?? 'none')) throw new Error('This job can read pages. Interacting with controls requires write tools.');
       if (typeof control !== 'string' || !/^[a-f0-9-]{36}$/.test(control)) throw new Error('Read the page to get a control ID.');
       if (action === 'fill' && (typeof text !== 'string' || text.length > 2_000)) throw new Error('Enter up to 2,000 characters.');
+    }
+    if (action === 'site_action' && (!validSiteActionId(name) || (JSON.stringify(args) ?? '').length > 8_000)) {
+      throw new Error(SITE_ACTION_UNAVAILABLE);
     }
     if (this.pending.size >= 64 || [...this.pending.values()].some(p => p.operation.job === job)) throw new Error('A browser action is already in progress. Try again after it finishes.');
     this.enrolled.add(job);
     const operation = { id: randomUUID(), job, action, tab, url, ...(interaction ? { control } : {}), ...(action === 'fill' ? { text } : {}),
       ...(typeof purpose === 'string' && purpose.trim() ? { purpose: purpose.trim().slice(0, 240) } : {}) };
     return new Promise((resolve, reject) => {
-      const timer = setTimeout(() => settle('The browser action timed out. Check the Augur extension for pending site access.'), 90_000);
+      const intent = action === 'site_action' && name ? { name, input: args, cancel: new AbortController() } : undefined;
+      const timer = setTimeout(() => settle('The browser action timed out. Check the Augur extension for pending site access.'), action === 'site_action' ? 120_000 : 90_000);
       const reconnect = connected ? undefined : setTimeout(() => {
         if (!this.pending.get(operation.id)?.dispatched) settle('Open the Augur extension and connect it to the desktop service.');
       }, HEARTBEAT_MS);
@@ -86,11 +97,59 @@ export class BrowserBridge {
         clearTimeout(timer);
         clearTimeout(reconnect);
         this.pending.delete(operation.id);
-        if (error) reject(new Error(error));
+        if (error) {
+          intent?.cancel.abort();
+          reject(new Error(error));
+        }
         else resolve(value);
       };
-      this.pending.set(operation.id, { operation, profile, dispatched: false, settle });
+      this.pending.set(operation.id, { operation, profile, dispatched: false, settle,
+        ...(intent ? { siteAction: intent } : {}) });
     });
+  }
+
+  async prepareSiteAction(input: unknown): Promise<SiteActionPreview> {
+    const { id, origin } = (input ?? {}) as { id?: string; origin?: string };
+    this.claim(input);
+    const pending = this.pending.get(id!);
+    const action = pending?.siteAction;
+    const definition = this.siteActions.find(adapter => adapter.id === action?.name && adapter.origin === origin);
+    if (!pending || !action || !definition || action.preparing || action.prepared) throw new Error(SITE_ACTION_UNAVAILABLE);
+    action.preparing = true;
+    try {
+      const prepared = await prepareBrowserSiteAction(definition, action.input, { origin: definition.origin, profile: pending.profile, tab: pending.operation.tab! });
+      this.claim(input);
+      action.prepared = { preview: prepared.preview, definition };
+      return prepared.preview;
+    } catch {
+      throw new Error(SITE_ACTION_UNAVAILABLE);
+    }
+  }
+
+  async executeSiteAction(input: unknown): Promise<{ changed: true } | { command: BrowserSiteCommand } | { review: true }> {
+    const { id, origin } = (input ?? {}) as { id?: string; origin?: string };
+    this.claim(input);
+    const pending = this.pending.get(id!);
+    const action = pending?.siteAction;
+    if (!pending || !action?.prepared || action.prepared.definition.origin !== origin || action.started) throw new Error('This browser action is no longer pending.');
+    action.started = true;
+    const { definition, preview } = action.prepared;
+    const deadline = Date.now() + 20_000;
+    let verified;
+    try {
+      verified = await prepareBrowserSiteAction(definition, action.input, { origin: definition.origin, profile: pending.profile, tab: pending.operation.tab! });
+      if (Date.now() >= deadline || JSON.stringify(verified.preview) !== JSON.stringify(preview)) return { review: true };
+      this.claim(input);
+    } catch {
+      return { review: true };
+    }
+    try {
+      const command = await verified.execute(action.cancel.signal);
+      this.claim(input);
+      return command ? { command: browserSiteCommand(command, preview.kind, definition.origin) } : { changed: true };
+    } catch {
+      throw new Error("Augur may have already carried out this action on the site. If it spends money or tokens, the amount is reserved against your limit. Check the site's history before approving a second attempt.");
+    }
   }
 
   private context(id: string): BrowserJobContext | undefined {
@@ -155,7 +214,10 @@ export class BrowserBridge {
       pending.settle('The browser response was too large.');
       return;
     }
-    pending.settle(ok === true ? null : typeof value === 'string' ? value.slice(0, 500) : 'The browser action failed.', value);
+    if (ok === true && pending.operation.action === 'read' && value && typeof value === 'object' && 'origin' in value) {
+      const actions = this.siteActions.filter(action => action.origin === value.origin).map(({ id, kind }) => ({ id, kind }));
+      pending.settle(null, actions.length ? { ...value, siteActions: actions } : value);
+    } else pending.settle(ok === true ? null : typeof value === 'string' ? value.slice(0, 500) : 'The browser action failed.', value);
   }
 
   claim(input: unknown): void {
