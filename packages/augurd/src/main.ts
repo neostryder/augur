@@ -44,6 +44,7 @@ import { JobsLiveWriter } from './jobs-live.js';
 import { SessionTitles, codexSessionIndex, desktopSessionsRoot } from './session-titles.js';
 import { ViewHub } from './views.js';
 import { loadLocalSignIn } from './local-signin.js';
+import { loadBrowserSiteActions } from './browser-site-actions.js';
 import type { PolicyFile } from '@augur/core';
 import type { GatewayKeyCreated, JobRequest, RouteConfig } from '@augur/dispatch-protocol';
 import type { SubmitResult } from './supervisor.js';
@@ -155,7 +156,11 @@ export async function startService(opts: ServiceOptions = {}) {
   const ledgerKeys = createKeyStore({ dir: appDirs().config });
   const cogitatorKey = () => engine ? ledgerKeys.get('cogitator.manageKey') : Promise.resolve(null);
   const browserTitles = new SessionTitles(desktopSessionsRoot(), Date.now, undefined, codexSessionIndex());
-  const browser = new BrowserBridge(token, id => store.get(id), id => browserTitles.lookup(id), id => store.browserProject(id));
+  const browserActions = await loadBrowserSiteActions(home).catch(() => {
+    log('Could not load browser actions from local-browser-actions.mjs');
+    return [];
+  });
+  const browser = new BrowserBridge(token, id => store.get(id), id => browserTitles.lookup(id), id => store.browserProject(id), browserActions);
   const supervisor = new Supervisor({ summarizer: new LocalJobSummarizer('http://127.0.0.1:8470', fetch, cogitatorKey), rates, store, config, dir, home, adapters: enabledAdapters(config.adapters, local.adapters), ...(decision ? { decision } : {}), decisions, browser, browserPipe: opts.pipe ?? pipeName(dir),
     routes: routesNow, policy: policyNow, usage: () => usage.read(), jobsOff, syncShare });
   const smokeAlias = createAliasSmoke({ home, routes: routesNow, policy: () => policy.read(), submit: (request, route) => supervisor.submit(request, route), getJob: id => store.get(id) });

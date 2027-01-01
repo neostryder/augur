@@ -16,7 +16,7 @@ import type { ShareCommand, ShareResult } from './share.js';
 import type { GatewayAdminCommand, GatewayAdminResult } from './gateway.js';
 
 export const PROTOCOL_VERSION = 1;
-export const AUGUR_API_VERSION = '0.5.5';
+export const AUGUR_API_VERSION = '0.5.6';
 
 /**
  * A task is given either as its activity and data tier, or as a `task` description that the decision backend classifies. `fits` are per-model
@@ -55,6 +55,8 @@ export const DURABLE_TEXT = {
 export interface Methods {
   browser_poll: { params: unknown; result: unknown };
   browser_claim: { params: unknown; result: unknown };
+  browser_prepare_site_action: { params: unknown; result: unknown };
+  browser_execute_site_action: { params: unknown; result: unknown };
   browser_disconnect: { params: unknown; result: unknown };
   browser_reserve_update: { params: unknown; result: unknown };
   browser_reply: { params: unknown; result: unknown };

@@ -82,6 +82,45 @@ describe('browser job access', () => {
     const bridge = new BrowserBridge('fixture', lookup);
     bridge.poll({ profile });
     expect(() => bridge.call(bridge.grant(first), { job: first, action: 'press', tab: 2 })).toThrow(/requires write tools/);
+    expect(() => bridge.call(bridge.grant(first), { job: first, action: 'site_action', tab: 2, name: 'buy' })).toThrow(/requires write tools/);
+  });
+
+  it('prepares a verified operation for its origin and marks execution before spending', async () => {
+    let ran = 0;
+    let amount = 3;
+    const bridge = new BrowserBridge('fixture', () => ({ ...lookup(), tools: 'write' }), undefined, undefined, [{
+      id: 'buy', origin: 'https://example.com', kind: 'money',
+      prepare: (_input, context) => {
+        expect(context).toEqual({ origin: 'https://example.com', profile, tab: 2 });
+        return {
+          label: 'Buy sandbox unit', account: 'Sandbox', amount, unit: 'USD cents',
+          execute: () => { ran += 1; return { type: 'request', path: '/purchase' }; },
+        };
+      },
+    }]);
+    bridge.poll({ profile });
+    const pending = bridge.call(bridge.grant(first), { job: first, action: 'site_action', tab: 2, name: 'buy', arguments: { amount: 999 } });
+    const action = bridge.poll({ profile }).action;
+    expect(action).not.toHaveProperty('arguments');
+    const claim = { profile, id: action?.id, origin: 'https://example.com' };
+    await expect(bridge.prepareSiteAction({ ...claim, origin: 'https://other.example' })).rejects.toThrow(/could not run browser_site_action/);
+    await expect(bridge.executeSiteAction(claim)).rejects.toThrow(/no longer pending/);
+    await expect(bridge.prepareSiteAction(claim)).resolves.toMatchObject({ kind: 'money', amount: 3, account: 'Sandbox' });
+    await expect(bridge.executeSiteAction(claim)).resolves.toEqual({ command: { type: 'request', path: '/purchase' } });
+    await expect(bridge.executeSiteAction(claim)).rejects.toThrow(/no longer pending/);
+    expect(ran).toBe(1);
+    bridge.reply({ profile, id: action?.id, ok: true, value: { changed: true } });
+    await expect(pending).resolves.toEqual({ changed: true });
+
+    const next = bridge.call(bridge.grant(first), { job: first, action: 'site_action', tab: 2, name: 'buy' });
+    const second = bridge.poll({ profile }).action;
+    const secondClaim = { ...claim, id: second?.id };
+    await expect(bridge.prepareSiteAction(secondClaim)).resolves.toMatchObject({ amount: 3 });
+    amount = 5;
+    await expect(bridge.executeSiteAction(secondClaim)).resolves.toEqual({ review: true });
+    expect(ran).toBe(1);
+    bridge.reply({ profile, id: second?.id, ok: true, value: {} });
+    await next;
   });
 
   it('uses the schedule proof rather than the display name to carry approval across jobs', async () => {

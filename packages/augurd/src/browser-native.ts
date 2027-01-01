@@ -6,6 +6,7 @@ import { BrowserPackage } from './browser-package.js';
 
 const MAX_FRAME = 256 * 1024;
 type Message = { id?: unknown; method?: unknown; params?: unknown };
+const siteActionMethod = (method: unknown) => method === 'browser_prepare_site_action' || method === 'browser_execute_site_action';
 const bundle = new BrowserPackage(dirname(fileURLToPath(import.meta.url)));
 const origin = process.argv[2] ?? '';
 const connection = randomUUID();
@@ -21,10 +22,9 @@ function send(value: unknown): void {
   process.stdout.write(Buffer.concat([prefix, message]));
 }
 
-async function respond(frame: Buffer): Promise<void> {
+async function respond(message: Message): Promise<void> {
   let id: unknown;
   try {
-    const message = JSON.parse(frame.toString('utf8')) as Message;
     ({ id } = message);
     if (!Number.isSafeInteger(id)) throw new Error('The browser request ID is invalid.');
     const parameters: Record<string, unknown> = { ...(message.params as Record<string, unknown>), connection };
@@ -36,8 +36,9 @@ async function respond(frame: Buffer): Promise<void> {
       send({ id, result: { installed } });
       return;
     }
-    if (message.method !== 'browser_poll' && message.method !== 'browser_reply' && message.method !== 'browser_claim') throw new Error('Unknown Augur browser request.');
-    const result = await call(message.method, parameters, { timeoutMs: 4_000 });
+    if (message.method !== 'browser_poll' && message.method !== 'browser_reply' && message.method !== 'browser_claim' &&
+        message.method !== 'browser_prepare_site_action' && message.method !== 'browser_execute_site_action') throw new Error('Unknown Augur browser request.');
+    const result = await call(message.method, parameters, { timeoutMs: siteActionMethod(message.method) ? 25_000 : 4_000 });
     if (message.method === 'browser_poll') {
       if (typeof parameters.profile === 'string') profile = parameters.profile;
       if (Date.now() - lastCheck > 15_000) {
@@ -59,7 +60,11 @@ for await (const chunk of process.stdin) {
     if (buffer.length < 4 + size) break;
     const frame = buffer.subarray(4, size + 4);
     buffer = buffer.subarray(size + 4);
-    await respond(frame);
+    let message: Message;
+    try { message = JSON.parse(frame.toString('utf8')) as Message; }
+    catch { send({ error: 'Unknown Augur browser request.' }); continue; }
+    if (message && siteActionMethod(message.method)) void respond(message);
+    else await respond(message);
   }
 }
 if (profile) await call('browser_disconnect', { profile, connection }, { timeoutMs: 2_000 }).catch(() => {});
