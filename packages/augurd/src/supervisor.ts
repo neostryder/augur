@@ -761,7 +761,8 @@ export class Supervisor {
     const inputFiles = req.persistPrompt ? attached.items.map((a, i) => `input-${i}-${basename(a.path)}`) : [];
     const attachments = attached.items.map((a, i) => inputFiles[i] ? { ...a, path: join(dir, inputFiles[i]!), sourcePath: a.path } : a);
     let plan: LaunchPlan;
-    const launchRequest = coding && workspace ? { ...req, cwd: workspace } : req;
+    const { browserSchedule, ...adapterRequest } = req;
+    const launchRequest = coding && workspace ? { ...adapterRequest, cwd: workspace } : adapterRequest;
     const runtimeRoute = credentials ? this.withRuntimeModel(route, credentials) : route;
     const launchRoute = readSandbox ? { ...runtimeRoute, options: { ...runtimeRoute.options, sandbox: 'read-only' } } : runtimeRoute;
     const browser = this.d.browser;
@@ -798,6 +799,9 @@ export class Supervisor {
     this.d.store.insert({ id, route: req.route, adapter: adapter.id, activity: req.activity, dataTier: req.dataTier, tools: req.tools, output: req.output, cwd: req.cwd,
       createdAt, rootJobId: root ?? id, parentJobId: parentId, replayOf, depth, caller: req.caller, named: !!req.named, expectFile: req.expectFile ?? null,
       timeoutS: req.timeoutS ?? null, harnessVersion: null, workspace, conversation: req.conversation ?? null, turn: conv.turn ?? null, released: req.released === true, submission });
+    if (browserGrant && !req.parent && req.caller.kind === 'cli' && req.caller.intent === 'automated' && browserSchedule) {
+      browser?.bindSchedule(id, browserSchedule);
+    }
     if (req.conversation && conv.resume) {
       if (!conv.existing) this.d.store.insertConversation({
         name: req.conversation, route: req.route, adapter: adapter.id, nativeId: conv.nativeId, cwd: req.cwd, tools: req.tools,

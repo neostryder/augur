@@ -25,6 +25,7 @@ export interface Lineage { jobId: string; rootJobId: string; depth: number }
 /** The caller can override the service's prompt storage setting for one job. */
 export interface JobRequest {
   stamp?: Stamp;
+  browserSchedule?: { name: string; proof: string };
   route: string;
   runtime?: JobRuntime;
   activity: ActivityId;

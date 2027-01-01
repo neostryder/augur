@@ -25,7 +25,11 @@ The registration script supports Brave, Chrome, and Edge.
 
 Each job gets its own background tab group. It can open and navigate tabs, read visible text and links, and close its own tabs. Your existing personal tabs are out of scope.
 
-Each job gets its own tabs, and Augur asks for read approval per job until you change the default. You can set read access to allow eligible HTTPS sites automatically, and Chromium asks for the optional site permission when you configure it. Allow and deny rules for a specific origin take precedence over the default, and each rule matches one scheme, host, and port. An allow rule grants access only when Chromium also grants site access. Removing a rule returns the origin to the current default. Revoking access from within a job blocks the origin for the rest of that job, even if a saved rule allows it. Write controls, such as filling fields and pressing buttons, always require action approval. Browser profile settings apply to the Augur extension.
+Augur asks for read approval per job until you change the default. You can set read access to allow eligible HTTPS sites automatically, and Chromium asks for the optional site permission when you configure it. Allow and deny rules for a specific origin take precedence over the default, and each rule matches one scheme, host, and port. An allow rule grants access only when Chromium also grants site access. Revoking access from within a job blocks the origin for the rest of that job, even if a saved rule allows it.
+
+The site approval request has two options that save read access to the current site for future runs. **Always allow reads for this schedule** applies only to the schedule that made the request, and it appears when the scheduler supplies its binding. **Always allow reads for all Augur jobs** applies to every Augur job in this browser profile. Both options are read-only and cover only the exact site shown in the request.
+
+To remove either kind of saved rule, open the browser settings and delete it there. A site block overrides all approvals, including saved ones.
 
 With write tools, a job can also request button presses or text entry in supported fields. The side panel shows each action and waits for your approval. Credential fields are excluded.
 
@@ -41,6 +45,16 @@ Claude in Chrome is separate and uses the `chrome` route option, which passes Cl
 - The activity is research and `allowWeb` is not explicitly `false`.
 
 The job keeps the same model and billing lane. Anthropic does not support this option on an API-key route.
+
+## Scheduled jobs
+
+To let a scheduled job use approvals saved for its schedule, set `AUGUR_BROWSER_SCHEDULE_NAME` and `AUGUR_BROWSER_SCHEDULE_KEY` in the environment of the `augur run` process only. Run it with `--caller automated` and either `--named` or your normal route controls.
+
+Give each schedule its own key: 32 random bytes encoded as 64 hex characters. Keep the key in the scheduler's secret store, and never put it in the job prompt, tool settings, or task metadata. Augur never sends the key to the model.
+
+Saved rules follow the key, so renaming a schedule preserves them as long as the key stays the same. You can remove the old key's rules in the browser settings.
+
+Scheduled jobs without this integration can use approval per job, or the browser-wide rule if you choose to save one.
 
 ## Updates
 

@@ -98,6 +98,31 @@ it('retries job-owned tab cleanup and leaves tabs moved outside the group alone'
   expect(f.chrome.tabs.remove.mock.calls).toEqual([[f.one.id], [f.one.id]]);
 });
 
+it('does not share saved reads between schedules with the same name or with interactive jobs', async () => {
+  const f = fixture();
+  await f.ready;
+  const schedule = { id: 'a'.repeat(64), name: 'Daily review' };
+  const other = { ...schedule, id: 'b'.repeat(64) };
+  const scheduled = { ...f.job, context: { schedule }, tabs: [], origins: [], automaticOrigins: [], revokedOrigins: [] };
+  const unrelated = { ...scheduled, context: { schedule: other }, origins: [], automaticOrigins: [] };
+  const manual = { ...scheduled, context: {}, origins: [], automaticOrigins: [] };
+  Object.assign(f.state, { enabled: true, connected: true, jobs: { scheduled, unrelated, manual } });
+  const target = f.siteTarget('https://example.com');
+  const stored = { origin: target.origin, schedule };
+  await f.saveReadPolicy({ ...stored, rule: 'allow' });
+  await expect(f.requireSite({ job: 'scheduled', id: 'approved' }, target, true)).resolves.toBe(true);
+  expect(f.readPolicy(f.state.readPolicy, 'https://example.com:8443', schedule.id)).toBe('ask');
+  expect(f.readPolicy(f.state.readPolicy, target.origin, other.id)).toBe('ask');
+  expect(f.readPolicy(f.state.readPolicy, target.origin)).toBe('ask');
+  await f.saveReadPolicy({ origin: target.origin, rule: 'deny' });
+  expect(scheduled.origins).toEqual([]);
+  await expect(f.requireSite({ job: 'scheduled', id: 'blocked' }, target, true)).rejects.toThrow(/blocked/);
+  await f.saveReadPolicy({ origin: target.origin, rule: null });
+  expect(f.readPolicy(f.state.readPolicy, target.origin, schedule.id)).toBe('allow');
+  await f.saveReadPolicy({ ...stored, rule: null });
+  expect(f.readPolicy(f.state.readPolicy, target.origin, schedule.id)).toBe('ask');
+});
+
 it('closes a navigation target created from a job tab and ignores unrelated tabs', async () => {
   const f = fixture();
   await f.ready;

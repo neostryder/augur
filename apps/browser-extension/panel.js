@@ -43,6 +43,7 @@ function approvals(requests) {
   return requests.map(([id, request]) => {
     const card = textNode('article', '', 'card request');
     const actions = textNode('div', '', 'actions');
+    const context = request.action.context ?? current.jobs?.[request.action.job]?.context ?? {};
     const allow = request.interaction ? (request.action.action === 'press' ? 'Press button' : 'Fill field') : 'Allow for this job';
     actions.append(button(allow, async () => {
       const { permission } = site(request.origin);
@@ -53,7 +54,10 @@ function approvals(requests) {
       }
       await send({ kind: 'decide', id, approved });
     }, 'primary'), button('Deny', () => send({ kind: 'decide', id, approved: false })));
-    const context = request.action.context ?? current.jobs?.[request.action.job]?.context ?? {};
+    if (!request.interaction) {
+      if (context.schedule) actions.append(button('Always allow reads for this schedule', () => rememberSite(id, request.origin, 'schedule')));
+      actions.append(button('Always allow reads for all Augur jobs', () => rememberSite(id, request.origin, 'all')));
+    }
     const idLabel = `Job ${request.action.job.slice(0, 6)}`;
     const operation = request.action.action === 'press' ? 'press' : 'fill';
     const plan = request.interaction ? `${operation === 'press' ? 'Click' : 'Fill'} "${request.interaction.label}" in an existing Augur tab.`
@@ -68,6 +72,7 @@ function approvals(requests) {
       ['Purpose (from job)', request.action.purpose],
       ['Job summary', context.summary && context.summary !== request.action.purpose ? context.summary : null],
       ['Job', context.name ? `${context.name} (${idLabel})` : idLabel],
+      ['Scheduled task', context.schedule?.name],
       ['Route', context.route],
       ['Chat', context.chat || 'Not available'],
       [context.project ? 'Parent project' : context.workspace ? 'Workspace folder' : 'Parent project', context.project || context.workspace || 'Not available'],
@@ -78,6 +83,29 @@ function approvals(requests) {
     card.append(actions);
     return card;
   });
+}
+
+async function rememberSite(id, origin, scope) {
+  error.hidden = true;
+  try {
+    if (!await chrome.permissions.request({ origins: [site(origin).permission] })) {
+      throw new Error('The browser did not grant site access.');
+    }
+    await send({ kind: 'remember-site', id, scope });
+  } catch (failure) {
+    error.textContent = failure.message;
+    error.hidden = false;
+  }
+}
+
+function siteRuleRow(origin, label, removeMessage) {
+  const row = textNode('li', '', 'site');
+  const content = textNode('span', origin);
+  content.append(textNode('p', label));
+  const remove = button('Remove rule', () => send(removeMessage));
+  remove.setAttribute('aria-label', `Remove rule ${origin} (${label})`);
+  row.append(content, remove);
+  return row;
 }
 
 function jobs(entries) {
@@ -123,15 +151,12 @@ function refresh(state) {
   const policy = state.readPolicy ?? { default: 'ask', rules: {} };
   element('read-default').value = policy.default;
   const entriesByOrigin = Object.entries(policy.rules).sort(([a], [b]) => a.localeCompare(b));
-  element('site-rules').replaceChildren(...entriesByOrigin.map(([origin, rule]) => {
-    const row = textNode('li', '', 'site');
-    const label = textNode('span', origin);
-    label.append(textNode('p', element('rule-policy').querySelector(`option[value="${rule}"]`).textContent));
-    const remove = button('Remove rule', () => send({ kind: 'read-policy', origin, rule: null }));
-    remove.setAttribute('aria-label', `Remove rule ${origin}`);
-    row.append(label, remove);
-    return row;
-  }));
+  element('site-rules').replaceChildren(
+    ...entriesByOrigin.map(([origin, rule]) => siteRuleRow(origin,
+      element('rule-policy').querySelector(`option[value="${rule}"]`).textContent, { kind: 'read-policy', origin, rule: null })),
+    ...Object.entries(policy.schedules ?? {}).flatMap(([schedule, entry]) => [...entry.origins].sort().map(origin =>
+      siteRuleRow(origin, entry.name, { kind: 'remove-schedule-site', origin, schedule }))),
+  );
   element('page-cues').checked = state.pageCues !== false;
   element('requests').replaceChildren(...approvals(Object.entries(state.requests)));
   const entries = Object.entries(state.jobs).sort(([, a], [, b]) => b.firstSeen - a.firstSeen).slice(0, 12);

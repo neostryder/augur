@@ -250,9 +250,14 @@ describe('the control endpoint', () => {
 
   it('strips the claims that would stand in for the owner from an agent job request', () => {
     const base = request({ text: 'hi', cwd: '.' });
-    const forged = attestAgentRequest({ ...base, named: true, allow: ['unpicked', 'exhausted'], released: true, caller: { kind: 'cli', interactive: true, session: 's1', label: 'x' } });
+    const forged = attestAgentRequest({
+      ...base, named: true, allow: ['unpicked', 'exhausted'], released: true,
+      browserSchedule: { name: 'Daily report', proof: 'a'.repeat(64) },
+      caller: { kind: 'cli', interactive: true, session: 's1', label: 'x' },
+    });
     expect(forged.named).toBeUndefined(); expect(forged.allow).toBeUndefined();
     expect(forged.released).toBeUndefined();
+    expect(forged.browserSchedule).toBeUndefined();
     expect(forged.caller).toEqual({ kind: 'cli', session: 's1', label: 'x', intent: 'automated' });
     for (const m of ['human_prompt', 'pick_answer', 'grade_label', 'label', 'engine_call', 'engine_state', 'grade', 'apply']) expect(AGENT_METHODS.has(m), m).toBe(false);
     expect(AGENT_METHODS.has('alias_refresh')).toBe(false);

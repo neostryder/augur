@@ -10,11 +10,26 @@ export function site(value) {
 
 export const blanketPermission = 'https://*/*';
 
-export function readPolicy(policy, origin) {
-  return policy.rules[origin] ?? (origin.startsWith('https://') ? policy.default : 'ask');
+export function readPolicy(policy, origin, schedule) {
+  const rule = policy.rules[origin];
+  if (rule === 'deny') return rule;
+  if (schedule && policy.schedules?.[schedule]?.origins.includes(origin)) return 'allow';
+  return rule ?? (origin.startsWith('https://') ? policy.default : 'ask');
 }
 
-export function updateReadPolicy(policy, { origin, rule }) {
+export function updateReadPolicy(policy, { origin, rule, schedule }) {
+  if (schedule) {
+    if (!/^[a-f0-9]{64}$/.test(schedule.id) || (rule !== 'allow' && rule !== null)) throw new TypeError();
+    const key = site(origin).origin;
+    const schedules = { ...policy.schedules };
+    const previous = schedules[schedule.id];
+    const origins = new Set(previous?.origins);
+    if (rule === 'allow') origins.add(key);
+    else origins.delete(key);
+    if (origins.size) schedules[schedule.id] = { name: schedule.name ?? previous?.name, origins: [...origins] };
+    else delete schedules[schedule.id];
+    return { ...policy, schedules };
+  }
   if (origin === undefined) {
     if (rule !== 'allow' && rule !== 'ask') throw new TypeError();
     return { ...policy, default: rule };

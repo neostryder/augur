@@ -84,6 +84,27 @@ describe('browser job access', () => {
     expect(() => bridge.call(bridge.grant(first), { job: first, action: 'press', tab: 2 })).toThrow(/requires write tools/);
   });
 
+  it('uses the schedule proof rather than the display name to carry approval across jobs', async () => {
+    const bridge = new BrowserBridge('fixture', lookup);
+    const proof = 'a'.repeat(64);
+    bridge.poll({ profile });
+    async function scope(job: string, name: string, proof: string) {
+      bridge.bindSchedule(job, { name, proof });
+      const pending = bridge.call(bridge.grant(job), { ...read, job });
+      const action = bridge.poll({ profile }).action;
+      bridge.reply({ profile, id: action?.id, ok: true, value: {} });
+      await pending;
+      expect(JSON.stringify(action)).not.toContain(proof);
+      return action?.context?.schedule;
+    }
+    const firstRun = await scope(first, 'Daily review', proof);
+    const renamed = await scope(other, 'Renamed review', proof);
+    const otherTask = await scope(other, 'Daily review', 'b'.repeat(64));
+    expect(firstRun).toMatchObject({ name: 'Daily review', id: expect.stringMatching(/^[0-9a-f]{64}$/) });
+    expect(renamed).toEqual({ name: 'Renamed review', id: firstRun?.id });
+    expect(otherTask?.id).not.toBe(firstRun?.id);
+  });
+
   it('drops a pending action when the browser reconnects and reserves idle updates', async () => {
     const bridge = new BrowserBridge('fixture', lookup);
     const connection = '10408f52-df13-458a-9587-d473ce1afe71';
