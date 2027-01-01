@@ -359,6 +359,10 @@ function siteBlocked(job, origin) {
   return job.revokedOrigins?.includes(origin) || readPolicy(state.readPolicy, origin) === 'deny';
 }
 
+function siteReadPolicy(job, origin) {
+  return readPolicy(state.readPolicy, origin, job.context?.schedule?.id);
+}
+
 function assertSite(job, origin) {
   if (siteBlocked(job, origin)) {
     throw new Error("Request blocked by an Augur site rule or because access was revoked for this job. Check the site's rule in the side panel. If access was revoked, it stays blocked until this job ends.");
@@ -368,7 +372,7 @@ function assertSite(job, origin) {
 async function refreshSiteAccess(job) {
   const allowed = await Promise.all(job.origins.map(async origin =>
     !siteBlocked(job, origin) &&
-    (!job.automaticOrigins?.includes(origin) || readPolicy(state.readPolicy, origin) === 'allow') &&
+    (!job.automaticOrigins?.includes(origin) || siteReadPolicy(job, origin) === 'allow') &&
     await chrome.permissions.contains({ origins: [site(origin).permission] }) ? origin : null
   ));
   job.origins = allowed.filter(Boolean);
@@ -401,9 +405,22 @@ async function saveReadPolicy(message) {
   for (const [id, request] of Object.entries(state.requests)) {
     const job = state.jobs[request.action.job];
     if (job && siteBlocked(job, request.origin)) await decide(id, false);
-    else if (!request.interaction && readPolicy(policy, request.origin) === 'allow' &&
+    else if (job && !request.interaction && siteReadPolicy(job, request.origin) === 'allow' &&
         await chrome.permissions.contains({ origins: [site(request.origin).permission] })) await decide(id, true, true);
   }
+}
+
+async function rememberRequestedSite(id, scope) {
+  const request = state.requests[id];
+  if (!request || request.interaction || Date.now() >= request.expires) {
+    throw new Error('This browser action is no longer pending.');
+  }
+  const job = jobOf(request.action.job);
+  assertSite(job, request.origin);
+  const schedule = scope === 'schedule' ? job.context?.schedule : undefined;
+  if (scope !== 'all' && !schedule) throw new Error('This browser action is no longer pending.');
+  await native('browser_claim', { id });
+  await saveReadPolicy({ origin: request.origin, rule: 'allow', schedule });
 }
 
 async function requireSite(action, target, rememberRequest) {
@@ -411,7 +428,7 @@ async function requireSite(action, target, rememberRequest) {
   assertSite(job, target.origin);
   const permitted = await chrome.permissions.contains({ origins: [target.permission] });
   if (permitted && job.origins.includes(target.origin)) return true;
-  if (permitted && readPolicy(state.readPolicy, target.origin) === 'allow') {
+  if (permitted && siteReadPolicy(job, target.origin) === 'allow') {
     job.origins.push(target.origin);
     job.automaticOrigins.push(target.origin);
     await refreshSiteAccess(job);
@@ -716,7 +733,11 @@ chrome.runtime.onMessage.addListener((message, sender, send) => {
         await closeDisconnectedTabs();
       }
     } else if (message.kind === 'read-policy') {
-      await saveReadPolicy(message);
+      await saveReadPolicy({ origin: message.origin, rule: message.rule });
+    } else if (message.kind === 'remember-site') {
+      await rememberRequestedSite(message.id, message.scope);
+    } else if (message.kind === 'remove-schedule-site') {
+      await saveReadPolicy({ origin: message.origin, rule: null, schedule: { id: message.schedule } });
     } else if (message.kind === 'page-cues') {
       state.pageCues = message.enabled === true;
       await chrome.storage.local.set({ pageCues: state.pageCues });

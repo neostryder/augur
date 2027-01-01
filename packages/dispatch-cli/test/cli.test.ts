@@ -10,7 +10,7 @@ import { readFleet } from '@augur/core';
 
 vi.setConfig({ testTimeout: 90000 });
 const cleanup: Array<() => Promise<void> | void> = [];
-const AMBIENT = ['AUGUR_SESSION', 'AUGUR_SESSION_TITLE', 'AUGUR_ORIGIN', 'AUGUR_SUMMARY', 'AUGUR_NAME', 'CLAUDE_CODE_SESSION_ID', 'AUGUR_IN_JOB', 'AUGUR_CALLER', 'AUGUR_JOB_ID', 'AUGUR_ROOT_JOB_ID'];
+const AMBIENT = ['AUGUR_SESSION', 'AUGUR_SESSION_TITLE', 'AUGUR_ORIGIN', 'AUGUR_SUMMARY', 'AUGUR_NAME', 'CLAUDE_CODE_SESSION_ID', 'AUGUR_IN_JOB', 'AUGUR_CALLER', 'AUGUR_JOB_ID', 'AUGUR_ROOT_JOB_ID', 'AUGUR_BROWSER_SCHEDULE_KEY', 'AUGUR_BROWSER_SCHEDULE_NAME'];
 /** The process environment without the markers a calling session sets, so a test never inherits the stamp or job identity of whoever runs it. */
 const quietEnv = (): NodeJS.ProcessEnv => Object.fromEntries(Object.entries(process.env).filter(([key]) => !AMBIENT.includes(key)));
 afterEach(async () => { while (cleanup.length) await cleanup.pop()!(); });
@@ -156,6 +156,23 @@ describe('pick', () => {
 });
 
 describe('run attribution', () => {
+  it('accepts a schedule key only on an automated top-level run and keeps it out of job files', async () => {
+    const { e, run } = await boot();
+    const key = '8f'.repeat(32);
+    const env = { AUGUR_BROWSER_SCHEDULE_KEY: key, AUGUR_BROWSER_SCHEDULE_NAME: 'Daily review' };
+    const args = ['run', 'fake', '--prompt', 'hi', '--json'];
+    for (const bad of [env, { ...env, AUGUR_IN_JOB: '1' }, { ...env, AUGUR_CALLER: 'automated', AUGUR_BROWSER_SCHEDULE_KEY: 'missing' }]) {
+      const result = await run(args, '', bad);
+      expect(result.code).toBe(1);
+      expect(result.err).not.toContain(key);
+    }
+    const result = await run([...args, '--caller', 'automated'], '', env);
+    expect(result.code).toBe(0);
+    const id = JSON.parse(result.out).id;
+    expect(JSON.stringify(e.store.get(id))).not.toContain(key);
+    expect(readFileSync(join(e.dir, 'jobs', id, 'job.json'), 'utf8')).not.toMatch(/AUGUR_BROWSER_SCHEDULE|Daily review/);
+  });
+
   it('takes stamp flags over environment fallbacks and stores no other environment field', async () => {
     const { e, run } = await boot({ maxConcurrent: 1 });
     const result = await run(['run', 'fake', '--prompt', 'hi', '--session', 'flag-session', '--session-title', 'Flag title', '--origin', 'claude-code', '--summary', 'Read notes', '--name', '"Review notes."', '--json'], '', { AUGUR_SESSION: 'env-session', AUGUR_SESSION_TITLE: 'Env title', AUGUR_ORIGIN: 'other', AUGUR_SUMMARY: 'Env summary', AUGUR_NAME: 'Read drafts', PRIVATE_STAMP_TEST: 'private-sentinel' });

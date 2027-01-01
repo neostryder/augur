@@ -74,7 +74,7 @@ export const AGENT_METHODS: ReadonlySet<string> = new Set(['ledger_list', 'ledge
 
 /** A job request as an agent may make it: it cannot say a person is at the terminal or named the model, and it cannot waive the pick or quota checks. */
 export function attestAgentRequest(req: JobRequest): JobRequest {
-  const { named: _named, allow: _allow, released: _released, ...rest } = req;
+  const { named: _named, allow: _allow, released: _released, browserSchedule: _browserSchedule, ...rest } = req;
   const caller = { ...(rest.caller ?? { kind: 'mcp' as const }) };
   delete caller.interactive;
   return { ...rest, caller: { ...caller, intent: 'automated' } };

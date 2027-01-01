@@ -1,5 +1,5 @@
 // The `augur` command: the canonical caller of the dispatch service. Every command takes --json. Exit codes come from the protocol package.
-import { X509Certificate } from 'node:crypto';
+import { createHash, X509Certificate } from 'node:crypto';
 import { spawn, spawnSync } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
@@ -816,8 +816,21 @@ async function run(rest: string[], p: Parsed, io: Io, opts: Opts, say: (h: strin
   if (caller !== 'interactive' && caller !== 'automated') { io.err('--caller is interactive or automated.\n'); return EXIT_CODES.usage; }
   if (runsInsideJob(io) && allow.includes('unpicked')) { io.err('--allow unpicked is for the owner\'s own terminal, not for a job.\n'); return EXIT_CODES.usage; }
   const project = opt('project') ?? io.env.AUGUR_PROJECT;
+  const scheduleKey = io.env.AUGUR_BROWSER_SCHEDULE_KEY;
+  const scheduleName = io.env.AUGUR_BROWSER_SCHEDULE_NAME?.trim();
+  const scopedBrowser = scheduleKey !== undefined || scheduleName !== undefined;
+  if (scopedBrowser && (io.env.AUGUR_IN_JOB || parentId || caller !== 'automated' ||
+      !scheduleName || !/^[\x20-\x7e]{1,80}$/.test(scheduleName) || !scheduleKey || !/^[a-f0-9]{64}$/i.test(scheduleKey))) {
+    io.err('Invalid scheduled browser settings. Set both AUGUR_BROWSER_SCHEDULE_NAME and AUGUR_BROWSER_SCHEDULE_KEY, use a key of 64 hex characters, and pass them only to a top-level augur run with --caller automated.\n');
+    return EXIT_CODES.usage;
+  }
+  const browserSchedule = scopedBrowser ? {
+    name: scheduleName!,
+    proof: createHash('sha256').update(Buffer.from(scheduleKey!, 'hex')).digest('hex'),
+  } : undefined;
   const req: JobRequest = {
     stamp: opts.stamp,
+    ...(browserSchedule ? { browserSchedule } : {}),
     route, activity: activity as ActivityId, dataTier: dataTier as DataTier, tools: tools as ToolTier, output: output as OutputMode, cwd: resolve(io.cwd, opt('cwd') ?? '.'),
     ...(runtime ? { runtime } : {}),
     prompt: { text }, ...(effort !== undefined ? { effort } : {}), ...(schema !== undefined ? { schema } : {}),

@@ -1,11 +1,13 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { isTerminal } from '@augur/dispatch-protocol';
 import type { JobRecord } from '@augur/dispatch-protocol';
 
 export const browserBridgeGrant = Symbol('browserBridgeGrant');
 
 const ACTIONS = ['open', 'navigate', 'read', 'close', 'press', 'fill'] as const;
 type Action = typeof ACTIONS[number];
-interface BrowserJobContext { name?: string; summary?: string; chat?: string; project?: string; workspace?: string; parent?: string; route: string }
+interface BrowserSchedule { id: string; name: string }
+interface BrowserJobContext { name?: string; summary?: string; chat?: string; project?: string; workspace?: string; parent?: string; route: string; schedule?: BrowserSchedule }
 interface Operation { id: string; job: string; action: Action; tab?: number; url?: string; control?: string; text?: string; purpose?: string }
 interface Pending {
   operation: Operation;
@@ -26,6 +28,7 @@ export class BrowserBridge {
   private updateUntil = 0;
   private readonly pending = new Map<string, Pending>();
   private readonly enrolled = new Set<string>();
+  private readonly schedules = new Map<string, BrowserSchedule>();
 
   constructor(private readonly secret: string, private readonly job: (id: string) => JobRecord | null,
     private readonly titleOf: (id: string | undefined) => string | undefined = () => undefined,
@@ -33,6 +36,17 @@ export class BrowserBridge {
 
   grant(id: string): string {
     return createHmac('sha256', this.secret).update('browser-job:').update(id).digest('hex');
+  }
+
+  bindSchedule(id: string, scope: unknown): void {
+    const { name, proof } = (scope ?? {}) as { name?: unknown; proof?: unknown };
+    if (typeof name !== 'string' || !/^[\x20-\x7e]{1,80}$/.test(name) || typeof proof !== 'string' || !/^[a-f0-9]{64}$/.test(proof)) return;
+    for (const id of this.schedules.keys()) {
+      const job = this.job(id);
+      if (!job || isTerminal(job.state)) this.schedules.delete(id);
+    }
+    const scheduleId = createHmac('sha256', this.secret).update('browser-schedule:').update(proof).digest('hex');
+    this.schedules.set(id, { id: scheduleId, name });
   }
 
   private running(id: string): boolean {
@@ -98,6 +112,7 @@ export class BrowserBridge {
       } : {}),
       parent: parentName || job.parentJobId?.slice(0, 6),
       route: job.route,
+      schedule: this.schedules.get(id),
     };
   }
 
