@@ -2,7 +2,7 @@
 // selected limit. The arrow keys move between providers and limits; the selection follows the item, not the row, as figures change.
 import { OPENAI_USAGE_TEXT, allPlugins, providerSessionIssues, type AppConfig, type HistoryRow, type Meter, type ProviderSnapshot } from '@augur/core';
 import { bar, box, center, spans, textWidth, wrap, type Key, type Rect, type Screen, type Spans, type Style } from '@augur/terminal';
-import { BACKLOG_TEXT, USAGE_TEXT, ago, errorText, money, paceInfo, series, sevOf, statusLabel, tightest, until, openaiDays, usageRows, windowed, type AwaitingItem } from '@augur/view-model';
+import { BACKLOG_TEXT, HIGGSFIELD_TEXT, USAGE_TEXT, ago, errorText, higgsfieldOffers, money, paceInfo, series, sevOf, statusLabel, tightest, until, openaiDays, usageRows, windowed, type AwaitingItem } from '@augur/view-model';
 import type { Ctx, Hint, Overlay, Page } from '../page.js';
 import { sevStyle, type Theme } from '../theme.js';
 
@@ -18,6 +18,7 @@ export class UsagePage implements Page {
   /** The selected provider or limit, kept by name so it stays put when the rows above it change. */
   selected = '';
   private top = 0;
+  private offersOpen = false;
   private gateClose = 10;
   private gates: Array<{ provider: string; state: 'open' | 'closed'; gap: number | null; window: string | null; labels: string[] }> = [];
   private awaiting: AwaitingItem[] = [];
@@ -90,7 +91,12 @@ export class UsagePage implements Page {
         spans(s, x + 2, y, ww - 2, [[strip, theme.accent], ['  ' + OPENAI_USAGE_TEXT.projectSpend, { dim: true }]]);
       } });
       if (rows.status && !gate) out.push(text(rows.status, { dim: true }, 2));
-      for (const n of rows.notes) for (const line of wrap(n, inner - 2)) out.push(text(line, { dim: true }, 2));
+      const offers = higgsfieldOffers(p);
+      if (offers.length) {
+        out.push({ item: 'o:higgsfield', draw: (s, x, y, ww, sel) => spans(s, x + 2, y, ww - 2, [[this.offersOpen ? '- ' : '+ ', { dim: true }], [HIGGSFIELD_TEXT.count(offers.length), { bold: sel }]]) });
+        if (this.offersOpen) for (const offer of offers) for (const line of wrap(`${offer.name.replace(/\s+/g, ' ')}, ${offer.expires}`, inner - 4)) out.push(text(line, { dim: true }, 4));
+      }
+      for (const n of (pid === 'higgsfield' ? [...rows.shown, ...(this.offersOpen ? rows.more : [])] : rows.notes)) for (const line of wrap(n, inner - 2)) out.push(text(line, { dim: true }, 2));
       if (p.error) for (const line of wrap(errorText(p, (iso) => ago(iso, now)), inner - 2)) out.push(text(line, theme.crit, 2));
       out.push(blank);
     }
@@ -180,8 +186,9 @@ export class UsagePage implements Page {
       case 'pagedown': this.selected = items[Math.min(items.length - 1, i + 8)] ?? ''; return true;
       case 'home': case 'g': this.selected = items[0] ?? ''; return true;
       case 'end': case 'G': this.selected = items[items.length - 1] ?? ''; return true;
-      case ' ': await this.toggle(ctx, pid); return true;
+      case ' ': if (this.selected === 'o:higgsfield') { this.offersOpen = !this.offersOpen; return true; } await this.toggle(ctx, pid); return true;
       case 'enter':
+        if (this.selected === 'o:higgsfield') { this.offersOpen = !this.offersOpen; return true; }
         if (this.selected.startsWith('p:')) { await this.toggle(ctx, pid); return true; }
         if (this.selected.startsWith('m:')) { this.chart(ctx); return true; }
         return false;
@@ -224,7 +231,8 @@ export class UsagePage implements Page {
   }
 
   hints(): Hint[] {
-    return this.selected.startsWith('m:')
+    return this.selected === 'o:higgsfield' ? [['Enter', this.offersOpen ? HIGGSFIELD_TEXT.hide : HIGGSFIELD_TEXT.show], ['r', 'Refresh']]
+      : this.selected.startsWith('m:')
       ? [['Enter', '7-day chart'], ['Space', 'Collapse'], ['Alt+Up/Down', 'Move'], ['o', 'Usage page'], ['h', USAGE_TEXT.showHiddenRows], ['r', 'Refresh']]
       : [['Space', 'Collapse or expand'], ['Alt+Up/Down', 'Move'], ['o', 'Usage page'], ['h', USAGE_TEXT.showHiddenRows], ['r', 'Refresh']];
   }

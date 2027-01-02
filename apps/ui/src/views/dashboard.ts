@@ -2,7 +2,7 @@ import type { AwaitingItem } from '@augur/view-model';
 import { credentialFailure, providerSessionIssues, type AppConfig, type Meter, type ProviderPlugin, type ProviderSnapshot, type Snapshot } from '@augur/core';
 import type { UpdateState } from '../app';
 import { series, type HistoryRow } from '../core';
-import { BACKLOG_TEXT, COMPUTER_TEXT, USAGE_TEXT, errorText, localCard, paceInfo, statusLabel, tightest as tightestMeter, openaiDays, usageRows, windowed } from '@augur/view-model';
+import { BACKLOG_TEXT, COMPUTER_TEXT, HIGGSFIELD_TEXT, USAGE_TEXT, errorText, higgsfieldOffers, localCard, paceInfo, statusLabel, tightest as tightestMeter, openaiDays, usageRows, windowed } from '@augur/view-model';
 import { ICON, ago, esc, money, sevOf, span, when } from '../util';
 import { chart, dailySpendStrip } from './chart';
 import { localCardBody } from './local';
@@ -176,6 +176,8 @@ function cardHtml(model: DashboardModel, pid: string): string {
     }
     const days = openaiDays(p);
     if (days.length) body += `<div class="mfoot">${dailySpendStrip(days)}</div>`;
+    const offers = higgsfieldOffers(p);
+    if (offers.length) body += `<details class="offer-list"><summary>${esc(HIGGSFIELD_TEXT.count(offers.length))}</summary><ul>${offers.map(offer => `<li>${esc(offer.name.replace(/\s+/g, ' '))} <span>${esc(offer.expires)}</span></li>`).join('')}</ul></details>`;
     const notes = rows.shown.map(esc).join(' &middot; ');
     if (rows.status && !local && !gate) body += `<div class="notes" role="status">${esc(rows.status)}</div>`;
     if (notes || rows.more.length) body += `<div class="notes">${notes}${rows.more.length ? `${notes ? ' ' : ''}${infoMark(rows.more)}` : ''}</div>`;

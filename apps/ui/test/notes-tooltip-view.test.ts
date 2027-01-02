@@ -11,6 +11,12 @@ const render = (p: ProviderSnapshot, gates?: Parameters<typeof renderDashboard>[
 };
 
 describe('card notes and tooltips', () => {
+  it('keeps Higgsfield offers in a closed disclosure', () => {
+    const html = render({ ...base, id: 'higgsfield', name: 'Higgsfield', notes: { higgsfieldOffers: [{ name: 'Example Unlimited', starts: 'Jan 2, 2027', expires: 'Jan 9, 2027' }] } });
+    expect(html).toContain('<details class="offer-list"><summary>Active Higgsfield unlimited offers: 1</summary>');
+    expect(html).toContain('<li>Example Unlimited <span>Jan 9, 2027</span></li>');
+    expect(html).not.toContain('<details class="offer-list" open');
+  });
   it('keeps resets and sign-in prompts visible and puts background notes behind an info mark', () => {
     const html = render({ ...base, id: 'claude', name: 'Claude', notes: { resetsAvailable: 1, resetsSignIn: true, latencyMs: 200 } });
     expect(html).toContain('1 limit reset available');

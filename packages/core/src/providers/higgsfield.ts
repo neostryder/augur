@@ -32,11 +32,12 @@ export const higgsfield: ProviderPlugin = {
     let creditError: Error | null = null;
     try { data = await readStatus(host); } catch (error) { creditError = error instanceof Error ? error : new Error('Command failed'); }
     const web = settings.web === true && host.webSession ? await host.webSession('higgsfield', { fresh: options?.force === true }).catch(() => null) : null;
-    const offers = web?.signedIn === true && Array.isArray(web.offers) ? web.offers.filter((offer: unknown) => {
+    const validOffers = web?.signedIn === true && Array.isArray(web.offers) ? web.offers.filter((offer: unknown) => {
       if (!offer || typeof offer !== 'object') return false;
       const row = offer as Record<string, unknown>;
       return typeof row.name === 'string' && typeof row.starts === 'string' && typeof row.expires === 'string' && typeof row.status === 'string' && row.status.toLowerCase() === 'active';
-    }).slice(0, 50).map((offer: { name: string; starts: string; expires: string }) => ({ name: offer.name.slice(0, 240), starts: offer.starts.slice(0, 240), expires: offer.expires.slice(0, 240) })) : [];
+    }) : [];
+    const offers = validOffers.slice(0, 50).map((offer: { name: string; starts: string; expires: string }) => ({ name: offer.name.slice(0, 240), starts: offer.starts.slice(0, 240), expires: offer.expires.slice(0, 240) }));
     const reason = web?.reason === 'challenge' || web?.reason === 'signin' ? web.reason : 'unread';
     if (!data && web?.signedIn !== true) {
       const message = creditError?.message ?? 'Command failed';
@@ -46,7 +47,7 @@ export const higgsfield: ProviderPlugin = {
         : 'The Higgsfield CLI does not report free-model promotions for your account. Check Higgsfield for current offers.';
       throw new Error(`${message} ${webError}`);
     }
-    const notes = web?.signedIn === true && offers.length ? { webSessions: { higgsfield: true }, higgsfieldOffers: offers, higgsfieldOffersPartial: web.complete !== true }
+    const notes = web?.signedIn === true && offers.length ? { webSessions: { higgsfield: true }, higgsfieldOffers: offers, higgsfieldOffersPartial: web.complete !== true || validOffers.length > offers.length }
         : web?.signedIn === true ? { webSessions: { higgsfield: true }, higgsfieldOffersState: 'unread' }
         : settings.web === true ? { higgsfieldOffersState: reason } : { higgsfieldPromotionsUnavailable: true };
     return { plan: data?.plan ?? null, meters: [], money: data ? [{ id: 'available_credits', label: 'Total available credits', amount: data.credits, currency: 'credits' }] : [],

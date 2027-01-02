@@ -747,7 +747,10 @@ mod tests {
         assert_eq!(grokbot.read_url, "https://cursor.com/dashboard/usage");
         assert_eq!(grokbot.cache_for, CACHE_FOR);
         let higgsfield = site("higgsfield").unwrap();
-        assert_eq!(higgsfield.read_url, "https://higgsfield.ai/me/settings/subscription");
+        assert_eq!(
+            higgsfield.read_url,
+            "https://higgsfield.ai/me/settings/subscription"
+        );
         assert_eq!(higgsfield.cache_for, CACHE_FOR);
         assert_ne!(usage.script, billing.script);
     }

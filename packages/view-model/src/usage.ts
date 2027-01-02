@@ -48,6 +48,17 @@ export function statusLabel(p: ProviderSnapshot): { label: string; severe: boole
 
 export interface OpenaiDay { date: string; spend: number; requests: number }
 
+export interface HiggsfieldOffer { name: string; starts: string; expires: string }
+export function higgsfieldOffers(p: ProviderSnapshot): HiggsfieldOffer[] {
+  const rows = p.id === 'higgsfield' ? p.notes?.higgsfieldOffers : null;
+  return Array.isArray(rows) ? rows.filter((row): row is HiggsfieldOffer => !!row && typeof row.name === 'string' && typeof row.starts === 'string' && typeof row.expires === 'string') : [];
+}
+export const HIGGSFIELD_TEXT = {
+  count: (count: number) => `Active Higgsfield unlimited offers: ${count}`,
+  show: 'Show Higgsfield unlimited offers',
+  hide: 'Hide Higgsfield unlimited offers',
+};
+
 export function openaiDays(p: ProviderSnapshot): OpenaiDay[] {
   const days = p.id === 'openai-api' ? p.notes?.openaiDays : null;
   if (!Array.isArray(days)) return [];
@@ -110,11 +121,8 @@ function noteEntries(p: ProviderSnapshot, now = new Date()): NotePart[] {
   if (n.higgsfieldOffersState === 'challenge') add('Website offers unknown: Cloudflare is asking for a check. Open the Higgsfield subscription page in Augur and complete it.');
   if (n.higgsfieldOffersState === 'unread') add('The Higgsfield CLI does not report free-model promotions for your account. Check Higgsfield for current offers.');
   if (n.webSessions?.higgsfield === true) {
-    add('Credit balances come from the account signed in to the Higgsfield CLI, and unlimited model offers come from the account signed in on the Higgsfield website. Augur cannot verify that they are the same account.');
-    add('CLI generation uses account credits, even when a website unlimited offer is active. Daily free-generation promotions are unknown.');
-  }
-  if (Array.isArray(n.higgsfieldOffers)) for (const offer of n.higgsfieldOffers) {
-    if (typeof offer?.name === 'string' && typeof offer?.expires === 'string') add(`Website account offer: ${offer.name.replace(/\s+/g, ' ')}, ${offer.expires}`);
+    more('Credit balances come from the account signed in to the Higgsfield CLI, and unlimited model offers come from the account signed in on the Higgsfield website. Augur cannot verify that they are the same account.');
+    more('CLI generation uses account credits, even when a website unlimited offer is active. Daily free-generation promotions are unknown.');
   }
   if (n.higgsfieldOffersPartial) add('Website offers incomplete: Augur read only the first page. Open the Higgsfield subscription page to check for more.');
   if (typeof n.latencyMs === 'number') more(`Answered in ${Math.round(n.latencyMs)} ms${n.model ? `, ${n.model}` : ''}`);

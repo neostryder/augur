@@ -103,6 +103,27 @@ export function createTools(deps: McpDeps) {
 
   const jobLine = (j: LedgerJob) => `${j.id}  ${j.state}  ${j.kind}  ${j.route ?? j.model ?? '-'}  ${j.name || j.summary}${j.replayOf ? `  replay of ${j.replayOf}` : ''}`;
 
+  async function higgsfieldAdvice(a: { candidates?: string[]; requested_model?: string }): Promise<ToolResult> {
+    const snapshot = parseJsonObject(d.usageText?.() ?? null);
+    const providers = isObj(snapshot.providers) ? snapshot.providers : {};
+    const provider = isObj(providers.higgsfield) ? providers.higgsfield : {};
+    const notes = isObj(provider.notes) ? provider.notes : {};
+    const candidates = a.candidates ?? [];
+    const normalize = (s: string) => (s.split(/\r?\n/, 1)[0] ?? '').trim().replace(/\s+unlimited$/i, '').replace(/\s+/g, ' ').toLowerCase();
+    const offers = (Array.isArray(notes.higgsfieldOffers) ? notes.higgsfieldOffers : []).filter(isObj)
+      .filter(row => typeof row.name === 'string' && typeof row.starts === 'string' && typeof row.expires === 'string')
+      .map(row => ({ name: row.name, starts: row.starts, expires: row.expires,
+        matchedCandidates: candidates.filter(candidate => normalize(candidate) === normalize(row.name as string)) }));
+    const data = { requestedModel: a.requested_model ?? null, candidates, offers,
+      offersState: notes.higgsfieldOffersState ?? (notes.higgsfieldPromotionsUnavailable ? 'unavailable' : offers.length ? 'reported' : 'unknown'),
+      partial: notes.higgsfieldOffersPartial === true, fetchedAt: provider.fetchedAt ?? null,
+      stale: provider.stale !== false || typeof provider.fetchedAt !== 'string' || !Number.isFinite(Date.parse(provider.fetchedAt)) || Date.now() - Date.parse(provider.fetchedAt) > 3600000,
+      credits: Array.isArray(provider.money) ? provider.money : [], creditsError: notes.higgsfieldCreditsError ?? provider.error ?? null,
+      offerSurface: 'website', cliAndApiEligible: false, accountMatch: 'unknown',
+      guidance: 'If the user explicitly requested a model, keep that model and mention relevant promotional alternatives. Verify capabilities and terms yourself before you act on the advice.' };
+    return { text: JSON.stringify(data), data };
+  }
+
   async function models(): Promise<ToolResult> {
     const text = d.policyText();
     const reading = fleetOf(parseJsonObject(d.usageText?.() ?? null) as unknown as Snapshot);
@@ -577,7 +598,7 @@ export function createTools(deps: McpDeps) {
     return `${x.id}  ${x.author}  ${x.status}  ${x.route}  activity=${x.activity} requester=${x.requester} repo=${x.repo}  data=${x.data} tools=${x.tools} output=${x.output} cwd=${x.cwd} prompt=${source} estimate=${x.estimate ?? 1} deadline=${x.deadline ?? 'none'}  ${x.task}`;
   }
 
-  return { models, aliases, pick, run, code, smoke, share, replay, job, result, jobs, jobCounts, nodes, alerts, cancel, pressure, balance, resets, resetPlan, routes, routeAdd, policy, editPolicy, pickPreview, proseAdd, proseList, proseStatus, gateStatus, gateReport, backlogAdd, backlogList, backlogStatus };
+  return { models, higgsfieldAdvice, aliases, pick, run, code, smoke, share, replay, job, result, jobs, jobCounts, nodes, alerts, cancel, pressure, balance, resets, resetPlan, routes, routeAdd, policy, editPolicy, pickPreview, proseAdd, proseList, proseStatus, gateStatus, gateReport, backlogAdd, backlogList, backlogStatus };
 }
 
 export type Tools = ReturnType<typeof createTools>;

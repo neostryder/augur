@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defaultConfig, type ProviderSnapshot, type Snapshot } from '@augur/core';
-import { ago, errorText, money, notesParts, notesSplit, openaiDays, paceInfo, series, sevOf, shortAgo, span, statusLabel, tightest, until, usageRows, USAGE_TEXT } from '../src/index.js';
+import { ago, errorText, higgsfieldOffers, money, notesParts, notesSplit, openaiDays, paceInfo, series, sevOf, shortAgo, span, statusLabel, tightest, until, usageRows, USAGE_TEXT } from '../src/index.js';
 
 const NOW = Date.parse('2026-10-04T12:00:00Z');
 
@@ -33,9 +33,10 @@ describe('usage', () => {
     expect(rows.shown).toContain('The Higgsfield CLI does not report free-model promotions for your account. Check Higgsfield for current offers.');
   });
   it('shows website offers and indicates incomplete pages', () => {
-    const p = provider('higgsfield', [], { notes: { higgsfieldOffers: [{ name: 'Example Unlimited\n7-day, 2K quality', expires: 'Jan 9, 2027' }], higgsfieldOffersPartial: true } });
+    const p = provider('higgsfield', [], { notes: { higgsfieldOffers: [{ name: 'Example Unlimited\n7-day, 2K quality', starts: 'Jan 2, 2027', expires: 'Jan 9, 2027' }], higgsfieldOffersPartial: true } });
     const rows = usageRows(p, defaultConfig().layout);
-    expect(rows.shown).toContain('Website account offer: Example Unlimited 7-day, 2K quality, Jan 9, 2027');
+    expect(higgsfieldOffers(p)).toHaveLength(1);
+    expect(rows.shown.join(' ')).not.toContain('Example Unlimited');
     expect(rows.shown).toContain('Website offers incomplete: Augur read only the first page. Open the Higgsfield subscription page to check for more.');
   });
   it('finds the most-used meter, skipping hidden meters and credit counts', () => {
