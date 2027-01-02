@@ -1,6 +1,6 @@
 // The one-line summary of usage and alerts that `augur status` prints and a status bar shows. It reads the same snapshot and feed as the
 // apps, and keeps to the shape of the line the Claude Code mod writes.
-import { providerSessionIssues, type AppConfig, type FeedAlert, type Meter, type Snapshot } from '@augur/core';
+import { pairedMonthName, providerSessionIssues, type AppConfig, type FeedAlert, type Meter, type Snapshot } from '@augur/core';
 import { windowed } from './usage.js';
 
 /** A provider joins the line beside Claude once one of its meters reaches this percent. */
@@ -52,7 +52,7 @@ export function statusLine(config: AppConfig, snapshot: Snapshot | null, alerts:
     const hidden = config.layout.hiddenMeters[p.id] ?? [];
     const meters = p.meters.filter((m) => windowed(m) && !hidden.includes(m.id));
     const top = [...meters].sort((a, b) => (b.usedPct ?? 0) - (a.usedPct ?? 0))[0];
-    if (top) tips.push(`${p.name} ${windowName(top)} ${pct(top)}`.replace('  ', ' '));
+    if (top) tips.push(`${p.name} ${pairedMonthName(top, p.meters) ?? windowName(top)} ${pct(top)}`.replace('  ', ' '));
     if (p.id === 'claude') {
       const session = meters.find((m) => m.windowKind === 'session');
       const weekly = meters.find((m) => m.id === 'weekly_all') ?? meters.find((m) => m.windowKind === 'weekly');
@@ -64,7 +64,7 @@ export function statusLine(config: AppConfig, snapshot: Snapshot | null, alerts:
       continue;
     }
     if (p.stale) { parts.push(`${p.name} stale`); raise('warn'); continue; }
-    if (top && top.usedPct! >= HOT_PCT) { parts.push(`${p.name} ${windowName(top)} ${pct(top)}`.replace('  ', ' ')); raise(top.usedPct! >= 90 ? 'crit' : 'warn'); }
+    if (top && top.usedPct! >= HOT_PCT) { parts.push(`${p.name} ${pairedMonthName(top, p.meters) ?? windowName(top)} ${pct(top)}`.replace('  ', ' ')); raise(top.usedPct! >= 90 ? 'crit' : 'warn'); }
   }
   const at = snapshot?.generatedAt ? Date.parse(snapshot.generatedAt) : NaN;
   if (snapshot && Number.isFinite(at) && now - at > STALE_MS) parts.push(`as of ${age(now - at)} ago`);

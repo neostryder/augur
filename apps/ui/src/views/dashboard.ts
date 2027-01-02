@@ -96,7 +96,8 @@ function credentialAction(p: ProviderSnapshot, c: Credential, place: 'card' | 'a
 
 export function ringOrder(meters: readonly Meter[]): { outer?: Meter; inner?: Meter } {
   const [outer, inner] = meters;
-  if (outer?.windowSeconds != null && inner?.windowSeconds != null && inner.windowSeconds > outer.windowSeconds) return { outer: inner, inner: outer };
+  // The chart center shows the first meter, so this code preserves the order of the two Claude API bars to match the outer ring.
+  if (inner?.id !== 'monthly_budget' && outer?.windowSeconds != null && inner?.windowSeconds != null && inner.windowSeconds > outer.windowSeconds) return { outer: inner, inner: outer };
   return { outer, inner };
 }
 
@@ -172,7 +173,7 @@ function cardHtml(model: DashboardModel, pid: string): string {
     const tiles = rows.money;
     if (tiles.length) {
       body += '<div class="money">' + tiles.map((x) => `<div class="tile"><div class="l">${esc(x.label)}</div>
-        <div class="v">${esc(money(x.amount, x.currency))}${x.total != null ? `<small>of ${esc(money(x.total, x.currency))}</small>` : ''}</div>${x.id === 'project_spend' && x.detail ? `<div class="l">${esc(x.detail)}</div>` : ''}</div>`).join('') + '</div>';
+        <div class="v">${esc(money(x.amount, x.currency))}${x.total != null ? `<small>of ${esc(money(x.total, x.currency))}</small>` : ''}</div>${x.detail ? `<div class="l">${esc(x.detail)}</div>` : ''}</div>`).join('') + '</div>';
     }
     const days = openaiDays(p);
     if (days.length) body += `<div class="mfoot">${dailySpendStrip(days)}</div>`;

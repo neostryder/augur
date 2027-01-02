@@ -3,7 +3,7 @@ import { jobStatus } from './jobs'
 
 export { JOBS_TEXT, closedSummary, jobStatus, liveJobs, paneHeader, paneRows, parseJobs, scopeJobs } from './jobs'
 
-type Meter = { id?: string; usedPct?: number | null; windowKind?: string; windowSeconds?: number | null; resetsAt?: string }
+type Meter = { id?: string; label?: string; usedPct?: number | null; windowKind?: string; windowSeconds?: number | null; resetsAt?: string }
 type Provider = { id?: string; name?: string; ok?: boolean; stale?: boolean; meters?: Meter[] }
 export type Usage = { generatedAt?: string; providers?: Record<string, Provider> }
 
@@ -21,6 +21,12 @@ function windowName(m: Meter): string {
   if (m.windowKind === 'monthly') return 'mo'
   if (m.windowKind === 'daily') return 'day'
   return ''
+}
+
+/** The status hook uses the same compact names as Augur's summaries for the Claude API monthly bars. */
+function pairedMonthName(m: Meter, meters: readonly Meter[]): string | null {
+  const pair = ['monthly_credit', 'monthly_budget']
+  return m.label && pair.includes(m.id ?? '') && pair.every((id) => meters.some((x) => x.id === id)) ? m.label.replace(/^Monthly /, 'mo ') : null
 }
 
 const pct = (m: Meter) => `${Math.round(m.usedPct ?? 0)}%`
@@ -75,7 +81,7 @@ export function statusLine(usage: Usage | null, alerts: number, now: number, ban
     const name = p.name ?? p.id ?? '?'
     if (p.stale) { parts.push(`${name} stale`); continue }
     const hot = (p.meters ?? []).filter((m) => (m.usedPct ?? 0) >= HOT_PCT).sort((a, b) => (b.usedPct ?? 0) - (a.usedPct ?? 0))[0]
-    if (hot) parts.push(`${name} ${windowName(hot)} ${pct(hot)}`.replace('  ', ' '))
+    if (hot) parts.push(`${name} ${pairedMonthName(hot, p.meters ?? []) ?? windowName(hot)} ${pct(hot)}`.replace('  ', ' '))
   }
   const at = usage?.generatedAt ? Date.parse(usage.generatedAt) : NaN
   if (usage && Number.isFinite(at) && now - at > STALE_MS) parts.push(`as of ${age(now - at)} ago`)

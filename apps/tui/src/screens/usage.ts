@@ -77,7 +77,8 @@ export class UsagePage implements Page {
       const tiles = rows.money.filter(row => row.id !== 'project_spend');
       if (tiles.length) {
         const list: Array<readonly [string, Style?]> = tiles.flatMap((x, i) => [...(i ? [['   '] as const] : []), [`${x.label} `, { dim: true }] as const,
-          [money(x.amount, x.currency), { bold: true }] as const, ...(x.total != null ? [[` of ${money(x.total, x.currency)}`, { dim: true }] as const] : [])]);
+          [money(x.amount, x.currency), { bold: true }] as const, ...(x.total != null ? [[` of ${money(x.total, x.currency)}`, { dim: true }] as const] : []),
+          ...(x.detail ? [[` (${x.detail})`, { dim: true }] as const] : [])]);
         out.push({ draw: (s, x, y, ww) => spans(s, x + 2, y, ww - 2, list) });
       }
       for (const row of rows.money.filter(row => row.id === 'project_spend')) {

@@ -8,6 +8,7 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 - [Visible] [Providers] Augur MCP now gives advice on Higgsfield credits and website promotions, and Augur shows current offers in a compact, expandable list. Generations still run in Higgsfield.
 - [Visible] [Providers] Added Higgsfield: Augur shows the account's total available credits from the CLI account status and, with an optional website sign-in in the window app, the first page of active unlimited model offers with their conditions and expiration.
+- [Visible] [Providers] Augur now accepts an optional Monthly budget in USD and compares it with Spend this month. Pace appears only when the reset falls at the start of a UTC month. The budget bar stays hidden when the budget, spend, or reset is unusable. The bar and alerts do not prevent spending or choose models.
 - [Visible] [UI] Added browser permission grants for site actions, with spending limits per action and per day.
 - [Visible] [UI] Added a default read access setting and per-site read permissions to the side panel.
 

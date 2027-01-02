@@ -57,6 +57,18 @@ it('reports an expired Claude Code session despite a healthy usage reading, then
   expect(tooltip(signedIn, config)).toMatch(/^Claude: Browser verification required/);
 });
 
+it('names the two Claude API monthly bars apart in short summaries, and leaves a lone monthly bar as it was', () => {
+  const config = defaultConfig();
+  config.providers = [{ id: 'claude-api', enabled: true, settings: {} }];
+  const credit: Meter = { id: 'monthly_credit', label: 'Monthly credit', usedPct: 9, windowKind: 'monthly' };
+  const budget: Meter = { id: 'monthly_budget', label: 'Monthly budget', usedPct: 81, windowKind: 'monthly' };
+  const snap = (meters: Meter[]): Snapshot => ({ schema: 1, generatedAt: at.toISOString(), providers: { 'claude-api': { id: 'claude-api', name: 'Claude API', ok: true, stale: false, fetchedAt: null, error: null, meters, money: [] } } });
+  for (const line of [tooltip, summaryLine]) {
+    expect(line(snap([credit, budget]), config)).toBe('Claude API 9% mo credit, 81% mo budget');
+    expect(line(snap([budget]), config)).toBe('Claude API 81% mo');
+  }
+});
+
 describe('provider parsers', () => {
   it('parses Claude usage', async () => {
     const result = await fetchOne(claude, await fixture('claude'));

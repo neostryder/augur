@@ -1,5 +1,5 @@
 // Short text forms of a snapshot: the one-line summary other tools read from the usage file, and the tray tooltip.
-import type { AppConfig, Snapshot } from './types.js';
+import type { AppConfig, Meter, Snapshot } from './types.js';
 import { providerSessionIssues } from './session-health.js';
 
 /** A duration as "2d 3h", "4h 12m" or "35m". */
@@ -13,6 +13,12 @@ export function shortWindow(kind: string | undefined): string {
   return kind === 'session' ? '5h' : kind === 'weekly' ? 'wk' : kind === 'daily' ? 'day' : kind === 'monthly' ? 'mo' : '';
 }
 
+/** The Claude API can report two monthly bars, so compact summaries label credit and budget separately. */
+export function pairedMonthName(m: Meter, meters: readonly Meter[]): string | null {
+  const pair = ['monthly_credit', 'monthly_budget'];
+  return pair.includes(m.id) && pair.every(id => meters.some(x => x.id === id)) ? m.label.replace(/^Monthly /, 'mo ') : null;
+}
+
 /** One line per provider for the tray tooltip (Windows caps tooltips at 127 characters). */
 export function tooltip(snap: Snapshot, config: AppConfig): string {
   const lines: string[] = [];
@@ -23,7 +29,7 @@ export function tooltip(snap: Snapshot, config: AppConfig): string {
     const sessions = providerSessionIssues(p);
     if (sessions.some(issue => issue !== 'verification')) signIns.push(p.name);
     if (sessions.includes('verification') && !signIns.includes(p.name)) verification.push(p.name);
-    const bits = p.meters.filter((m) => m.usedPct != null && m.windowKind !== 'credits').slice(0, 2).map((m) => `${Math.round(m.usedPct!)}% ${shortWindow(m.windowKind)}`.trim());
+    const bits = p.meters.filter((m) => m.usedPct != null && m.windowKind !== 'credits').slice(0, 2).map((m) => `${Math.round(m.usedPct!)}% ${pairedMonthName(m, p.meters) ?? shortWindow(m.windowKind)}`.trim());
     const bal = p.money.find((m) => m.id === 'balance' || (p.id === 'higgsfield' && m.id === 'available_credits'));
     if (bal?.amount != null) bits.push(bal.currency === 'USD' ? `$${bal.amount.toFixed(2)}` : `${bal.amount.toFixed(2)} ${bal.currency}`);
     lines.push(`${p.name.split(' /')[0]} ${bits.join(', ') || (p.error ? 'error' : '-')}`);
@@ -52,7 +58,7 @@ export function summaryLine(snap: Snapshot, config: AppConfig): string {
       if (m.usedPct == null || !['session', 'weekly', 'monthly'].includes(m.windowKind ?? '')) return;
       if (m.usedPct === 0 && i > 0) return;
       const scope = m.label.includes(', ') && !/all models/i.test(m.label) ? m.label.split(', ')[1] + ' ' : '';
-      bits.push(`${scope}${Math.round(m.usedPct)}% ${shortWindow(m.windowKind)}${reset(m.resetsAt)}`);
+      bits.push(`${scope}${Math.round(m.usedPct)}% ${pairedMonthName(m, p.meters) ?? shortWindow(m.windowKind)}${reset(m.resetsAt)}`);
     });
     for (const mo of p.money) if ((mo.id === 'balance' || (p.id === 'higgsfield' && mo.id === 'available_credits')) && mo.amount != null) bits.push(mo.currency === 'USD' ? `$${mo.amount.toFixed(2)} left` : `${mo.amount.toFixed(2)} ${mo.currency} left`);
     const n = (p.notes ?? {}) as Record<string, unknown>;

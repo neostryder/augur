@@ -1,12 +1,28 @@
-import type { Meter, Money, ProviderPlugin } from '../types.js';
-import { json, obj, num, round, windowKind } from '../util.js';
+import type { AppConfig, Meter, Money, ProviderPlugin, Snapshot } from '../types.js';
+import { iso, json, obj, num, round, windowKind } from '../util.js';
 
 const major = (minor: number | null, exponent: number): number | null => minor === null ? null : round(minor / 10 ** exponent, 2);
 
 const MONTH_SECONDS = 2592000;
 
-/** The meter and money rows the Console reader's accounts give: the largest unexpired credit grant as a monthly bar (used share, and the date it renews), plus the credit left and this month's spend. Other grants are left out. Only the first account that has credit is used. */
-export function consoleReading(value: unknown, now: Date): { meters: Meter[]; money: Money[]; notes: Record<string, unknown> } {
+function budgetMeter(spend: Money | undefined, budgetUsd: number | null, now: Date): Meter[] {
+  const reset = Date.parse(spend?.resetsAt ?? '');
+  if (!spend || spend.amount === null || spend.currency !== 'USD' || budgetUsd === null || budgetUsd <= 0 || !(reset > now.getTime())) return [];
+  const end = new Date(reset), year = end.getUTCFullYear(), month = end.getUTCMonth();
+  const seconds = reset === Date.UTC(year, month, 1) ? (reset - Date.UTC(year, month - 1, 1)) / 1000 : null;
+  return [{ id: 'monthly_budget', label: 'Monthly budget', usedPct: round(Math.min(100, Math.max(0, 100 * spend.amount / budgetUsd)), 1),
+    resetsAt: end.toISOString(), windowSeconds: seconds, windowKind: 'monthly', detail: `$${spend.amount.toFixed(2)} of $${budgetUsd}`, windowPace: true }];
+}
+
+/** This rebuilds a budget meter from the last spend reading after a budget edit, without opening the Console. */
+export function withClaudeBudget(snapshot: Snapshot, providers: AppConfig['providers'], now: Date): Snapshot {
+  const p = snapshot.providers['claude-api'], settings = providers.find(row => row.id === 'claude-api')?.settings;
+  if (!p || !settings) return snapshot;
+  const meters = [...p.meters.filter(m => m.id !== 'monthly_budget'), ...budgetMeter(p.money.find(m => m.id === 'spend'), num(settings.monthlyBudgetUsd), now)];
+  return { ...snapshot, providers: { ...snapshot.providers, 'claude-api': { ...p, meters } } };
+}
+
+export function consoleReading(value: unknown, now: Date, budgetUsd: number | null = null): { meters: Meter[]; money: Money[]; notes: Record<string, unknown> } {
   const meters: Meter[] = [], money: Money[] = [];
   const account = (Array.isArray(value) ? value : []).map(obj).find(a => num(a.balanceMinor) !== null);
   if (account) {
@@ -25,8 +41,10 @@ export function consoleReading(value: unknown, now: Date): { meters: Meter[]; mo
         detail: `${major(grant.left, exponent)} of ${major(grant.granted, exponent)} left` });
     }
     const spend = major(num(account.spendMinor), exponent);
+    const resetsAt = iso(typeof account.spendResetsAt === 'string' ? account.spendResetsAt : null);
     if (spend !== null) money.push({ id: 'spend', label: 'Spend this month', amount: spend, currency,
-      detail: typeof account.spendResetsAt === 'string' ? `Resets ${account.spendResetsAt.slice(0, 10)}` : null });
+      detail: resetsAt ? `Resets ${resetsAt.slice(0, 10)} UTC` : null, resetsAt });
+    meters.push(...budgetMeter(money.find(m => m.id === 'spend'), budgetUsd, now));
   }
   return { meters, money, notes: { webSessions: { console: true } } };
 }
@@ -37,6 +55,7 @@ export const claudeApi: ProviderPlugin = {
   fields: [
     { key: 'apiKey', label: 'API key', kind: 'secret', required: true },
     { key: 'web', label: 'Read credit from the Console', kind: 'toggle', help: 'Shows how much of the monthly credit is used and when it renews, the credit left, and this month\'s spend, read from the Claude Console billing page. Sign in once below.' },
+    { key: 'monthlyBudgetUsd', label: 'Monthly budget', kind: 'text', help: 'Monthly budget (USD) is optional. Augur compares Spend this month with your amount and shows pace only when the reset falls at the start of a UTC month. The budget does not prevent spending.' },
     { key: 'signin', label: 'Claude Console', kind: 'signin', site: 'console', help: 'Sign in to platform.claude.com once so Augur can read your credit.' },
   ], modelListMode: 'catalog',
   async fetch(host, settings, options) {
@@ -45,7 +64,7 @@ export const claudeApi: ProviderPlugin = {
     const web = await host.webSession('console', { fresh: options?.force === true }).catch(() => null);
     if (web?.signedIn === false) return { meters: [], money: [], notes: web.reason === 'challenge' ? { consoleChallenge: true } : { consoleSignIn: true } };
     if (web?.signedIn !== true) return { meters: [], money: [] };
-    return consoleReading(web.accounts, host.now?.() ?? new Date());
+    return consoleReading(web.accounts, host.now?.() ?? new Date(), num(settings.monthlyBudgetUsd));
   },
   async testKey(host) {
     const key = await host.secret('claude-api.apiKey');
