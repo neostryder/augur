@@ -18,7 +18,7 @@ export function calculatePace(meter: Meter, rows: HistoryRow[], providerId: stri
   const remainingTime = Math.max(0, 1 - elapsed), remainingUsage = Math.min(1, Math.max(0, (100 - meter.usedPct) / 100));
   const burnRatio = remainingTime < 0.0001 ? null : remainingUsage / remainingTime;
   const recentStart = Math.max(start, now - 4 * 3600000);
-  const points = meterSeries(rows, providerId, meter.id).filter(point => {
+  const points = meter.windowPace ? [] : meterSeries(rows, providerId, meter.id).filter(point => {
     const t = Date.parse(point.t); return t >= recentStart && t <= now;
   });
   let rate: number | null = null;

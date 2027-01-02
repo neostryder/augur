@@ -26,6 +26,12 @@ describe('usage ring order', () => {
     expect(ringOrder([week, unknown])).toEqual({ outer: week, inner: unknown });
   });
 
+  it('keeps the Claude API credit outside, where the center figure comes from, when the budget window is longer', () => {
+    const credit: Meter = { id: 'monthly_credit', label: 'Monthly credit', usedPct: 8.7, windowSeconds: 2493547 };
+    const budget: Meter = { id: 'monthly_budget', label: 'Monthly budget', usedPct: 80.9, windowSeconds: 2592000 };
+    expect(ringOrder([credit, budget])).toEqual({ outer: credit, inner: budget });
+  });
+
   it('places a single meter on the outer ring only', () => {
     expect(ringOrder([session])).toEqual({ outer: session, inner: undefined });
   });

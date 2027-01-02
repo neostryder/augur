@@ -209,6 +209,13 @@ describe('stale Claude usage', () => {
   })
 })
 
+describe('Claude API monthly bars', () => {
+  test('says which monthly bar runs hot', () => {
+    const meters = [{ id: 'monthly_credit', label: 'Monthly credit', usedPct: 9, windowKind: 'monthly' }, { id: 'monthly_budget', label: 'Monthly budget', usedPct: 81, windowKind: 'monthly' }]
+    expect(statusLine({ providers: { 'claude-api': { id: 'claude-api', name: 'Claude API', meters } } }, 0, NOW)).toBe('Claude API mo budget 81%')
+  })
+})
+
 describe('live jobs', () => {
   test('adds job counts to the existing status and omits an empty job list', () => {
     expect(jobStatus([])).toBeUndefined()

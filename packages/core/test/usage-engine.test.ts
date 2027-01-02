@@ -91,6 +91,45 @@ describe('the usage engine', () => {
     expect(exported.providers.claude?.notes).toEqual(JSON.parse(JSON.stringify(live?.notes)));
   });
 
+  it('shows an edited Claude API budget at once from the last spend, without another Console read', async () => {
+    const config = base(), now = new Date('2026-11-08T12:00:00Z');
+    config.exportPath = 'usage.json';
+    Object.assign(config.providers.find(p => p.id === 'claude-api')!, { enabled: true, settings: { web: true } });
+    const f = fakeShell(config);
+    f.shell.host.now = () => now;
+    let release = () => {}, held: Promise<void> | null = null;
+    const read = vi.fn(async () => { await held; return { signedIn: true, accounts: [{ balanceMinor: 46055, spendMinor: 4045, spendResetsAt: '2026-12-01T00:00:00Z' }] }; });
+    f.shell.host.webSession = read;
+    engine = new UsageEngine(f.shell);
+    await engine.start();
+    await vi.waitFor(() => expect(engine?.state.snapshot?.providers['claude-api']?.money).toHaveLength(2));
+    await vi.waitFor(() => expect(engine?.state.busy).toBe(false));
+    const bars = () => engine!.state.snapshot!.providers['claude-api']!.meters.map(m => m.detail);
+    const edit = async (monthlyBudgetUsd: string) => {
+      const next = structuredClone(engine!.state.config);
+      next.providers.find(p => p.id === 'claude-api')!.settings.monthlyBudgetUsd = monthlyBudgetUsd;
+      await engine!.saveConfig(next);
+    };
+    const history = structuredClone(engine.state.history), seen: EngineKey[] = [];
+    engine.onChange(k => seen.push(...k));
+    expect(bars()).toEqual([]);
+    await edit('50');
+    expect(bars()).toEqual(['$40.45 of $50']);
+    expect(seen).toContain('snapshot');
+    expect((JSON.parse(f.exported.get('usage.json')!) as Snapshot).providers['claude-api']!.meters.map(m => m.detail)).toEqual(['$40.45 of $50']);
+    await edit('');
+    expect(bars()).toEqual([]);
+    expect(read).toHaveBeenCalledTimes(1);
+    expect(engine.state.history).toEqual(history);
+    held = new Promise<void>(resolve => { release = resolve; });
+    const ongoing = engine.refresh(true);
+    await vi.waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+    await edit('100');
+    release();
+    await ongoing;
+    expect(bars()).toEqual(['$40.45 of $100']);
+  });
+
   it('keeps Cogitator discoveries as offers even if an older configuration requests automatic imports', async () => {
     const config = base();
     config.providers.find(provider => provider.id === 'cogitator')!.enabled = true;

@@ -31,6 +31,15 @@ describe('statusLine', () => {
     expect(r.alerts).toBe(2);
   });
 
+  it('says which Claude API monthly bar runs hot', () => {
+    const c = config();
+    c.providers = [{ id: 'claude-api', enabled: true, settings: {} }];
+    const budget = { id: 'monthly_budget', label: 'Monthly budget', usedPct: 81, windowKind: 'monthly' as const };
+    const both = [{ id: 'monthly_credit', label: 'Monthly credit', usedPct: 9, windowKind: 'monthly' as const }, budget];
+    expect(statusLine(c, snap([provider('claude-api', 'Claude API', both)]), [], NOW)).toMatchObject({ text: 'Claude API mo budget 81%', tooltip: 'Claude API mo budget 81%' });
+    expect(statusLine(c, snap([provider('claude-api', 'Claude API', [budget])]), [], NOW).text).toBe('Claude API mo 81%');
+  });
+
   it('marks Claude\'s numbers stale when its read is flagged stale, and raises the level', () => {
     const staleClaude = provider('claude', 'Claude', claude.meters, { stale: true });
     const r = statusLine(config(), snap([staleClaude]), [], NOW);

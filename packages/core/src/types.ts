@@ -17,6 +17,8 @@ export interface Meter {
   windowKind?: WindowKind;
   detail?: string | null;
   active?: boolean | null;
+  /** Editing a budget rescales the percent history, so this meter uses whole-window pace instead of the recent history slope. */
+  windowPace?: true;
 }
 
 export interface Money {
@@ -28,6 +30,7 @@ export interface Money {
   total?: number | null;
   estimated?: true;
   detail?: string | null;
+  resetsAt?: string | null;
 }
 
 export type StatusIndicator = 'none' | 'minor' | 'major' | 'critical' | 'maintenance' | 'unknown';
