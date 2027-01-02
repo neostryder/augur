@@ -58,20 +58,22 @@ export class FeedKeeper {
     if (path && write) await write(path, JSON.stringify(this.feed, null, 2)).catch(() => undefined);
   }
 
-  /** Sends each alert where the outlet grid says. True when the feed changed. */
-  async raise(items: Raise[], now = new Date()): Promise<boolean> {
+  /** Send alerts to configured outlets, and check that each alert is still current before delivery and before feed insertion. The return value says whether the feed changed. */
+  async raise(items: Raise[], now = new Date(), current: (id: string) => boolean = () => true): Promise<boolean> {
     const alerts = this.config().alerts;
     // An alert already in the feed was shown when it came in. Raising it again would notify and push a second time.
     items = items.filter((item) => !this.feed.alerts.some((a) => a.id === item.id));
     if (!alerts.enabled || !items.length) return false;
-    const kept: FeedAlert[] = [];
+    let kept: FeedAlert[] = [];
     for (const item of items) {
+      if (!current(item.id)) continue;
       const outlets = outletsFor(alerts.outlets, item.kind);
       if (outlets.includes('system')) await this.shell.notify(item.title, item.body).catch(() => undefined);
-      if (outlets.includes('phone')) await this.sendPush(item);
+      if (outlets.includes('phone')) await this.sendPush(item, current);
       const keep = outlets.filter((o): o is Outlet => o === 'augur' || o === 'claude');
       if (keep.length) kept.push({ ...item, raisedAt: now.toISOString(), outlets: keep });
     }
+    kept = kept.filter((k) => current(k.id));
     if (!kept.length) return false;
     if (kept.every((k) => this.feed.alerts.some((a) => a.id === k.id))) return false;
     this.feed = addAlerts(this.feed, kept, now);
@@ -139,11 +141,12 @@ export class FeedKeeper {
     } catch { return null; }
   }
 
-  private async sendPush(item: Raise): Promise<void> {
+  private async sendPush(item: Raise, current: (id: string) => boolean): Promise<void> {
     const sub = this.phonePush, send = this.shell.sendWebPush;
     if (!sub || !send || !(await this.pushKey()) || !this.vapid) return;
     try {
       const req = await buildPush(sub, { id: item.id, title: item.title, body: item.body }, this.vapid, this.pushSubject());
+      if (!current(item.id)) return;
       const status = await send(req.endpoint, req.headers, req.body);
       // The push service no longer knows this subscription. The phone sends a new one the next time push is turned on.
       if (status === 404 || status === 410) this.phonePush = null;

@@ -2,7 +2,7 @@
 import { builtinProviders } from './providers/index.js';
 import { genericProvider } from './generic.js';
 import { collect, dueProviders } from './engine.js';
-import { appendHistory } from './history.js';
+import { appendHistory, HISTORY_ROW_SECONDS } from './history.js';
 import { evaluateAlerts, type Alert } from './alerts.js';
 import { LEGACY_RULES_ONLY, RULES_ONLY_PROVIDERS, resolveModel, resolveThresholds } from './policy.js';
 import type { HistoryRow } from './history.js';
@@ -58,8 +58,8 @@ export function dueFor(config: AppConfig, prev: Snapshot | null): string[] {
   return dueProviders(config, prev, allPlugins(config));
 }
 
-export function appendHistoryRows(rows: HistoryRow[], snap: Snapshot): HistoryRow[] {
-  return appendHistory(rows, snap, HISTORY_KEEP_S);
+export function appendHistoryRows(rows: HistoryRow[], snap: Snapshot, foldAfter?: number): HistoryRow[] {
+  return appendHistory(rows, snap, HISTORY_KEEP_S, HISTORY_ROW_SECONDS, foldAfter);
 }
 
 export interface UsageAlert { key: string; title: string; body: string; usage: Alert }

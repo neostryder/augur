@@ -71,6 +71,22 @@ describe('the desktop alert feed', () => {
     expect(keeper.feed.alerts).toEqual([]);
   });
 
+  it('sends and keeps only the alerts that are still current when an earlier notification returns', async () => {
+    const f = fakeShell(), c = config(), stale = new Set<string>();
+    let release = () => {};
+    const held = new Promise<void>((resolve) => { release = resolve; }), bodies: string[] = [];
+    f.shell.notify = async (_title, body) => { bodies.push(body); if (body === 'a') await held; };
+    const keeper = new FeedKeeper(f.shell, () => c, () => 'https://augur.example.com');
+    await keeper.mergePhone({ acks: [], push: await phoneKeys() });
+    const raising = keeper.raise([item('a'), item('b'), item('c')], new Date(), (id) => !stale.has(id));
+    stale.add('a').add('b');
+    release();
+    expect(await raising).toBe(true);
+    expect(bodies).toEqual(['a', 'c']);
+    expect(f.pushed.length).toBe(1);
+    expect(keeper.feed.alerts.map((a) => a.id)).toEqual(['c']);
+  });
+
   it('applies acks from Claude Code and empties a long acks file only when nothing new was added', async () => {
     const f = fakeShell(), c = config();
     const keeper = new FeedKeeper(f.shell, () => c, () => 'https://augur.example.com');

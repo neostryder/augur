@@ -85,8 +85,8 @@ export function evaluateAlerts(snapshot: Snapshot, history: HistoryRow[], config
         if (end > now && hours >= config.idleHours) fire(`${providerId}.${meter.id}.idle`, providerId, meter.id, 'idle',
           `${provider.name} is idle: ${meter.usedPct}% of ${meter.label} used, idle for ${hours.toFixed(1)} hours, with ${((end - now) / 3600000).toFixed(1)} hours until reset.`, PACE_REPEAT_MS, { threshold: config.idlePct, resetsAt: meter.resetsAt });
       }
-      // Percent history from before a budget edit uses another denominator and cannot prove a threshold was crossed under the new limit.
-      const prior = typeof rearmed === 'number' ? 0 : series.at(-1)?.value ?? 0;
+      const staleUntil = state[`${providerId}.${meter.id}.stale_until`], last = series.at(-1);
+      const prior = last && !(typeof staleUntil === 'number' && Date.parse(last.t) <= staleUntil) ? last.value : 0;
       for (const threshold of config.pctThresholds) {
         if (prior < threshold && meter.usedPct >= threshold) fire(`${providerId}.${meter.id}.percent.${threshold}.${window}`, providerId, meter.id, 'percent',
           `${provider.name}: ${meter.label} reached ${threshold}%`, undefined, { threshold, resetsAt: meter.resetsAt ?? null });

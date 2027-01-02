@@ -19,7 +19,7 @@ import {
 } from './registry.js';
 import { detectResets, resetPattern, type ResetEvent } from './resets.js';
 import { resetSettings, withResetSettings } from './reset-weeks.js';
-import { oldClaudeBudgetAlerts, rearmClaudeBudget, withClaudeBudget } from './providers/claude-api.js';
+import { claudeBudgetStaleUntil, oldClaudeBudgetAlerts, rearmClaudeBudget, withClaudeBudget } from './providers/claude-api.js';
 import type { HistoryRow } from './history.js';
 import type { ClaudeStatus, ClaudeTarget, Shell, UpdateInfo } from './shell.js';
 import type { AppConfig, ProviderAdded, ProviderAddition, ProviderPlugin, Snapshot } from './types.js';
@@ -148,6 +148,8 @@ export class UsageEngine implements EngineApi {
   readonly state: EngineState;
   private keeper!: FeedKeeper;
   private alertState: Record<string, unknown> = {};
+  /** Provider settings hold the last successfully saved values, because unsaved config must not drive budget alerts. */
+  private savedProviders: AppConfig['providers'] = [];
   private failedRefresh = new Set<string>();
   private listeners = new Set<(keys: EngineKey[]) => void>();
   private timers: Array<ReturnType<typeof setInterval> | ReturnType<typeof setTimeout>> = [];
@@ -195,12 +197,11 @@ export class UsageEngine implements EngineApi {
   private pluginMap(): Map<string, ProviderPlugin> { return new Map(allPlugins(this.config).map((p) => [p.id, p])); }
 
   private withSettings(snapshot: Snapshot): Snapshot {
-    const providers = this.config.providers;
-    return withClaudeBudget(withResetSettings(snapshot, providers), providers, this.shell.host.now?.() ?? new Date());
+    return withClaudeBudget(withResetSettings(snapshot, this.config.providers), this.savedProviders, this.shell.host.now?.() ?? new Date());
   }
 
   private rearmBudget(): boolean {
-    const next = rearmClaudeBudget(this.alertState, this.config.providers, this.shell.host.now?.() ?? new Date());
+    const next = rearmClaudeBudget(this.alertState, this.savedProviders, this.state.history, this.shell.host.now?.() ?? new Date());
     if (next) this.alertState = next;
     return next !== null;
   }
@@ -209,6 +210,7 @@ export class UsageEngine implements EngineApi {
     const saved = await this.shell.loadConfig();
     this.state.config = migrateConfig(saved ?? defaultConfig());
     syncProviderList(this.state.config);
+    this.savedProviders = structuredClone(this.config.providers);
     this.state.firstRun = !saved;
     await this.importRulesOnce();
     await this.applyCatalogOnce();
@@ -310,8 +312,9 @@ export class UsageEngine implements EngineApi {
       const snapshot = this.withSettings(only ? { ...got, providers: { ...this.state.snapshot?.providers, ...got.providers } } : got);
       this.recordResets(snapshot);
       this.state.snapshot = snapshot;
-      this.state.history = appendHistoryRows(this.state.history, snapshot);
+      // Rearming marks recorded percentages stale, so rearm before appending the new reading.
       this.rearmBudget();
+      this.state.history = appendHistoryRows(this.state.history, snapshot, claudeBudgetStaleUntil(this.alertState));
       const { alerts, firedState } = usageAlerts(snapshot, this.state.history, this.config, this.alertState);
       this.alertState = firedState;
       const raisedAt = new Date();
@@ -428,7 +431,8 @@ export class UsageEngine implements EngineApi {
   // ------------------------------------------------------------------ alerts
 
   private async raise(items: Raise[]): Promise<void> {
-    if (await this.keeper.raise(items)) this.feedChanged();
+    const current = (id: string) => !oldClaudeBudgetAlerts([id], this.alertState).length;
+    if (await this.keeper.raise(items, undefined, current)) this.feedChanged();
   }
 
   /** Tells the views, and when a phone is paired, the new feed reaches it within a minute. */
@@ -594,7 +598,9 @@ export class UsageEngine implements EngineApi {
   private async persist(): Promise<void> {
     // A legacy balance block is rewritten the first time the rules are saved.
     if (this.config.policy) upgradeStoredBalance(this.config.policy);
+    const providers = structuredClone(this.config.providers);
     await this.shell.saveConfig(this.config);
+    this.savedProviders = providers;
     await this.writePolicy();
   }
 
