@@ -104,6 +104,19 @@ function noteEntries(p: ProviderSnapshot, now = new Date()): NotePart[] {
   if (n.grokBotChallenge) add('cursor.com is showing a Cloudflare check. Open it from settings and pass it so your Grok Bot limit can be read.');
   if (n.cloudflareCheck) add('Open the TypeSafe console in settings and pass the Cloudflare check to show your balance');
   if (n.balanceMissing) add('The TypeSafe billing page opened but showed no credit balance');
+  if (n.higgsfieldPromotionsUnavailable) add('The Higgsfield CLI does not report free-model promotions for your account. Check Higgsfield for current offers.');
+  if (p.id === 'higgsfield' && typeof n.higgsfieldCreditsError === 'string') add(n.higgsfieldCreditsError);
+  if (n.higgsfieldOffersState === 'signin') add('Website offers unknown: the Higgsfield website is signed out. Sign in with the same account you use for the Higgsfield CLI.');
+  if (n.higgsfieldOffersState === 'challenge') add('Website offers unknown: Cloudflare is asking for a check. Open the Higgsfield subscription page in Augur and complete it.');
+  if (n.higgsfieldOffersState === 'unread') add('The Higgsfield CLI does not report free-model promotions for your account. Check Higgsfield for current offers.');
+  if (n.webSessions?.higgsfield === true) {
+    add('Credit balances come from the account signed in to the Higgsfield CLI, and unlimited model offers come from the account signed in on the Higgsfield website. Augur cannot verify that they are the same account.');
+    add('CLI generation uses account credits, even when a website unlimited offer is active. Daily free-generation promotions are unknown.');
+  }
+  if (Array.isArray(n.higgsfieldOffers)) for (const offer of n.higgsfieldOffers) {
+    if (typeof offer?.name === 'string' && typeof offer?.expires === 'string') add(`Website account offer: ${offer.name.replace(/\s+/g, ' ')}, ${offer.expires}`);
+  }
+  if (n.higgsfieldOffersPartial) add('Website offers incomplete: Augur read only the first page. Open the Higgsfield subscription page to check for more.');
   if (typeof n.latencyMs === 'number') more(`Answered in ${Math.round(n.latencyMs)} ms${n.model ? `, ${n.model}` : ''}`);
   return out;
 }
@@ -122,7 +135,7 @@ export function notesSplit(p: ProviderSnapshot, now?: Date): { shown: string[]; 
 export function usageRows(p: ProviderSnapshot, layout: LayoutConfig): { meters: Meter[]; money: ProviderSnapshot['money']; notes: string[]; shown: string[]; more: string[]; status: string } {
   const hidden = layout.hiddenMeters[p.id] ?? [];
   const meters = p.meters.filter(m => !hidden.includes(m.id));
-  const money = p.money.filter(row => row.amount != null && (layout.showHiddenRows === true || row.amount !== 0) && !hidden.includes('$' + row.id));
+  const money = p.money.filter(row => row.amount != null && (layout.showHiddenRows === true || row.amount !== 0 || (p.id === 'higgsfield' && row.id === 'available_credits')) && !hidden.includes('$' + row.id));
   const entries = noteEntries(p), notes = entries.map(n => n.text);
   const shown = entries.filter(n => !n.more).map(n => n.text), more = entries.filter(n => n.more).map(n => n.text);
   return { meters, money, notes, shown, more, status: !meters.length && !money.length && !notes.length && !p.error && !statusLabel(p) ? USAGE_TEXT.noUsage : '' };

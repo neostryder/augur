@@ -279,11 +279,11 @@ export class SettingsPage implements Page {
         await this.save(ctx, (c) => { c.alerts[k] = n; }, SETTINGS_TEXT.saved);
       } });
     }
-    const balances = Object.values(ctx.state.snapshot?.providers ?? {}).flatMap((p) => p.money.filter((x) => x.id === 'balance' || x.id === 'prepaid').map((x) => ({ key: `${p.id}.${x.id}`, label: `${p.name}, ${x.label.toLowerCase()}` })));
+    const balances = Object.values(ctx.state.snapshot?.providers ?? {}).flatMap((p) => p.money.filter((x) => x.id === 'balance' || x.id === 'prepaid' || (p.id === 'higgsfield' && x.id === 'available_credits')).map((x) => ({ key: `${p.id}.${x.id}`, label: `${p.name}, ${x.label.toLowerCase()}`, unit: x.currency === 'USD' ? '$' : /^[A-Za-z]{3,8}$/.test(x.currency) ? x.currency : '' })));
     if (balances.length) {
       out.push({ kind: 'note', text: ALERT_TEXT.balances, style: 'bold' });
       for (const b of balances) {
-        out.push({ kind: 'text', id: `bal:${b.key}`, label: b.label, value: a.balanceBelow[b.key] == null ? '' : String(a.balanceBelow[b.key]), placeholder: '$',
+        out.push({ kind: 'text', id: `bal:${b.key}`, label: b.label, value: a.balanceBelow[b.key] == null ? '' : String(a.balanceBelow[b.key]), placeholder: b.unit,
           save: async (v) => {
             const n = Number(v.replace(/^\$/, ''));
             if (v && !Number.isFinite(n)) { ctx.flash(SETTINGS_TEXT.numberBad, true); return; }

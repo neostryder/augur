@@ -103,6 +103,14 @@ fn site(id: &str) -> Option<Site> {
             cache_for: CACHE_FOR,
             timeout_message: "Could not read the cursor.com usage page within 45 seconds. Check that you are still signed in to cursor.com under SpaceXSI in settings.",
         }),
+        "higgsfield" => Some(Site {
+            title: "Sign in to Higgsfield website",
+            sign_in_url: "https://higgsfield.ai/me/settings/subscription",
+            read_url: "https://higgsfield.ai/me/settings/subscription",
+            script: HIGGSFIELD_SCRIPT,
+            cache_for: CACHE_FOR,
+            timeout_message: "The Higgsfield CLI does not report free-model promotions for your account. Check Higgsfield for current offers.",
+        }),
         "openai" => Some(Site {
             title: OPENAI_SIGN_IN_TITLE,
             sign_in_url: OPENAI_BILLING_URL,
@@ -128,6 +136,7 @@ const TYPESAFE_SCRIPT: &str = include_str!("readers/typesafe.js");
 const CLAUDE_SCRIPT: &str = include_str!("readers/claude.js");
 const CONSOLE_SCRIPT: &str = include_str!("readers/console.js");
 const GROKBOT_SCRIPT: &str = include_str!("readers/grokbot.js");
+const HIGGSFIELD_SCRIPT: &str = include_str!("readers/higgsfield.js");
 const OPENAI_SCRIPT: &str = include_str!("readers/openai.js");
 const OPENAI_USAGE_SCRIPT: &str = include_str!("readers/openai-usage.js");
 const OPENAI_BILLING_URL: &str =
@@ -737,6 +746,9 @@ mod tests {
         let grokbot = site("grokbot").unwrap();
         assert_eq!(grokbot.read_url, "https://cursor.com/dashboard/usage");
         assert_eq!(grokbot.cache_for, CACHE_FOR);
+        let higgsfield = site("higgsfield").unwrap();
+        assert_eq!(higgsfield.read_url, "https://higgsfield.ai/me/settings/subscription");
+        assert_eq!(higgsfield.cache_for, CACHE_FOR);
         assert_ne!(usage.script, billing.script);
     }
 

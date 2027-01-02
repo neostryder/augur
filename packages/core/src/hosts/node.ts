@@ -5,6 +5,7 @@ import { homedir, userInfo } from 'node:os';
 import { resolve, dirname, isAbsolute, relative } from 'node:path';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
+import { isHiggsfieldStatus, runHiggsfieldStatus } from './higgsfield-command.js';
 
 const execute = promisify(execFile);
 export interface NodeHostOptions { bwsProject?: string; secretMap?: Record<string, string> }
@@ -73,9 +74,16 @@ export function createNodeHost(options: NodeHostOptions = {}): Host {
       await rename(temp, target);
     },
     async run(command, args, timeoutMs = 60000) {
-      if (!['grok', 'bws'].includes(command)) throw new Error('Command is not allowed');
-      const result = await execute(command, args, { timeout: timeoutMs, windowsHide: true });
-      return { code: 0, stdout: result.stdout, stderr: result.stderr };
+      if (!['grok', 'bws'].includes(command) && !isHiggsfieldStatus(command, args)) throw new Error('Command is not allowed');
+      if (command === 'higgsfield') return runHiggsfieldStatus(process.env.PATH ?? '', timeoutMs);
+      try {
+        const result = await execute(command, args, { timeout: timeoutMs, windowsHide: true });
+        return { code: 0, stdout: result.stdout, stderr: result.stderr };
+      } catch (error) {
+        const result = error as { code?: unknown; stdout?: string; stderr?: string };
+        if (typeof result.code !== 'number') throw error;
+        return { code: result.code, stdout: result.stdout ?? '', stderr: result.stderr ?? '' };
+      }
     },
     async keychainGet(service, account = userInfo().username) {
       if (platform !== 'macos') return null;

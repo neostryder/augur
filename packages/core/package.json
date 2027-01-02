@@ -3,7 +3,7 @@
   "version": "1.25.0",
   "private": true,
   "type": "module",
-  "exports": { ".": "./src/index.ts" },
+  "exports": { ".": "./src/index.ts", "./higgsfield-command": "./src/hosts/higgsfield-command.ts" },
   "scripts": {
     "typecheck": "tsc --noEmit -p .",
     "test": "vitest run"

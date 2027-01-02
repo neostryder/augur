@@ -24,8 +24,8 @@ export function tooltip(snap: Snapshot, config: AppConfig): string {
     if (sessions.some(issue => issue !== 'verification')) signIns.push(p.name);
     if (sessions.includes('verification') && !signIns.includes(p.name)) verification.push(p.name);
     const bits = p.meters.filter((m) => m.usedPct != null && m.windowKind !== 'credits').slice(0, 2).map((m) => `${Math.round(m.usedPct!)}% ${shortWindow(m.windowKind)}`.trim());
-    const bal = p.money.find((m) => m.id === 'balance');
-    if (bal?.amount != null) bits.push(`$${bal.amount.toFixed(2)}`);
+    const bal = p.money.find((m) => m.id === 'balance' || (p.id === 'higgsfield' && m.id === 'available_credits'));
+    if (bal?.amount != null) bits.push(bal.currency === 'USD' ? `$${bal.amount.toFixed(2)}` : `${bal.amount.toFixed(2)} ${bal.currency}`);
     lines.push(`${p.name.split(' /')[0]} ${bits.join(', ') || (p.error ? 'error' : '-')}`);
   }
   const warnings = [...signIns.map(name => `${name}: Sign-in required`), ...verification.map(name => `${name}: Browser verification required`)];
@@ -54,7 +54,7 @@ export function summaryLine(snap: Snapshot, config: AppConfig): string {
       const scope = m.label.includes(', ') && !/all models/i.test(m.label) ? m.label.split(', ')[1] + ' ' : '';
       bits.push(`${scope}${Math.round(m.usedPct)}% ${shortWindow(m.windowKind)}${reset(m.resetsAt)}`);
     });
-    for (const mo of p.money) if (mo.id === 'balance' && mo.amount != null) bits.push(`$${mo.amount.toFixed(2)} left`);
+    for (const mo of p.money) if ((mo.id === 'balance' || (p.id === 'higgsfield' && mo.id === 'available_credits')) && mo.amount != null) bits.push(mo.currency === 'USD' ? `$${mo.amount.toFixed(2)} left` : `${mo.amount.toFixed(2)} ${mo.currency} left`);
     const n = (p.notes ?? {}) as Record<string, unknown>;
     if (!bits.length && typeof n.latencyMs === 'number') bits.push(`answering, ${Math.round(n.latencyMs)} ms`);
     if (!bits.length && p.error) bits.push(`unavailable: ${p.error}`);

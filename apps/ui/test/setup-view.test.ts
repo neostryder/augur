@@ -50,6 +50,12 @@ function settingsModel(firstRun: boolean): SettingsModel {
   };
 }
 
+it('offers a low-credit threshold in credits rather than dollars', () => {
+  const m = settingsModel(false);
+  m.snapshot = { schema: 1, generatedAt: '', providers: { higgsfield: { id: 'higgsfield', name: 'Higgsfield', ok: true, stale: false, fetchedAt: null, error: null, meters: [], money: [{ id: 'available_credits', label: 'Total available credits', amount: 12, currency: 'credits' }] } } };
+  expect(renderSettings(m)).toContain('credits <input type="number" step="1" min="0" data-alert="bal:higgsfield.available_credits"');
+});
+
 it.each([WEB_SESSION_TEXT.reopened, WEB_SESSION_TEXT.closed])('shows the interrupted sign-in notice in settings and setup: %s', (notice) => {
   const message = `claude: ${notice}`;
   const settings = renderSettings({ ...settingsModel(false), webSessionNotice: message });

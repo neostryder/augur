@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { buildPolicyFile, emptyPolicy, fieldPath, importPolicy, setField } from '@augur/core';
 import type { PolicyFile } from '@augur/core';
-import { checkNamed, checkPick, drainProviders, evaluate, matchNamedModels, pressure, rank, usageFactors } from '../src/index.js';
+import { checkNamed, checkPick, drainProviders, evaluate, matchNamedModels, pressure, providerHeadroom, rank, usageFactors } from '../src/index.js';
 import type { AdapterCapabilities, JobRequest, PickRecord, PromptRecord, RouteConfig, UsageSnapshot } from '../src/index.js';
 
 const now = new Date('2026-09-28T12:00:00Z');
@@ -74,6 +74,12 @@ describe('headroom and usage factors', () => {
 });
 
 describe('quota, balance and pace checks', () => {
+  it('does not price subscription credits as a dollar balance', () => {
+    const usage = fresh({ meters: [], money: [{ id: 'available_credits', amount: 0 }] });
+    const result = providerHeadroom(usage, { denyPct: 99, minBalance: 1 }, now);
+    expect(result.headroom).toBe(1);
+    expect(result.why).not.toContain('$');
+  });
   it('denies at the deny threshold, names where else to send the work, and lets the override through with a note', () => {
     const usage: UsageSnapshot = { providers: { codex: fresh({ meters: [weekly(99, 0.5)] }), grok: fresh({ meters: [weekly(20, 0.5)] }) } };
     const d = decide(req(), usage);

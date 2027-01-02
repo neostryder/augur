@@ -26,6 +26,18 @@ describe('format', () => {
 });
 
 describe('usage', () => {
+  it('keeps an empty Higgsfield balance visible and shows when promotion data is unavailable', () => {
+    const p = provider('higgsfield', [], { money: [{ id: 'available_credits', label: 'Total available credits', amount: 0, currency: 'credits' }], notes: { higgsfieldPromotionsUnavailable: true } });
+    const rows = usageRows(p, defaultConfig().layout);
+    expect(rows.money).toEqual(p.money);
+    expect(rows.shown).toContain('The Higgsfield CLI does not report free-model promotions for your account. Check Higgsfield for current offers.');
+  });
+  it('shows website offers and indicates incomplete pages', () => {
+    const p = provider('higgsfield', [], { notes: { higgsfieldOffers: [{ name: 'Example Unlimited\n7-day, 2K quality', expires: 'Jan 9, 2027' }], higgsfieldOffersPartial: true } });
+    const rows = usageRows(p, defaultConfig().layout);
+    expect(rows.shown).toContain('Website account offer: Example Unlimited 7-day, 2K quality, Jan 9, 2027');
+    expect(rows.shown).toContain('Website offers incomplete: Augur read only the first page. Open the Higgsfield subscription page to check for more.');
+  });
   it('finds the most-used meter, skipping hidden meters and credit counts', () => {
     const config = defaultConfig();
     config.providers = [{ id: 'a', enabled: true, settings: {} }, { id: 'b', enabled: true, settings: {} }, { id: 'c', enabled: false, settings: {} }];
