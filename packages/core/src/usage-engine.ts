@@ -19,7 +19,7 @@ import {
 } from './registry.js';
 import { detectResets, resetPattern, type ResetEvent } from './resets.js';
 import { resetSettings, withResetSettings } from './reset-weeks.js';
-import { withClaudeBudget } from './providers/claude-api.js';
+import { oldClaudeBudgetAlerts, rearmClaudeBudget, withClaudeBudget } from './providers/claude-api.js';
 import type { HistoryRow } from './history.js';
 import type { ClaudeStatus, ClaudeTarget, Shell, UpdateInfo } from './shell.js';
 import type { AppConfig, ProviderAdded, ProviderAddition, ProviderPlugin, Snapshot } from './types.js';
@@ -199,6 +199,12 @@ export class UsageEngine implements EngineApi {
     return withClaudeBudget(withResetSettings(snapshot, providers), providers, this.shell.host.now?.() ?? new Date());
   }
 
+  private rearmBudget(): boolean {
+    const next = rearmClaudeBudget(this.alertState, this.config.providers, this.shell.host.now?.() ?? new Date());
+    if (next) this.alertState = next;
+    return next !== null;
+  }
+
   async start(): Promise<void> {
     const saved = await this.shell.loadConfig();
     this.state.config = migrateConfig(saved ?? defaultConfig());
@@ -211,6 +217,7 @@ export class UsageEngine implements EngineApi {
     this.state.history = history;
     await this.loadResets();
     this.alertState = alertState;
+    this.rearmBudget();
     this.state.catalog = (await this.shell.loadModelCatalog?.().catch(() => null)) ?? {};
     this.keeper = new FeedKeeper(this.shell, () => this.config, () => pageOrigin(this.pwaUrl()));
     await this.keeper.load();
@@ -304,6 +311,7 @@ export class UsageEngine implements EngineApi {
       this.recordResets(snapshot);
       this.state.snapshot = snapshot;
       this.state.history = appendHistoryRows(this.state.history, snapshot);
+      this.rearmBudget();
       const { alerts, firedState } = usageAlerts(snapshot, this.state.history, this.config, this.alertState);
       this.alertState = firedState;
       const raisedAt = new Date();
@@ -441,7 +449,9 @@ export class UsageEngine implements EngineApi {
       rules: !this.state.editLoaded || this.state.editState.held.length > 0,
       update: u.status === 'idle' || u.status === 'checking' || !!u.available,
     };
-    if (await this.keeper.clear(this.state.snapshot, flags)) this.feedChanged();
+    const cleared = await this.keeper.clear(this.state.snapshot, flags);
+    const dropped = await this.keeper.dismiss(oldClaudeBudgetAlerts(this.keeper.feed.alerts.map((a) => a.id), this.alertState));
+    if (cleared || dropped) this.feedChanged();
   }
 
   /** Applies dismissals from Claude Code, then drops alerts that have stopped applying. */
@@ -602,8 +612,6 @@ export class UsageEngine implements EngineApi {
       const before = prev.providers.find(row => row.id === p.id);
       return before && JSON.stringify(resetSettings(before.settings)) !== JSON.stringify(resetSettings(p.settings));
     });
-    const budget = (c: AppConfig) => c.providers.find(p => p.id === 'claude-api')?.settings.monthlyBudgetUsd;
-    const budgetChanged = budget(prev) !== budget(config);
     const rulesChanged = !!policy && (!prev.policy || policyDigest(prev.policy) !== policyDigest(policy) || JSON.stringify(prev.policy.stamps) !== JSON.stringify(policy.stamps));
     this.state.config = config;
     const updateChannelChanged = (prev.updateChannel ?? 'stable') !== (config.updateChannel ?? 'stable');
@@ -614,9 +622,15 @@ export class UsageEngine implements EngineApi {
       this.state.update.status = 'idle';
     }
     await this.persist();
+    // A failed configuration save leaves the new config in memory, so a retry cannot detect the edit by comparing configs.
+    const budgetChanged = this.rearmBudget();
     if ((resetsChanged || budgetChanged) && this.state.snapshot) {
       this.state.snapshot = this.withSettings(this.state.snapshot);
       this.emit('snapshot');
+    }
+    if (budgetChanged) {
+      await this.clearFeed();
+      await this.shell.saveAlertState(this.alertState).catch(() => undefined);
     }
     this.emit('config', 'policyError');
     if (customChanged) await this.refreshSecrets();

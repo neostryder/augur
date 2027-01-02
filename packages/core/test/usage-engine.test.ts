@@ -130,6 +130,99 @@ describe('the usage engine', () => {
     expect(bars()).toEqual(['$40.45 of $100']);
   });
 
+  const budgetEngine = async () => {
+    const config = base();
+    config.alerts = { ...config.alerts, enabled: true, pctThresholds: [80], paceRatio: { session: null, weekly: null, other: null } };
+    Object.assign(config.providers.find(p => p.id === 'claude-api')!, { enabled: true, settings: { web: true, monthlyBudgetUsd: '50' } });
+    const f = fakeShell(config), spend = { minor: 4045 };
+    let now = Date.parse('2099-11-08T12:00:00Z'), state: Record<string, unknown> = {};
+    f.shell.host.now = () => new Date(now);
+    f.shell.loadAlertState = async () => state;
+    f.shell.saveAlertState = async s => { state = structuredClone(s); };
+    f.shell.host.webSession = async () => ({ signedIn: true, accounts: [{ balanceMinor: 46055, spendMinor: spend.minor, spendResetsAt: '2099-12-01T00:00:00Z',
+      promos: [{ grantedMinor: 50000, remainingMinor: 5000, grantedAt: '2099-11-01T00:00:00Z', expiresAt: '2099-12-01T00:00:00Z' }] }] });
+    const api = engine = new UsageEngine(f.shell);
+    await api.start();
+    await vi.waitFor(() => expect(api.state.feed.alerts).toHaveLength(2));
+    await vi.waitFor(() => expect(api.state.busy).toBe(false));
+    const other = { kind: 'percent' as const, severity: 'warn' as const, title: 'T', body: 'B', clears: { when: 'never' as const } };
+    await (api as unknown as { raise(i: unknown[]): Promise<void> }).raise([{ ...other, id: 'openai-api.monthly_budget.percent.80.none' }]);
+    return {
+      f, api, state: () => state,
+      budgetIds: () => api.state.feed.alerts.map(a => a.id).filter(id => id.startsWith('claude-api.monthly_budget.')),
+      otherIds: () => api.state.feed.alerts.map(a => a.id).filter(id => !id.startsWith('claude-api.monthly_budget.')).sort(),
+      bar: () => api.state.snapshot!.providers['claude-api']!.meters.find(m => m.id === 'monthly_budget')?.detail,
+      edit: async (monthlyBudgetUsd: string) => {
+        const next = structuredClone(api.state.config);
+        next.providers.find(p => p.id === 'claude-api')!.settings.monthlyBudgetUsd = monthlyBudgetUsd;
+        await api.saveConfig(next);
+      },
+      read: async (minor: number) => { spend.minor = minor; now += 3600000; await api.refresh(true); },
+    };
+  };
+  const others = ['claude-api.monthly_credit.percent.80.2099-12-01T00:00:00.000Z', 'openai-api.monthly_budget.percent.80.none'];
+
+  it.each([['raised', '100', 4045, 8500], ['lowered', '45', 4045, 4050]])('clears and rearms only the Claude API budget alerts when the budget is %s', async (_, budget, same, crossed) => {
+    const t = await budgetEngine(), first = t.budgetIds();
+    expect(first).toHaveLength(1);
+    await t.edit(budget);
+    expect(t.budgetIds()).toEqual([]);
+    expect(t.otherIds()).toEqual(others);
+    expect(Object.keys(t.state())).toContain(others[0]);
+    await t.read(same);
+    expect(t.budgetIds()).toHaveLength(budget === '45' ? 1 : 0);
+    await t.read(crossed);
+    const second = t.budgetIds();
+    expect(second).toHaveLength(1);
+    expect(second).not.toEqual(first);
+    await t.api.dismiss(second);
+    await t.read(crossed + 10);
+    expect(t.budgetIds()).toEqual([]);
+    expect(t.otherIds()).toEqual(others);
+  });
+
+  it('clears the budget alert on removal and fires again after a budget returns', async () => {
+    const t = await budgetEngine(), first = t.budgetIds();
+    await t.edit('');
+    expect(t.bar()).toBeUndefined();
+    expect(t.budgetIds()).toEqual([]);
+    expect(t.otherIds()).toEqual(others);
+    await t.read(4045);
+    expect(t.budgetIds()).toEqual([]);
+    await t.edit('50');
+    await t.read(4045);
+    expect(t.budgetIds()).toHaveLength(1);
+    expect(t.budgetIds()).not.toEqual(first);
+  });
+
+  it('drops an alert for the old budget when the edit lands while that alert is being sent', async () => {
+    const t = await budgetEngine();
+    await t.edit('200');
+    await t.read(4045);
+    let release = () => {};
+    const sent = new Promise<void>(resolve => { release = resolve; }), notify = vi.fn(() => sent);
+    t.f.shell.notify = notify;
+    const ongoing = t.read(17000);
+    await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
+    await t.edit('1000');
+    release();
+    await ongoing;
+    expect(t.budgetIds()).toEqual([]);
+  });
+
+  it('shows the saved budget when a retry follows a failed save', async () => {
+    const t = await budgetEngine(), save = t.f.shell.saveConfig;
+    t.f.shell.saveConfig = async () => { throw new Error('disk full'); };
+    await expect(t.edit('100')).rejects.toThrow('disk full');
+    expect(t.bar()).toBe('$40.45 of $50');
+    expect(t.budgetIds()).toHaveLength(1);
+    t.f.shell.saveConfig = save;
+    await t.edit('100');
+    expect(t.f.saved()?.providers.find(p => p.id === 'claude-api')?.settings.monthlyBudgetUsd).toBe('100');
+    expect(t.bar()).toBe('$40.45 of $100');
+    expect(t.budgetIds()).toEqual([]);
+  });
+
   it('keeps Cogitator discoveries as offers even if an older configuration requests automatic imports', async () => {
     const config = base();
     config.providers.find(provider => provider.id === 'cogitator')!.enabled = true;

@@ -22,6 +22,23 @@ export function withClaudeBudget(snapshot: Snapshot, providers: AppConfig['provi
   return { ...snapshot, providers: { ...snapshot.providers, 'claude-api': { ...p, meters } } };
 }
 
+const BUDGET_ALERTS = 'claude-api.monthly_budget.', BUDGET = `${BUDGET_ALERTS}budget`, REARMED = `${BUDGET_ALERTS}rearmed`;
+
+/** Returns the alert state after a budget edit, or null if the state already matches the configured budget. */
+export function rearmClaudeBudget(state: Record<string, unknown>, providers: AppConfig['providers'], now: Date): Record<string, unknown> | null {
+  const budget = Math.max(0, num(providers.find(row => row.id === 'claude-api')?.settings.monthlyBudgetUsd) ?? 0);
+  if ((state[BUDGET] ?? 0) === budget) return null;
+  const last = typeof state[REARMED] === 'number' ? state[REARMED] : 0;
+  return { ...Object.fromEntries(Object.entries(state).filter(([key]) => !key.startsWith(BUDGET_ALERTS))),
+    [BUDGET]: budget, [REARMED]: Math.max(now.getTime(), last + 1) };
+}
+
+/** Returns the IDs of budget alerts raised before the latest budget edit. */
+export function oldClaudeBudgetAlerts(ids: string[], state: Record<string, unknown>): string[] {
+  const rearmed = state[REARMED];
+  return typeof rearmed === 'number' ? ids.filter(id => id.startsWith(BUDGET_ALERTS) && !id.includes(`.${rearmed}.`)) : [];
+}
+
 export function consoleReading(value: unknown, now: Date, budgetUsd: number | null = null): { meters: Meter[]; money: Money[]; notes: Record<string, unknown> } {
   const meters: Meter[] = [], money: Money[] = [];
   const account = (Array.isArray(value) ? value : []).map(obj).find(a => num(a.balanceMinor) !== null);
