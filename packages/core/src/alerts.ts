@@ -64,7 +64,9 @@ export function evaluateAlerts(snapshot: Snapshot, history: HistoryRow[], config
     const idleMeter = weekly.every(meter => meter.usedPct !== null && Number.isFinite(meter.usedPct) && meter.usedPct < config.idlePct) ? weekly[0] : undefined;
     for (const meter of provider.meters) {
       if (meter.usedPct === null) continue;
-      const window = meter.resetsAt ?? 'none';
+      // Dismissals are matched by alert ID, so alerts rearmed after a budget edit need new IDs.
+      const rearmed = state[`${providerId}.${meter.id}.rearmed`];
+      const window = `${typeof rearmed === 'number' ? `${rearmed}.` : ''}${meter.resetsAt ?? 'none'}`;
       const start = meter.resetsAt && meter.windowSeconds ? Date.parse(meter.resetsAt) - meter.windowSeconds * 1000 : -Infinity;
       const series = meterSeries(history, providerId, meter.id).filter(point => Date.parse(point.t) >= start && Date.parse(point.t) < now);
       if (options.drain?.has(providerId) && meter === idleMeter && meter.resetsAt && meter.windowSeconds
@@ -83,7 +85,8 @@ export function evaluateAlerts(snapshot: Snapshot, history: HistoryRow[], config
         if (end > now && hours >= config.idleHours) fire(`${providerId}.${meter.id}.idle`, providerId, meter.id, 'idle',
           `${provider.name} is idle: ${meter.usedPct}% of ${meter.label} used, idle for ${hours.toFixed(1)} hours, with ${((end - now) / 3600000).toFixed(1)} hours until reset.`, PACE_REPEAT_MS, { threshold: config.idlePct, resetsAt: meter.resetsAt });
       }
-      const prior = series.at(-1)?.value ?? 0;
+      // Percent history from before a budget edit uses another denominator and cannot prove a threshold was crossed under the new limit.
+      const prior = typeof rearmed === 'number' ? 0 : series.at(-1)?.value ?? 0;
       for (const threshold of config.pctThresholds) {
         if (prior < threshold && meter.usedPct >= threshold) fire(`${providerId}.${meter.id}.percent.${threshold}.${window}`, providerId, meter.id, 'percent',
           `${provider.name}: ${meter.label} reached ${threshold}%`, undefined, { threshold, resetsAt: meter.resetsAt ?? null });
