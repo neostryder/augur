@@ -6,6 +6,7 @@ import { appendFile, mkdir } from 'node:fs/promises';
 import { homedir, userInfo } from 'node:os';
 import { join } from 'node:path';
 import { promisify } from 'node:util';
+import { isHiggsfieldStatus, runHiggsfieldStatus } from '@augur/core/higgsfield-command';
 import { compareVersions, keyMayGoTo, parseResetLog, serializeResets } from '@augur/core';
 import type { AlertFeed, AppConfig, EngineShell, Host, HttpRequest, HttpResponse, ModelCatalog, Platform, Snapshot, UpdateInfo } from '@augur/core';
 import { claudeInstall, claudeRemove, claudeStatus, defaultClaudePaths, type ClaudePaths } from './claude-install.js';
@@ -167,9 +168,11 @@ export function createEngineShell(opts: EngineShellOptions): NodeEngineShell {
     },
     async run(command, args, timeoutMs = 30000) {
       const allowed = (command === 'grok' && args.length === 1 && args[0] === 'models')
+        || isHiggsfieldStatus(command, args)
         || (args.length === 2 && args[1] === 'status' && ((command === 'claude' && args[0] === 'auth') || (command === 'codex' && args[0] === 'login')))
         || (command === 'bws' && args.length === 5 && args[0] === 'secret' && args[1] === 'list' && isUuid(args[2]) && args[3] === '-o' && args[4] === 'json');
       if (!allowed) throw new Error('Command and arguments are not allowed');
+      if (command === 'higgsfield') return runHiggsfieldStatus(env.PATH ?? '', Math.min(Math.max(timeoutMs, 1), 300000));
       try {
         const r = await execute(program(command as 'grok' | 'bws' | 'claude' | 'codex'), args, { timeout: Math.min(Math.max(timeoutMs, 1), 300000), windowsHide: true, maxBuffer: 10 * 1024 * 1024 });
         return { code: 0, stdout: r.stdout, stderr: r.stderr };

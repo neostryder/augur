@@ -17,6 +17,12 @@ function settings(deps: Partial<SettingsDeps> = {}, s: EngineState = state(), re
 }
 
 describe('settings page', () => {
+  it('shows Higgsfield credit thresholds in credits', () => {
+    const s = state();
+    s.snapshot!.providers.higgsfield = { id: 'higgsfield', name: 'Higgsfield', ok: true, stale: false, fetchedAt: null, error: null, meters: [], money: [{ id: 'available_credits', label: 'Total available credits', amount: 12, currency: 'credits' }] };
+    const t = settings({}, s);
+    expect(t.page.rows(t.app.ctx()!).find(row => 'id' in row && row.id === 'bal:higgsfield.available_credits')).toMatchObject({ placeholder: 'credits' });
+  });
   it('round trips job alert switches through the owner settings calls', async () => {
     const t = settings(), values = { stalled: true, failed: true, overUsualTime: true, usualMultiple: 3, minSamples: 8, stallMinutes: 10, webhookUrl: '', webhookKeyName: '', webhookFormat: 'augur' };
     const calls: unknown[] = [];

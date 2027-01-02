@@ -6,6 +6,7 @@ All notable changes to Augur are listed here. Each entry starts with `[Visible]`
 
 ### Added
 
+- [Visible] [Providers] Added Higgsfield: Augur shows the account's total available credits from the CLI account status and, with an optional website sign-in in the window app, the first page of active unlimited model offers with their conditions and expiration.
 - [Visible] [UI] Added browser permission grants for site actions, with spending limits per action and per day.
 - [Visible] [UI] Added a default read access setting and per-site read permissions to the side panel.
 

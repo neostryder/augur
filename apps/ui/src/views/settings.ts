@@ -226,7 +226,7 @@ export function renderSettings(m: SettingsModel): string {
   const c = m.config;
   const a = c.alerts;
   const ratio = (k: 'session' | 'weekly' | 'other') => a.paceRatio[k] == null ? '' : String(a.paceRatio[k]);
-  const balances = Object.values(m.snapshot?.providers ?? {}).flatMap((p) => p.money.filter((x) => x.id === 'balance' || x.id === 'prepaid').map((x) => ({ key: `${p.id}.${x.id}`, label: `${p.name}, ${x.label.toLowerCase()}` })));
+  const balances = Object.values(m.snapshot?.providers ?? {}).flatMap((p) => p.money.filter((x) => x.id === 'balance' || x.id === 'prepaid' || (p.id === 'higgsfield' && x.id === 'available_credits')).map((x) => ({ key: `${p.id}.${x.id}`, label: `${p.name}, ${x.label.toLowerCase()}`, unit: x.currency === 'USD' ? '$' : /^[A-Za-z]{3,8}$/.test(x.currency) ? x.currency : '' })));
 
   let html = `<div class="settings"><header class="top">
     ${m.firstRun ? '' : `<button class="icon" data-action="back" title="Back to usage" aria-label="Back to usage">${ICON.back}</button>`}
@@ -268,7 +268,7 @@ export function renderSettings(m: SettingsModel): string {
     <div class="field"><label>${ALERT_TEXT.idlePct} <input type="number" min="0" max="100" data-alert="idlePct" value="${a.idlePct}"></label></div>
     <div class="field"><label>${ALERT_TEXT.idleHours} <input type="number" min="0" max="168" data-alert="idleHours" value="${a.idleHours}"></label></div>
     ${balances.length ? `<div class="field"><label>${ALERT_TEXT.balances}</label>${balances.map((b) =>
-      `<div class="row" style="border:0;padding:2px 0"><label class="name">${esc(b.label)}</label>$ <input type="number" step="1" min="0" data-alert="bal:${esc(b.key)}" value="${a.balanceBelow[b.key] ?? ''}"></div>`).join('')}</div>` : ''}
+      `<div class="row" style="border:0;padding:2px 0"><label class="name">${esc(b.label)}</label>${esc(b.unit)} <input type="number" step="1" min="0" data-alert="bal:${esc(b.key)}" value="${a.balanceBelow[b.key] ?? ''}"></div>`).join('')}</div>` : ''}
   </div>`;
 
   if (m.jobAlerts) html += jobAlertControls(m.jobAlerts, m.jobAlertError);

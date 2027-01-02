@@ -23,6 +23,7 @@ The service also keeps a [job ledger](docs/job-ledger.md) of caller sessions, jo
 | MiniMax | Coding plan: 5-hour and weekly text limits, video counts | An API key |
 | OpenRouter | Credits left, spend by the key today, this week and this month | An API key |
 | fal | Credit balance, spend this month, top endpoints | An admin API key |
+| Higgsfield | Total available credits from the Higgsfield CLI account status, including subscription grants and other credits. An optional website sign-in adds the first page of active unlimited model offers, with conditions and expiration, and marks incomplete or unreadable data. | The website sign-in needs the window app. Use the same account as the CLI, because Augur cannot verify that they match. Unlimited website offers do not apply to CLI generation, which uses account credits. Daily free-generation promotions are separate and remain unknown. |
 | Jev (TypeSafe) | Credit balance, spend and requests over the last 7 days, response time | An API key, plus a one-time sign-in to the TypeSafe console for the balance |
 | Cogitator | Each of your machines, up or down, with its free memory and the models it holds; each role and the machine serving it | The gateway's address and a Cogitator key with the manage scope |
 

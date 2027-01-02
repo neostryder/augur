@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { readFile } from 'node:fs/promises';
 import type { Host, ProviderPlugin, Snapshot, Meter } from '../src/types.js';
-import { claude, codex, grok, minimax, openrouter, fal, jev, copilot } from '../src/providers/index.js';
+import { builtinProviders, claude, codex, grok, minimax, openrouter, fal, jev, copilot } from '../src/providers/index.js';
 import { genericProvider, readPath, evaluate } from '../src/generic.js';
 import { calculatePace } from '../src/pace.js';
 import { appendHistory } from '../src/history.js';
@@ -11,9 +11,16 @@ import { collect, dueProviders, refreshInterval, DEFAULT_REFRESH_SECONDS, RETRY_
 import { defaultConfig, migrateConfig } from '../src/config.js';
 import { compareVersions, releaseChanges } from '../src/changelog.js';
 import { providerSessionIssues } from '../src/session-health.js';
-import { tooltip } from '../src/summary.js';
+import { summaryLine, tooltip } from '../src/summary.js';
 
 const fixture = async (name: string) => JSON.parse(await readFile(new URL(`./fixtures/${name}.json`, import.meta.url), 'utf8'));
+it('shows subscription credits in summaries without labeling them dollars', () => {
+  const config = defaultConfig(); config.providers = [{ id: 'higgsfield', enabled: true, settings: {} }];
+  const snap = { schema: 1, generatedAt: '', providers: { higgsfield: { id: 'higgsfield', name: 'Higgsfield', ok: true, stale: false, fetchedAt: null, error: null, meters: [], money: [{ id: 'available_credits', label: 'Total available credits', amount: 12.5, currency: 'credits' }] } } } as Snapshot;
+  expect(tooltip(snap, config)).toContain('12.50 credits');
+  expect(summaryLine(snap, config)).toContain('12.50 credits left');
+  expect(tooltip(snap, config)).not.toContain('$');
+});
 const at = new Date('2026-09-26T12:00:00Z');
 const fakeHost = (respond: (url: string, headers: Record<string, string>, body?: string) => unknown): Host => ({
   platform: 'windows', now: () => at, secret: async () => 'test-only',
@@ -347,7 +354,7 @@ describe('engine, pace, history and alerts', () => {
     const config = migrateConfig({ providers: [{ id: 'unknown', enabled: true }, { id: 'claude', enabled: false }] });
     expect(config.providers.some(p => p.id === 'unknown')).toBe(false);
     expect(config.providers.find(p => p.id === 'claude')?.enabled).toBe(false);
-    expect(config.providers).toHaveLength(11);
+    expect(config.providers.map(p => p.id).sort()).toEqual(builtinProviders.map(p => p.id).sort());
   });
   it('defaults hidden money rows to off and preserves only a boolean layout flag', () => {
     expect(defaultConfig().layout.showHiddenRows).toBe(false);
