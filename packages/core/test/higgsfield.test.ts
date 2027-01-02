@@ -37,6 +37,13 @@ describe('Higgsfield usage', () => {
     expect(result.notes).toMatchObject({ webSessions: { higgsfield: true }, higgsfieldOffersPartial: false,
       higgsfieldOffers: [{ name: 'Example Unlimited\n7-day, 2K quality', expires: 'Jan 9, 2027' }] });
   });
+  it('marks a capped offer list as incomplete', async () => {
+    const h = host('{"credits":1}');
+    h.webSession = async () => ({ signedIn: true, complete: true, offers: Array.from({ length: 51 }, (_, i) => ({ name: `Model ${i}`, starts: 'Jan 1', expires: 'Jan 9', status: 'Active' })) });
+    const result = await higgsfield.fetch(h, { web: true });
+    expect(result.notes?.higgsfieldOffers).toHaveLength(50);
+    expect(result.notes?.higgsfieldOffersPartial).toBe(true);
+  });
   it.each(['signin', 'challenge', 'unread'])('preserves credits when website offers are %s', async reason => {
     const h = host('{"credits":12.5}'); h.webSession = async () => ({ signedIn: false, reason });
     const result = await higgsfield.fetch(h, { web: true });

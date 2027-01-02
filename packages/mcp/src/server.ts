@@ -81,6 +81,12 @@ export function buildServer(tools: Tools, version: string, opts?: { sessionOf?: 
   }
   const readOnly = { readOnlyHint: true, openWorldHint: false };
 
+  server.registerTool('augur_higgsfield_advice', {
+    title: 'Advise on Higgsfield offers and credit balance',
+    description: 'Augur reads a cached list of Higgsfield website offers and the Higgsfield CLI credit balance. The host supplies candidate display names, and Augur matches them after removing an offer name suffix of Unlimited. Website offers may be partial, stale, or account-specific, and apply only on the website, not through the CLI or API. The host must verify model capabilities and offer terms. Augur advises only and never executes generation.',
+    annotations: readOnly,
+    inputSchema: { candidates: z.array(z.string().max(240)).max(100).optional(), requested_model: z.string().max(240).optional() },
+  }, async a => out(await tools.higgsfieldAdvice(a)));
   server.registerTool('augur_models', {
     title: 'List models', annotations: readOnly,
     description: 'Lists every model in the rules with its status, cost, the most sensitive data it may see, whether it is paused, and the routes that reach it. Includes live Cogitator roles, chains, uses, strengths, limits, and offers that only the owner can accept. Status and pauses guide automatic selection.',

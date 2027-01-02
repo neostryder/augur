@@ -38,6 +38,21 @@ const TEXT_ONLY = { attachments: [], vision: false, embed: false, transcribe: fa
 const ledgerJob = (over: Partial<LedgerJob> = {}): LedgerJob => ({ id: 'node:abc', node: 'node', localId: 'abc', kind: 'llm-request', state: 'done', stamp: { sessionId: 'mcp-test' }, attribution: { session: 'stamped', origin: 'unknown', process: 'unknown', host: 'unknown' }, summary: 'Read notes', summarySource: 'caller', route: 'luna', model: null, activity: 'research', createdAt: 0, startedAt: 0, endedAt: 1000, durationMs: 1000, updatedAt: 1000, lastActivityAt: 0, parentId: null, retryOf: null, retriedAs: null, usage: null, exitReason: null, compacted: false, ...over });
 const ROUTES = [{ name: 'luna', model: 'codex/luna', adapter: 'codex-exec', problem: null, capabilities: TEXT_ONLY }, { name: 'grok', model: 'xai/grok', adapter: 'exec', problem: 'no program', capabilities: TEXT_ONLY }];
 
+describe('Higgsfield advice', () => {
+  it('matches exact candidate names and preserves the requested model', async () => {
+    const d = deps({});
+    d.usageText = () => JSON.stringify({ providers: { higgsfield: { stale: false, fetchedAt: new Date().toISOString(), money: [{ amount: 42, currency: 'credits' }], notes: { higgsfieldCreditsError: 'Command failed', higgsfieldOffersPartial: true, higgsfieldOffers: [{ name: 'Example Unlimited\n7-day, 2K quality', starts: 'Jan 1', expires: 'Jan 9' }] } } } });
+    const result = await createTools(d).higgsfieldAdvice({ candidates: ['Example', 'Example Pro'], requested_model: 'Example Pro' });
+    expect(result.data).toMatchObject({ requestedModel: 'Example Pro', creditsError: 'Command failed', partial: true, stale: false, cliAndApiEligible: false, offers: [{ matchedCandidates: ['Example'] }] });
+  });
+  it('reports missing and old readings as unknown or stale', async () => {
+    const d = deps({});
+    expect((await createTools(d).higgsfieldAdvice({})).data).toMatchObject({ offersState: 'unknown', stale: true, offers: [] });
+    d.usageText = () => JSON.stringify({ providers: { higgsfield: { stale: false, fetchedAt: '2020-01-01T00:00:00Z', notes: { higgsfieldPromotionsUnavailable: true } } } });
+    expect((await createTools(d).higgsfieldAdvice({})).data).toMatchObject({ offersState: 'unavailable', stale: true });
+  });
+});
+
 describe('run attribution', () => {
   it('stamps the tool origin and passes through the host session and caller summary', async () => {
     const calls: Calls[] = [], d = deps({ submit: { id: 'job', warnings: [] } }, calls);
@@ -596,7 +611,9 @@ describe('the server', () => {
     const client = new Client({ name: 'test', version: '1' });
     await Promise.all([server.connect(a), client.connect(b)]);
     const { tools } = await client.listTools();
-    expect(tools.map(t => t.name).sort()).toEqual(['alias_list', 'augur_alerts', 'augur_backlog_add', 'augur_backlog_list', 'augur_backlog_status', 'augur_balance', 'augur_cancel', 'augur_code', 'augur_job', 'augur_job_counts', 'augur_jobs', 'augur_models', 'augur_nodes', 'augur_pick', 'augur_pick_preview', 'augur_policy', 'augur_policy_edit', 'augur_pressure', 'augur_prose_add', 'augur_prose_list', 'augur_prose_status', 'augur_replay', 'augur_reset_plan', 'augur_resets', 'augur_result', 'augur_route_add', 'augur_routes', 'augur_run', 'augur_share', 'augur_smoke', 'gate_report', 'gate_status']);
+    expect(tools.map(t => t.name).sort()).toEqual(['alias_list', 'augur_alerts', 'augur_backlog_add', 'augur_backlog_list', 'augur_backlog_status', 'augur_balance', 'augur_cancel', 'augur_code', 'augur_higgsfield_advice', 'augur_job', 'augur_job_counts', 'augur_jobs', 'augur_models', 'augur_nodes', 'augur_pick', 'augur_pick_preview', 'augur_policy', 'augur_policy_edit', 'augur_pressure', 'augur_prose_add', 'augur_prose_list', 'augur_prose_status', 'augur_replay', 'augur_reset_plan', 'augur_resets', 'augur_result', 'augur_route_add', 'augur_routes', 'augur_run', 'augur_share', 'augur_smoke', 'gate_report', 'gate_status']);
+    const advice = await client.callTool({ name: 'augur_higgsfield_advice', arguments: { candidates: ['Example'], requested_model: 'Example Pro' } });
+    expect(advice.structuredContent).toMatchObject({ requestedModel: 'Example Pro', offersState: 'unknown', stale: true });
     expect(tools.map(t => t.name)).not.toContain('prose_approve');
     expect(tools.some(t => /alias_(accept|reject)/.test(t.name))).toBe(false);
     expect(tools.some(t => /backlog_(run|drop|release)/.test(t.name))).toBe(false);

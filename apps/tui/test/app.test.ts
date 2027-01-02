@@ -49,6 +49,17 @@ describe('frame', () => {
 });
 
 describe('usage page', () => {
+  it('keeps offers collapsed until opened', async () => {
+    const s = state();
+    s.config.providers = [{ id: 'higgsfield', enabled: true, settings: {} }];
+    s.snapshot!.providers.higgsfield = { id: 'higgsfield', name: 'Higgsfield', ok: true, stale: false, fetchedAt: null, error: null, meters: [], money: [], notes: { higgsfieldOffers: [{ name: 'Example Unlimited', starts: 'Jan 2, 2027', expires: 'Jan 9, 2027' }] } };
+    const usage = new UsagePage(), t = setup(s, { pages: [usage] });
+    expect(t.draw(100, 40)).toContain('Active Higgsfield unlimited offers: 1');
+    expect(t.draw(100, 40)).not.toContain('Example Unlimited');
+    usage.selected = 'o:higgsfield';
+    await t.app.key(k('enter'));
+    expect(t.draw(100, 40)).toContain('Example Unlimited, Jan 9, 2027');
+  });
   it('draws the most-used limit, each provider and its limits', () => {
     const text = setup().draw();
     expect(text).toMatch(/91% +Claude, week/);
