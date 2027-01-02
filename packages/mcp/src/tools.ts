@@ -120,7 +120,7 @@ export function createTools(deps: McpDeps) {
       stale: provider.stale !== false || typeof provider.fetchedAt !== 'string' || !Number.isFinite(Date.parse(provider.fetchedAt)) || Date.now() - Date.parse(provider.fetchedAt) > 3600000,
       credits: Array.isArray(provider.money) ? provider.money : [], creditsError: notes.higgsfieldCreditsError ?? provider.error ?? null,
       offerSurface: 'website', cliAndApiEligible: false, accountMatch: 'unknown',
-      guidance: 'If the user explicitly requested a model, keep that model and mention relevant promotional alternatives. Verify capabilities and terms yourself before you act on the advice.' };
+      guidance: a.requested_model ? 'Use the Higgsfield model the user named.' : null };
     return { text: JSON.stringify(data), data };
   }
 
