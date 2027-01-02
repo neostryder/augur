@@ -157,7 +157,13 @@ describe('the usage engine', () => {
         next.providers.find(p => p.id === 'claude-api')!.settings.monthlyBudgetUsd = monthlyBudgetUsd;
         await api.saveConfig(next);
       },
-      read: async (minor: number) => { spend.minor = minor; now += 3600000; await api.refresh(true); },
+      change: async (edit: (c: AppConfig) => void) => {
+        const next = structuredClone(api.state.config);
+        edit(next);
+        await api.saveConfig(next);
+      },
+      wait: (ms: number) => { now += ms; },
+      read: async (minor: number, after = 3600000) => { spend.minor = minor; now += after; await api.refresh(true); },
     };
   };
   const others = ['claude-api.monthly_credit.percent.80.2099-12-01T00:00:00.000Z', 'openai-api.monthly_budget.percent.80.none'];
@@ -208,6 +214,94 @@ describe('the usage engine', () => {
     release();
     await ongoing;
     expect(t.budgetIds()).toEqual([]);
+  });
+
+  it('stops the remaining notifications and pushes for the old budget when the edit lands during the first one', async () => {
+    const t = await budgetEngine();
+    await t.edit('200');
+    await t.change(c => { c.alerts.pctThresholds = [50, 80]; });
+    await t.read(4045);
+    const keys = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+    const b64 = (b: ArrayBuffer | Uint8Array<ArrayBuffer>) => Buffer.from(b as ArrayBuffer).toString('base64url');
+    (t.api as unknown as { keeper: { phonePush: unknown } }).keeper.phonePush = { endpoint: 'https://fcm.googleapis.com/fcm/send/x',
+      keys: { p256dh: b64(await crypto.subtle.exportKey('raw', keys.publicKey)), auth: b64(crypto.getRandomValues(new Uint8Array(16))) } };
+    let release = () => {};
+    const sent = new Promise<void>(resolve => { release = resolve; }), notify = vi.fn(() => sent), push = vi.fn(async () => 201);
+    t.f.shell.notify = notify;
+    t.f.shell.sendWebPush = push;
+    const feeds: string[][] = [];
+    t.api.onChange(k => { if (k.includes('feed')) feeds.push(t.budgetIds()); });
+    const ongoing = t.read(17000);
+    await vi.waitFor(() => expect(notify).toHaveBeenCalledTimes(1));
+    await t.edit('1000');
+    expect(t.budgetIds()).toEqual([]);
+    release();
+    await ongoing;
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(push).not.toHaveBeenCalled();
+    expect(feeds.flat()).toEqual([]);
+    expect(t.budgetIds()).toEqual([]);
+    expect(t.otherIds()).toEqual(others);
+    await t.read(60000);
+    expect(t.budgetIds()).toHaveLength(1);
+    expect(notify).toHaveBeenCalledTimes(2);
+    expect(push).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([['an hour', 3600000], ['a minute', 60000]])('keeps quiet about a stable budget reading when alerts are turned on, with readings %s apart', async (_, gap) => {
+    const t = await budgetEngine();
+    await t.change(c => { c.alerts.enabled = false; });
+    await t.edit('45');
+    for (let i = 0; i < 3; i++) await t.read(4045, gap);
+    await t.change(c => { c.alerts.enabled = true; });
+    await t.read(4045, gap);
+    expect(t.budgetIds()).toEqual([]);
+    await t.change(c => { c.alerts.pctThresholds = [80, 95]; });
+    await t.read(4400, gap);
+    expect(t.budgetIds()).toEqual([expect.stringContaining('.percent.95.')]);
+  });
+
+  it.each([['an hour', 3600000], ['a minute', 60000]])('fires a threshold added after a budget edit only when a reading crosses it, with readings %s apart', async (_, gap) => {
+    const t = await budgetEngine();
+    await t.edit('45');
+    await t.read(4045, gap);
+    await t.api.dismiss(t.budgetIds());
+    await t.change(c => { c.alerts.pctThresholds = [80, 85, 95]; });
+    await t.read(4045, gap);
+    expect(t.budgetIds()).toEqual([]);
+    await t.read(4400, gap);
+    expect(t.budgetIds()).toEqual([expect.stringContaining('.percent.95.')]);
+  });
+
+  it('ignores an old percentage that history folding would carry past the budget edit', async () => {
+    const t = await budgetEngine();
+    // A provider that is off is missing from the reading, which is when folding keeps its value from the replaced row.
+    const enable = (on: boolean) => t.change(c => { c.providers.find(p => p.id === 'claude-api')!.enabled = on; });
+    await t.read(4045, 60000);
+    await enable(false);
+    await t.edit('45');
+    await t.read(4045, 180000);
+    t.wait(120000);
+    await enable(true);
+    await vi.waitFor(() => expect(t.bar()).toBe('$40.45 of $45'));
+    await vi.waitFor(() => expect(t.api.state.busy).toBe(false));
+    expect(t.budgetIds()).toHaveLength(1);
+  });
+
+  it('keeps alerts and readings on the saved budget when a refresh follows a failed save', async () => {
+    const t = await budgetEngine(), save = t.f.shell.saveConfig, first = t.budgetIds();
+    t.f.shell.saveConfig = async () => { throw new Error('disk full'); };
+    await expect(t.edit('100')).rejects.toThrow('disk full');
+    await t.read(4045);
+    expect(t.bar()).toBe('$40.45 of $50');
+    expect(t.budgetIds()).toEqual(first);
+    expect(t.state()['claude-api.monthly_budget.budget']).toBe(50);
+    t.f.shell.saveConfig = save;
+    await t.edit('100');
+    expect(t.bar()).toBe('$40.45 of $100');
+    expect(t.budgetIds()).toEqual([]);
+    await t.read(8500);
+    expect(t.budgetIds()).toHaveLength(1);
   });
 
   it('shows the saved budget when a retry follows a failed save', async () => {

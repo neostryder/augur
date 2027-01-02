@@ -1,3 +1,4 @@
+import type { HistoryRow } from '../history.js';
 import type { AppConfig, Meter, Money, ProviderPlugin, Snapshot } from '../types.js';
 import { iso, json, obj, num, round, windowKind } from '../util.js';
 
@@ -22,15 +23,21 @@ export function withClaudeBudget(snapshot: Snapshot, providers: AppConfig['provi
   return { ...snapshot, providers: { ...snapshot.providers, 'claude-api': { ...p, meters } } };
 }
 
-const BUDGET_ALERTS = 'claude-api.monthly_budget.', BUDGET = `${BUDGET_ALERTS}budget`, REARMED = `${BUDGET_ALERTS}rearmed`;
+const BUDGET_ALERTS = 'claude-api.monthly_budget.', BUDGET = `${BUDGET_ALERTS}budget`, REARMED = `${BUDGET_ALERTS}rearmed`, STALE_UNTIL = `${BUDGET_ALERTS}stale_until`;
 
-/** Returns the alert state after a budget edit, or null if the state already matches the configured budget. */
-export function rearmClaudeBudget(state: Record<string, unknown>, providers: AppConfig['providers'], now: Date): Record<string, unknown> | null {
+/** Return the updated alert state after a budget edit, or null when it is unchanged. Percentages in prior history are stale. */
+export function rearmClaudeBudget(state: Record<string, unknown>, providers: AppConfig['providers'], history: HistoryRow[], now: Date): Record<string, unknown> | null {
   const budget = Math.max(0, num(providers.find(row => row.id === 'claude-api')?.settings.monthlyBudgetUsd) ?? 0);
   if ((state[BUDGET] ?? 0) === budget) return null;
   const last = typeof state[REARMED] === 'number' ? state[REARMED] : 0;
   return { ...Object.fromEntries(Object.entries(state).filter(([key]) => !key.startsWith(BUDGET_ALERTS))),
-    [BUDGET]: budget, [REARMED]: Math.max(now.getTime(), last + 1) };
+    [BUDGET]: budget, [REARMED]: Math.max(now.getTime(), last + 1), [STALE_UNTIL]: Date.parse(history.at(-1)?.t ?? '') || 0 };
+}
+
+/** This number is the timestamp of the newest history row that precedes the latest budget edit. */
+export function claudeBudgetStaleUntil(state: Record<string, unknown>): number | undefined {
+  const at = state[STALE_UNTIL];
+  return typeof at === 'number' ? at : undefined;
 }
 
 /** Returns the IDs of budget alerts raised before the latest budget edit. */
