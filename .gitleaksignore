@@ -26,3 +26,7 @@ c72b366a47d19c5b8e56ce8ce6c36131cfafccc5:migrations/api/0.5.4.json:generic-api-k
 0c74705386523b82390c048eb1cdae918d9035d3:migrations/api/0.5.6.json:generic-api-key:150
 0c74705386523b82390c048eb1cdae918d9035d3:migrations/api/0.5.6.json:generic-api-key:160
 0c74705386523b82390c048eb1cdae918d9035d3:migrations/api/0.5.6.json:generic-api-key:161
+8d359bf048ff4f961d84731b4b546010646255ca:migrations/api/0.5.7.json:generic-api-key:82
+8d359bf048ff4f961d84731b4b546010646255ca:migrations/api/0.5.7.json:generic-api-key:150
+8d359bf048ff4f961d84731b4b546010646255ca:migrations/api/0.5.7.json:generic-api-key:160
+8d359bf048ff4f961d84731b4b546010646255ca:migrations/api/0.5.7.json:generic-api-key:161
